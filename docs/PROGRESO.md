@@ -1,6 +1,6 @@
 # Progreso
 
-## Fase 4: economía y comercialización (terminada, pendiente de validación)
+## Fase 4: economía y comercialización (validada por Gabriel el 2026-12-22)
 
 1. **Desarrollado:** cinco formas de vender (don Chuy en la granja, La Perla, Central de Abastos, El Portal y un puesto propio en el mercado municipal), cada una con su precio, su horario, sus exigencias y lo que aguanta comprar; pedidos con contrato y reputación; dos granjas que compiten; cuatro temporadas de venta al año e imprevistos; cuarto frío y silo; tres lugares nuevos en San Jacinto; libreta con precios de dos semanas, pedidos, cuentas y plano de la ciudad; sonido del mercado.
 2. **Operativo:** vender por especie y por partes en cada comprador, rentar y surtir el puesto y elegir su precio, firmar y entregar pedidos, encargar las obras y guardar cosecha en frío, subir y bajar la carga por especie. Las partidas de las Fases 1 a 3 se abren.
