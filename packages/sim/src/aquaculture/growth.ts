@@ -51,34 +51,34 @@ function potentialGainG(avgG: number, profile: FarmProfile, factor: number): num
   return Math.max(0, Math.min(grown, profile.maxG) - avgG);
 }
 
-/** Ración diaria recomendada para el lote, en kilos. */
-export function idealRationKg(cohort: Cohort, water: WaterState, profile: FarmProfile): number {
+/** Ración recomendada para los próximos `days` días, en kilos. */
+export function idealRationKg(cohort: Cohort, water: WaterState, profile: FarmProfile, days = 1): number {
   const factor = temperatureFactor(water.tempC, profile) * oxygenFactor(water.o2, profile);
-  return (potentialGainG(cohort.avgG, profile, factor) * profile.fcr * cohort.count) / 1000;
+  return (potentialGainG(cohort.avgG, profile, factor * days) * profile.fcr * cohort.count) / 1000;
 }
 
 /**
- * Avanza un lote un día. Crecimiento por raíz cúbica del peso (el modelo TGC usado en piscicultura):
+ * Avanza un lote `days` días. `sickness` es la parte enferma, de 0 a 1. Crecimiento por raíz cúbica del peso (el modelo TGC usado en piscicultura):
  * los alevines multiplican su peso rápido y los adultos ganan más gramos pero menos porcentaje.
  */
-export function stepCohort(cohort: Cohort, water: WaterState, feedKg: number, profile: FarmProfile, noise = 0.5): GrowthStep {
+export function stepCohort(cohort: Cohort, water: WaterState, feedKg: number, profile: FarmProfile, noise = 0.5, days = 1, sickness = 0): GrowthStep {
   if (cohort.count <= 0) return { cohort, deaths: 0, eatenKg: 0, wastedKg: feedKg };
-  const idealKg = idealRationKg(cohort, water, profile);
+  const idealKg = idealRationKg(cohort, water, profile, days);
   const eatenKg = Math.min(feedKg, idealKg);
   const ration = idealKg > 0 ? eatenKg / idealKg : 1;
 
   const tempF = temperatureFactor(water.tempC, profile);
   const o2F = oxygenFactor(water.o2, profile);
-  const appetite = tempF * o2F * (1 - 0.6 * water.pollution);
+  const appetite = tempF * o2F * (1 - 0.6 * water.pollution) * (1 - 0.5 * sickness);
   const fed = (ration - MAINTENANCE_RATION) / (1 - MAINTENANCE_RATION);
   const avgG =
     fed >= 0
-      ? cohort.avgG + potentialGainG(cohort.avgG, profile, appetite) * fed
-      : cohort.avgG * (1 + MAX_DAILY_LOSS * fed / (MAINTENANCE_RATION / (1 - MAINTENANCE_RATION)));
+      ? cohort.avgG + potentialGainG(cohort.avgG, profile, appetite * days) * fed
+      : cohort.avgG * (1 + days * MAX_DAILY_LOSS * fed / (MAINTENANCE_RATION / (1 - MAINTENANCE_RATION)));
 
-  const pressure = clamp01(0.5 * (1 - ration) + 0.5 * (1 - tempF) + 0.9 * (1 - o2F) + 0.7 * water.pollution);
-  const stress = clamp01(cohort.stress + 0.35 * (pressure - cohort.stress));
-  const mortality = BASE_DAILY_MORTALITY + 0.35 * stress ** 3 * (1.4 - profile.diseaseResistance);
+  const pressure = clamp01(0.5 * (1 - ration) + 0.5 * (1 - tempF) + 0.9 * (1 - o2F) + 0.7 * water.pollution + 0.4 * sickness);
+  const stress = clamp01(cohort.stress + (1 - 0.65 ** days) * (pressure - cohort.stress));
+  const mortality = days * (BASE_DAILY_MORTALITY + 0.35 * stress ** 3 * (1.4 - profile.diseaseResistance) + 0.15 * sickness);
   // El ruido decide el redondeo, así un lote pequeño también pierde peces enteros con la frecuencia correcta.
   const deaths = Math.min(cohort.count, Math.floor(cohort.count * mortality + noise));
 
@@ -98,4 +98,20 @@ export function stepPollution(pollution: number, eatenKg: number, wastedKg: numb
 export function dissolvedOxygen(tempC: number, biomassKg: number, volumeM3: number, pollution: number, aeration = 0): number {
   const saturation = 468 / (31.6 + tempC);
   return Math.max(0, Math.min(saturation, 0.85 * saturation - 1.6 * (biomassKg / volumeM3) - 2 * pollution + aeration));
+}
+
+export type Stage = "fry" | "juvenile" | "growout" | "market";
+
+export function stageOf(avgG: number, profile: FarmProfile): Stage {
+  const share = avgG / profile.harvestG;
+  return share < 0.1 ? "fry" : share < 0.4 ? "juvenile" : share < MARKET_SHARE ? "growout" : "market";
+}
+/** Desde aquí el comprador paga la talla completa. */
+export const MARKET_SHARE = 0.97;
+
+/** Días que faltan para la talla comercial si el agua sigue igual y no falta alimento. */
+export function daysToHarvest(cohort: Cohort, water: WaterState, profile: FarmProfile): number {
+  const pace = growthCoefficient(profile) * temperatureFactor(water.tempC, profile) * oxygenFactor(water.o2, profile) * (1 - 0.6 * water.pollution);
+  const left = Math.cbrt(profile.harvestG * MARKET_SHARE) - Math.cbrt(cohort.avgG);
+  return left <= 0 ? 0 : pace <= 0 ? Number.POSITIVE_INFINITY : left / pace;
 }

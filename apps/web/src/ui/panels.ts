@@ -111,7 +111,7 @@ export class Panels {
   }
 
   #buy(s: GameSnapshot): HTMLElement[] {
-    const tierOf = (id: string | null): number => { const item = items.find((i) => i.id === id); return item && item.kind !== "bait" ? item.tier : 0; };
+    const tierOf = (id: string | null): number => { const item = items.find((i) => i.id === id); return item && "tier" in item ? item.tier : 0; };
     const row = (item: ItemDef): HTMLElement => {
       const owned = (item.kind === "rod" && item.tier <= tierOf(s.gear.rodId)) || (item.kind === "backpack" && item.tier <= tierOf(s.gear.backpackId));
       const short = item.price * 100 - s.moneyCents, have = item.kind === "bait" ? (s.gear.baits[item.id] ?? 0) : 0;

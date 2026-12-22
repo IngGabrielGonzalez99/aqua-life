@@ -1,5 +1,8 @@
-import { economy, fishing as fishingDef, items, species } from "@aqua/content";
+import { economy, farm as farmDef, fishing as fishingDef, items, species } from "@aqua/content";
 import type { BackpackDef, BaitDef, RodDef, SpeciesDef } from "@aqua/content";
+import { farmableSpecies, FARM_STEP_MINUTES, farmView, getSite, harvest, maxCount, newFarm, newPond, pondOf, sackKg, stepFarm, stock, upkeepCents, volumeOf } from "./aquaculture/farm.ts";
+import type { FarmState, PondState } from "./aquaculture/farm.ts";
+import { MARKET_SHARE } from "./aquaculture/growth.ts";
 import { MINUTES_PER_DAY, toCalendar } from "./core/clock.ts";
 import { createEventBus } from "./core/events.ts";
 import { fail, ok } from "./core/result.ts";
@@ -13,10 +16,10 @@ import { startFight, stepFight } from "./fishing/fight.ts";
 import type { FightState } from "./fishing/fight.ts";
 import { airTemperature, rollWeather, WEATHER_BLOCK_HOURS } from "./world/weather.ts";
 import type {
-  CatchRecord, CatchStack, CommandError, Commands, FishingState, GameEvents, LostReason, SaveFile, Simulation, TimeSpeed, Weather,
+  CatchRecord, CatchStack, CommandError, Commands, FishingState, GameEvents, LostReason, MoneyReason, SaveFile, Simulation, TimeSpeed, Weather,
 } from "./contracts/simulation.ts";
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 const STEP_SECONDS = 1 / 30;
 /** Tope por llamada: si la pestaña estuvo dormida, el juego se pausa en vez de saltar horas. */
 const MAX_ADVANCE_SECONDS = 0.5;
@@ -46,13 +49,14 @@ interface GameState {
   activeBait: string | null;
   log: Record<string, CatchRecord>;
   markets: Record<string, MarketSlot>;
+  farm: FarmState;
   ledger: { earnedCents: number; spentCents: number; soldKg: number; today: { day: number; earnedCents: number; spentCents: number } };
 }
 
 function newState(seed: number): GameState {
   return {
     rng: seed, totalMinutes: START_MINUTE, speed: 1, weather: "clear", moneyCents: economy.startingMoney * 100,
-    catch: [], nextStackId: 1, rodId: "rod_basic", backpackId: null, baits: {}, activeBait: null, log: {}, markets: {},
+    catch: [], nextStackId: 1, rodId: "rod_basic", backpackId: null, baits: {}, activeBait: null, log: {}, markets: {}, farm: newFarm(),
     ledger: { earnedCents: 0, spentCents: 0, soldKg: 0, today: { day: 0, earnedCents: 0, spentCents: 0 } },
   };
 }
@@ -64,8 +68,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Rechaza un guardado dañado antes de que contamine la partida. */
 function parseSave(save: SaveFile): GameState {
   const fresh = newState(0);
-  const state = save.state;
-  if (save.version !== SAVE_VERSION || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
+  // La versión 1 es anterior a la granja: se añade vacía
+  const state = save.version === 1 && isRecord(save.state) ? { ...save.state, farm: newFarm() } : save.state;
+  if ((save.version !== SAVE_VERSION && save.version !== 1) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
   for (const key of Object.keys(fresh) as (keyof GameState)[]) {
     const expected = fresh[key];
     const actual = state[key];
@@ -119,7 +124,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   };
   const inventoryChanged = (): void => bus.emit("inventory.changed", { usedKg: usedKg(), capacityKg: capacityKg() });
 
-  function changeMoney(deltaCents: number, reason: "sale" | "purchase"): void {
+  function changeMoney(deltaCents: number, reason: MoneyReason): void {
     state.moneyCents += deltaCents;
     const { day } = date();
     if (state.ledger.today.day !== day) state.ledger.today = { day, earnedCents: 0, spentCents: 0 };
@@ -143,10 +148,22 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     return { cents, markets };
   }
 
+  const seasonTemp = (): number => economy.climateC.valley[date().season];
+  const farmEvents = {
+    deaths: (siteId: string, count: number, cause: GameEvents["farm.deaths"]["cause"]): void => bus.emit("farm.deaths", { siteId, count, cause }),
+    sick: (siteId: string): void => bus.emit("farm.sick", { siteId }), cured: (siteId: string): void => bus.emit("farm.cured", { siteId }),
+    sized: (siteId: string): void => bus.emit("farm.sized", { siteId }), built: (siteId: string): void => bus.emit("farm.built", { siteId }),
+    feederEmpty: (siteId: string): void => bus.emit("farm.feederEmpty", { siteId }), fryLost: (count: number): void => bus.emit("farm.fryLost", { count }),
+  };
+
   function passMinutes(minutes: number): void {
-    const before = date();
+    const before = date(), startedAt = state.totalMinutes;
     state.totalMinutes += minutes;
     const after = date();
+    for (let step = Math.floor(startedAt / FARM_STEP_MINUTES) + 1; step * FARM_STEP_MINUTES <= state.totalMinutes; step++) {
+      const at = step * FARM_STEP_MINUTES;
+      stepFarm(state.farm, at, airTemperature(seasonTemp(), (at % MINUTES_PER_DAY) / 60, state.weather), rng, farmEvents);
+    }
     const life = fishingDef.freshnessHours * 60 * (backpack()?.freshnessFactor ?? 1);
     if (state.catch.length > 0) state.catch = state.catch.map((c) => ({ ...c, freshness: Math.max(0, c.freshness - minutes / life) }));
     if (Math.floor(before.hour / WEATHER_BLOCK_HOURS) !== Math.floor(after.hour / WEATHER_BLOCK_HOURS) || before.day !== after.day) {
@@ -155,6 +172,8 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     }
     for (let day = before.day + 1; day <= after.day; day++) {
       for (const [id, slot] of Object.entries(state.markets)) state.markets[id] = stepMarket(slot, economy.market, rng.next());
+      const upkeep = Math.min(state.moneyCents, upkeepCents(state.farm));
+      if (upkeep > 0) changeMoney(-upkeep, "upkeep");
       bus.emit("time.dayStarted", { day, season: toCalendar(day * MINUTES_PER_DAY, economy.calendar).season });
     }
   }
@@ -210,6 +229,32 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     }
   };
 
+  const buyerHere = (): boolean => { const [from, to] = farmDef.buyer.hours, { hour } = date(); return hour >= from && hour < to; };
+
+  function priceCrates(share: number): { cents: number; markets: Record<string, MarketSlot> } {
+    const markets = { ...state.markets };
+    let cents = 0;
+    for (const crate of state.farm.crates) {
+      const def = getSpecies(crate.speciesId), key = `granja:${crate.speciesId}`, slot = markets[key] ?? { backlogKg: 0, trend: 1 }, kg = crate.kg * share;
+      const size = Math.min(1, crate.avgG / ((def.farm?.harvestG ?? 1) * MARKET_SHARE)) ** 0.5, quality = (0.35 + 0.65 * crate.freshness) * (crate.sick ? farmDef.buyer.sickFactor : 1);
+      cents += Math.round(100 * quoteSale(def, "wholesale", kg, slot, date().season, economy.market) * farmDef.buyer.priceFactor * size * quality);
+      markets[key] = { ...slot, backlogKg: slot.backlogKg + kg };
+    }
+    return { cents, markets };
+  }
+
+  /** Descuenta alimento de la bodega y lo carga al costo del lote. */
+  function useFeed(pond: PondState, kg: number): void {
+    state.farm.storeKg = Math.max(0, state.farm.storeKg - kg);
+    pond.costCents += Math.round((kg / sackKg) * farmDef.feed.villageSackPrice * 100);
+  }
+
+  function withPond(siteId: string, action: (pond: PondState, volumeM3: number) => Result<void, CommandError>): Result<void, CommandError> {
+    const site = getSite(siteId), pond = state.farm.ponds[siteId];
+    if (site === undefined || pond === undefined) return fail("unknown_id");
+    return pond.readyAt > state.totalMinutes ? fail("wrong_state") : action(pond, volumeOf(pondOf(site)));
+  }
+
   const handlers: { [K in keyof Commands]: (payload: Commands[K]) => Result<void, CommandError> } = {
     "time.setSpeed": ({ speed }) => {
       if (speed > 1 && fishing.phase !== "idle") return fail("wrong_state");
@@ -227,6 +272,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     },
     "fishing.cast": ({ distanceM, depthM }) => {
       if (fishing.phase !== "idle") return fail("wrong_state");
+      if (state.farm.hands !== null) return fail("hands_full");
       if (!(depthM > 0.2) || !(distanceM > 0) || distanceM > rod().castM + 1) return fail("not_available_here");
       if (state.speed > 1) state.speed = 1;
       const { minSeconds, maxSeconds } = fishingDef.wait;
@@ -295,16 +341,153 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (item === undefined) return fail("unknown_id");
       if (item.kind === "rod" && item.tier <= rod().tier) return fail("already_owned");
       if (item.kind === "backpack" && item.tier <= (backpack()?.tier ?? 0)) return fail("already_owned");
+      if (item.kind === "equipment" && item.role === "kit" && state.farm.equipment[item.id]) return fail("already_owned");
       if (fishing.phase !== "idle") return fail("wrong_state");
       if (state.moneyCents < item.price * 100) return fail("not_enough_money");
       changeMoney(-item.price * 100, "purchase");
       if (item.kind === "rod") state.rodId = item.id;
       else if (item.kind === "backpack") state.backpackId = item.id;
+      else if (item.kind === "equipment") state.farm.equipment = { ...state.farm.equipment, [item.id]: (state.farm.equipment[item.id] ?? 0) + 1 };
       else {
         state.baits = { ...state.baits, [item.id]: (state.baits[item.id] ?? 0) + item.uses };
         state.activeBait ??= item.id;
       }
       inventoryChanged();
+      return ok(undefined);
+    },
+    "shop.buyFeed": ({ deliver, credit }) => {
+      const { farm } = state, { feed } = farmDef, cost = (feed.villageSackPrice + (deliver ? feed.deliveryFee : 0)) * 100;
+      if (!standOpen()) return fail("closed");
+      if (deliver ? farm.storeKg + sackKg > feed.storeKg : farm.hands !== null) return fail(deliver ? "not_enough_space" : "hands_full");
+      if (credit) {
+        if (farm.creditCents + cost > feed.creditSacks * (feed.villageSackPrice + feed.deliveryFee) * 100) return fail("no_credit");
+        farm.creditCents += cost;
+      } else {
+        if (state.moneyCents < cost) return fail("not_enough_money");
+        changeMoney(-cost, "purchase");
+      }
+      if (deliver) farm.storeKg += sackKg;
+      else farm.hands = { kind: "feed", kg: sackKg };
+      return ok(undefined);
+    },
+    "shop.buyFry": ({ speciesId, count }) => {
+      const s = farmableSpecies.find((f) => f.id === speciesId);
+      if (!standOpen()) return fail("closed");
+      if (s === undefined || !Number.isInteger(count) || count < 1) return fail("unknown_id");
+      if (state.farm.hands !== null) return fail("hands_full");
+      const cost = Math.round(count * s.farm.fryPrice * 100);
+      if (state.moneyCents < cost) return fail("not_enough_money");
+      changeMoney(-cost, "purchase");
+      state.farm.hands = { kind: "fry", speciesId, count, packed: count, ageHours: 0 };
+      return ok(undefined);
+    },
+    "farm.build": ({ siteId }) => {
+      const site = getSite(siteId);
+      if (site === undefined) return fail("unknown_id");
+      if (state.farm.ponds[siteId]) return fail("already_owned");
+      const cost = pondOf(site).price * 100;
+      if (state.moneyCents < cost) return fail("not_enough_money");
+      changeMoney(-cost, "farm");
+      state.farm.ponds[siteId] = newPond(state.totalMinutes, site.buildHours, seasonTemp());
+      return ok(undefined);
+    },
+    "farm.deposit": () => {
+      const { farm } = state;
+      if (farm.hands?.kind !== "feed") return fail("hands_empty");
+      if (farm.storeKg + farm.hands.kg > farmDef.feed.storeKg) return fail("not_enough_space");
+      farm.storeKg += farm.hands.kg;
+      farm.hands = null;
+      return ok(undefined);
+    },
+    "farm.dropHands": () => {
+      if (state.farm.hands === null) return fail("hands_empty");
+      state.farm.hands = null;
+      return ok(undefined);
+    },
+    "farm.stock": ({ siteId }) => withPond(siteId, (pond) => {
+      const { hands } = state.farm, site = getSite(siteId), s = farmableSpecies.find((f) => hands?.kind === "fry" && f.id === hands.speciesId);
+      if (hands?.kind !== "fry" || site === undefined || s === undefined) return fail("hands_empty");
+      if (pond.speciesId !== null) return fail("wrong_state");
+      if (hands.count > maxCount(pondOf(site), s)) return fail("not_enough_space");
+      stock(pond, hands, state.totalMinutes);
+      state.farm.hands = null;
+      return ok(undefined);
+    }),
+    "farm.feed": ({ siteId, kg }) => withPond(siteId, (pond) => {
+      if (pond.speciesId === null || !(kg > 0)) return fail("nothing_to_do");
+      if (kg > state.farm.storeKg + 1e-6) return fail("not_enough_space");
+      useFeed(pond, kg);
+      pond.feedKg += kg;
+      return ok(undefined);
+    }),
+    "farm.exchangeWater": ({ siteId }) => withPond(siteId, (pond, volume) => {
+      const { share, pricePerM3, cooldownHours } = farmDef.exchange, cost = Math.round(volume * pricePerM3 * 100);
+      if (state.totalMinutes - pond.exchangedAt < cooldownHours * 60) return fail("too_soon");
+      if (state.moneyCents < cost) return fail("not_enough_money");
+      changeMoney(-cost, "farm");
+      pond.exchangedAt = state.totalMinutes;
+      pond.pollution *= 1 - share;
+      pond.feedKg *= 1 - share;
+      pond.tempC += (seasonTemp() - pond.tempC) * share;
+      return ok(undefined);
+    }),
+    "farm.treat": ({ siteId }) => withPond(siteId, (pond, volume) => {
+      const cost = Math.round(volume * farmDef.treatment.pricePerM3 * 100);
+      if (pond.sick === 0) return fail("nothing_to_do");
+      if (state.totalMinutes < pond.treatedUntil) return fail("too_soon");
+      if (state.moneyCents < cost) return fail("not_enough_money");
+      changeMoney(-cost, "farm");
+      pond.costCents += cost;
+      pond.treatedUntil = state.totalMinutes + farmDef.treatment.hours * 60;
+      return ok(undefined);
+    }),
+    "farm.removeDead": ({ siteId }) => withPond(siteId, (pond) => {
+      if (pond.deadCount === 0) return fail("nothing_to_do");
+      pond.deadCount = pond.deadKg = 0;
+      return ok(undefined);
+    }),
+    "farm.install": ({ siteId, itemId }) => withPond(siteId, (pond) => {
+      const item = itemById.get(itemId), { equipment } = state.farm;
+      if (item?.kind !== "equipment" || item.role === "kit" || !equipment[itemId]) return fail("unknown_id");
+      if (item.role === "aerator" ? pond.aerator : pond.feeder !== null) return fail("already_owned");
+      if (item.role === "aerator") pond.aerator = true;
+      else pond.feeder = { kg: 0, hours: [7, 13, 18], ration: 1 };
+      equipment[itemId] = (equipment[itemId] ?? 1) - 1;
+      return ok(undefined);
+    }),
+    "farm.fillFeeder": ({ siteId }) => withPond(siteId, (pond) => {
+      if (pond.feeder === null) return fail("unknown_id");
+      const kg = Math.min(farmDef.feederKg - pond.feeder.kg, state.farm.storeKg);
+      if (kg <= 0.01) return fail("nothing_to_do");
+      useFeed(pond, kg);
+      pond.feeder.kg += kg;
+      return ok(undefined);
+    }),
+    "farm.setFeeder": ({ siteId, hours, ration }) => withPond(siteId, (pond) => {
+      const clean = [...new Set(hours)].filter((h) => Number.isInteger(h) && h >= 0 && h < 24).sort((a, b) => a - b);
+      if (pond.feeder === null || clean.length !== hours.length || !(ration >= 0.25 && ration <= 1.5)) return fail("unknown_id");
+      pond.feeder.hours = clean;
+      pond.feeder.ration = ration;
+      return ok(undefined);
+    }),
+    "farm.harvest": ({ siteId, share }) => withPond(siteId, (pond) => {
+      if (!(share > 0)) return fail("nothing_to_do");
+      const result = harvest(state.farm, pond, share);
+      if (result === null) return fail("nothing_to_do");
+      bus.emit("farm.harvested", { siteId, ...result });
+      return ok(undefined);
+    }),
+    "farm.sellCrates": ({ share }) => {
+      if (!buyerHere()) return fail("closed");
+      if (state.farm.crates.length === 0 || !(share > 0)) return fail("nothing_to_do");
+      const part = Math.min(1, share), { cents, markets } = priceCrates(part);
+      state.markets = markets;
+      state.ledger.soldKg += part * state.farm.crates.reduce((sum, c) => sum + c.kg, 0);
+      state.farm.crates = part >= 1 ? [] : state.farm.crates.map((c) => ({ ...c, kg: c.kg * (1 - part) }));
+      const debt = Math.min(state.farm.creditCents, cents);
+      state.farm.creditCents -= debt;
+      changeMoney(cents, "sale");
+      if (debt > 0) { changeMoney(-debt, "farm"); bus.emit("farm.creditPaid", { cents: debt }); }
       return ok(undefined);
     },
   };
@@ -330,6 +513,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const wanted = new Set(stackIds);
       return priceCatch(state.catch.filter((c) => wanted.has(c.stackId))).cents;
     },
+    quoteCrates: (share) => priceCrates(Math.min(1, share)).cents,
     snapshot() {
       const now = date();
       return {
@@ -338,7 +522,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
         moneyCents: state.moneyCents, standOpen: standOpen(),
         inventory: { usedKg: usedKg(), capacityKg: capacityKg(), catch: state.catch },
         gear: { rodId: state.rodId, backpackId: state.backpackId, baits: state.baits, activeBait: state.activeBait },
-        fishing: fishingView(), log: state.log,
+        fishing: fishingView(), farm: farmView(state.farm, state.totalMinutes), buyerHere: buyerHere(), log: state.log,
         ledger: { ...state.ledger, today: state.ledger.today.day === now.day ? state.ledger.today : { day: now.day, earnedCents: 0, spentCents: 0 } },
       };
     },

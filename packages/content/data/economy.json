@@ -1,6 +1,6 @@
 {
   "startingMoney": 600,
-  "feed": { "sackKg": 25, "sackPrice": 200 },
+  "feed": { "sackKg": 25, "sackPrice": 170 },
   "fuelPricePerLiter": 24,
   "cityDistanceKm": 9,
   "workerDailyWage": { "helper": 120, "technician": 240, "manager": 450 },

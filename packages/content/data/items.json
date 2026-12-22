@@ -1,9 +1,12 @@
 [
   { "id": "rod_basic", "kind": "rod", "name": "Caña de bambú", "description": "La de siempre. Aguanta peces chicos si no la fuerzas.", "price": 0, "tier": 0, "strength": 0.6, "castM": 12, "reelSpeed": 1 },
-  { "id": "rod_fiber", "kind": "rod", "name": "Caña de fibra", "description": "Más alcance y un carrete que no se traba.", "price": 850, "tier": 1, "strength": 0.85, "castM": 17, "reelSpeed": 1.2 },
-  { "id": "rod_carbon", "kind": "rod", "name": "Caña de carbono", "description": "Sensible y fuerte. Con esta se puede ir por el pejelagarto.", "price": 2400, "tier": 2, "strength": 1.15, "castM": 22, "reelSpeed": 1.45 },
-  { "id": "pack_large", "kind": "backpack", "name": "Mochila con hielera", "description": "Lleva 22 kg y el pescado dura el doble.", "price": 1100, "tier": 1, "capacityKg": 22, "freshnessFactor": 2 },
+  { "id": "rod_fiber", "kind": "rod", "name": "Caña de fibra", "description": "Más alcance y un carrete que no se traba.", "price": 750, "tier": 1, "strength": 0.85, "castM": 17, "reelSpeed": 1.2 },
+  { "id": "rod_carbon", "kind": "rod", "name": "Caña de carbono", "description": "Sensible y fuerte. Con esta se puede ir por el pejelagarto.", "price": 1700, "tier": 2, "strength": 1.15, "castM": 22, "reelSpeed": 1.45 },
+  { "id": "pack_large", "kind": "backpack", "name": "Mochila con hielera", "description": "Lleva 22 kg y el pescado dura el doble.", "price": 850, "tier": 1, "capacityKg": 22, "freshnessFactor": 2 },
   { "id": "bait_corn", "kind": "bait", "name": "Maíz fermentado", "description": "Lo buscan la carpa y la tilapia. Diez lances.", "price": 25, "uses": 10, "attracts": { "carp": 3, "tilapia": 2 } },
   { "id": "bait_worm", "kind": "bait", "name": "Lombriz viva", "description": "Pican antes, sobre todo el bagre. Diez lances.", "price": 35, "uses": 10, "attracts": { "catfish": 3, "sunfish": 1.4, "bass": 1.6 } },
-  { "id": "bait_lure", "kind": "bait", "name": "Señuelo plateado", "description": "Para lobina y pejelagarto. Diez lances.", "price": 70, "uses": 10, "attracts": { "bass": 4, "gar": 4 } }
+  { "id": "bait_lure", "kind": "bait", "name": "Señuelo plateado", "description": "Para lobina y pejelagarto. Diez lances.", "price": 70, "uses": 10, "attracts": { "bass": 4, "gar": 4 } },
+  { "id": "test_kit", "kind": "equipment", "role": "kit", "name": "Estuche para medir el agua", "description": "Da la temperatura y el oxígeno exactos en lugar de una impresión a ojo.", "price": 160 },
+  { "id": "aerator", "kind": "equipment", "role": "aerator", "name": "Aireador de paletas", "description": "Sube el oxígeno de un estanque. Hace falta al criar muchos peces.", "price": 650 },
+  { "id": "feeder", "kind": "equipment", "role": "feeder", "name": "Comedero automático", "description": "Reparte el alimento a las horas que elijas. Hay que llenarle la tolva.", "price": 900 }
 ]

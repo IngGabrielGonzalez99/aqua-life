@@ -77,7 +77,9 @@ export interface BiteProfile {
   readonly rain: number;
   /** Fuerza de 0 a 1 de un ejemplar de tamaño medio. */
   readonly strength: number;
-  /** Qué tanto pica fuera de su horario, de 0 a 1. Si falta, vale el general. */ readonly offHours?: number; readonly windowSeconds: number;
+  readonly windowSeconds: number;
+  /** Qué tanto pica fuera de su horario, de 0 a 1. Si falta, vale el general. */
+  readonly offHours?: number;
 }
 
 export interface FishingDef {
@@ -98,4 +100,21 @@ interface ItemBase {
 export interface RodDef extends ItemBase { readonly kind: "rod"; readonly tier: number; readonly strength: number; readonly castM: number; readonly reelSpeed: number }
 export interface BackpackDef extends ItemBase { readonly kind: "backpack"; readonly tier: number; readonly capacityKg: number; readonly freshnessFactor: number }
 export interface BaitDef extends ItemBase { readonly kind: "bait"; readonly uses: number; readonly attracts: Readonly<Record<string, number>> }
-export type ItemDef = RodDef | BackpackDef | BaitDef;
+export interface EquipmentDef extends ItemBase { readonly kind: "equipment"; readonly role: "kit" | "aerator" | "feeder" }
+export type ItemDef = RodDef | BackpackDef | BaitDef | EquipmentDef;
+
+/** Terreno de la propiedad donde cabe un estanque. Su posición en el mundo la decide el cliente. */
+export interface SiteDef { readonly id: string; readonly name: string; readonly pondId: string; readonly buildHours: number }
+
+export interface FarmDef {
+  readonly sites: readonly SiteDef[];
+  readonly feed: { readonly villageSackPrice: number; readonly deliveryFee: number; readonly storeKg: number; readonly creditSacks: number };
+  /** Los alevines viajan en bolsa con oxígeno: aguantan sin bajas `safeHours` y ninguno pasa de `lastHours`. */
+  readonly fryBag: { readonly safeHours: number; readonly lastHours: number };
+  readonly exchange: { readonly share: number; readonly pricePerM3: number; readonly cooldownHours: number };
+  readonly treatment: { readonly pricePerM3: number; readonly hours: number };
+  readonly aeratorO2: number;
+  readonly feederKg: number;
+  readonly buyer: { readonly priceFactor: number; readonly hours: Range; readonly sickFactor: number };
+  readonly crateFreshnessHours: number;
+}

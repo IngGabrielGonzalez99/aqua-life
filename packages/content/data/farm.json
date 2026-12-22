@@ -1,0 +1,16 @@
+{
+  "sites": [
+    { "id": "site_old", "name": "Estanque viejo", "pondId": "pond_inherited", "buildHours": 4 },
+    { "id": "site_north", "name": "Terreno de atrás", "pondId": "pond_small", "buildHours": 10 },
+    { "id": "site_east", "name": "Terreno del lindero", "pondId": "pond_small", "buildHours": 10 },
+    { "id": "site_south", "name": "Potrero bajo", "pondId": "pond_medium", "buildHours": 24 }
+  ],
+  "feed": { "villageSackPrice": 200, "deliveryFee": 20, "storeKg": 300, "creditSacks": 3 },
+  "fryBag": { "safeHours": 6, "lastHours": 18 },
+  "exchange": { "share": 0.35, "pricePerM3": 0.5, "cooldownHours": 12 },
+  "treatment": { "pricePerM3": 1.8, "hours": 48 },
+  "aeratorO2": 2.2,
+  "feederKg": 60,
+  "buyer": { "priceFactor": 0.88, "hours": [8, 18], "sickFactor": 0.6 },
+  "crateFreshnessHours": 40
+}
