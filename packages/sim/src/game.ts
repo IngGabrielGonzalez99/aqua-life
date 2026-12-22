@@ -323,8 +323,9 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     if (!buyerOpen(buyerId)) return { ...none, refused: "closed" as const };
     if (sold.length === 0) return { ...none, refused: "nothing_to_do" as const };
     for (const crate of sold) { const why = refusal(buyer, crate); if (why) return { ...none, refused: why }; }
-    if (kg < buyer.minKg - 0.01) return { ...none, refused: "too_little" as const };
-    return { ...priceCrates(state.commerce, buyer, sold, state.markets, date().day), kg, left, refused: null };
+    const priced = { ...priceCrates(state.commerce, buyer, sold, state.markets, date().day), kg, left };
+    // Con menos del mínimo se dice cuánto pagaría, pero no compra
+    return { ...priced, refused: kg < buyer.minKg - 0.01 ? "too_little" as const : null };
   }
 
   function withVehicle(vehicleId: string, action: (v: VehicleState, def: NonNullable<ReturnType<typeof getVehicle>>) => Result<void, CommandError>): Result<void, CommandError> {

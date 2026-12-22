@@ -19,6 +19,12 @@ const edit = async (change) => {
   await game.reload();
   await step(0.3);
 };
+/** Captura desde un punto libre, sin mover al jugador de donde está. */
+const view = async (name, eye, target) => {
+  if (!out) return;
+  await page.evaluate(([e, t]) => { const { camera } = window.aqua.stage; camera.position.set(...e); camera.lookAt(...t); camera.updateMatrixWorld(); window.aqua.peek?.(camera.position); window.aqua.render(); }, [eye, target]);
+  await page.screenshot({ path: `${out}/mercado-${name}.jpg`, type: "jpeg", quality: 85 });
+};
 /** Deja pasar el tiempo sin dibujar hasta la hora pedida. */
 const until = (hour) => page.evaluate((h) => { const { aqua } = window; for (let i = 0; i < 1e5 && aqua.sim.snapshot().date.hour !== h; i++) aqua.sim.advance(0.5); aqua.update(0.03); }, hour);
 const SPOTS = { fish: [692, -21.6, 0], market: [712.2, -17.4, 0], portal: [708, -51.3, Math.PI / 2], central: [729.8, -40.2, Math.PI] };
@@ -122,14 +128,14 @@ try {
     await shot("16-obras");
     await click("order-coldroom");
     await edit("s.moneyCents = 500000; s.totalMinutes += 60; s.commerce.upgrades.silo = s.totalMinutes + 400;");
-    await place(25, -13.6, Math.PI); await step(0.6);
-    await shot("17-obra");
+    await place(25, -12.6, Math.PI); await step(3);
+    await view("17-obra", [27.5, 9.5, -8.5], [24, 7.4, -19]);
     await until(8);
     await edit("s.travel.owned.pickup.at = null; s.farm.crates = [{ id: 'c1', speciesId: 'carp', kg: 130, avgG: 1200, freshness: 0.9, sick: false }]; s.farm.storeKg = 600;");
     const s = await snapshot();
     assert.ok(s.commerce.coldKg === 400 && s.farm.storeCapacityKg === 1200, "Las obras no quedaron listas");
-    await place(24.6, -12.8, Math.PI - 0.3); await step(0.8);
-    await shot("18-cuarto-frio");
+    await place(26.5, -13.2, Math.PI); await step(3);
+    await view("18-cuarto-frio", [28.5, 8.6, -10.5], [24.4, 7.2, -18.6]);
     // Subir una sola especie desde el cuarto frío
     await place(24.9, -5.6, 0); await step(0.3);
     await press("KeyC");

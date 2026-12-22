@@ -91,7 +91,7 @@ try {
   await go("buyer");
   await page.keyboard.press("KeyE");
   await shot("10-acopiador");
-  await page.click("[data-focus=sell-crates]");
+  await page.click("[data-focus=sell-farm]");
   await page.keyboard.press("Escape");
   const paid = await snapshot();
   assert.ok(paid.moneyCents > harvested.moneyCents + 80_000, "Vender la cosecha no pagó");

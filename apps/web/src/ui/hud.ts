@@ -143,6 +143,7 @@ export class Hud {
 
   moneyDelta(cents: number): void {
     const el = h("div", { class: `delta${cents < 0 ? " minus" : ""}` }, `${cents < 0 ? "−" : "+"}${money(Math.abs(cents))}`);
+    el.style.setProperty("--row", String(this.root.querySelectorAll(".delta").length));
     el.addEventListener("animationend", () => { el.remove(); });
     this.root.append(el);
   }

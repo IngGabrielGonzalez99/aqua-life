@@ -3,7 +3,7 @@ import type { ItemDef } from "@aqua/content";
 import { farmableSpecies, gearKg } from "@aqua/sim";
 import type { GameSnapshot, VehicleView } from "@aqua/sim";
 import type { ShopId } from "../world/city.ts";
-import { CITY, ROAD, RIVER, riverX, STREETS } from "../world/route.ts";
+import { inCity, CITY, ROAD, RIVER, riverX, STREETS } from "../world/route.ts";
 import { LAKE, SITES } from "../world/heightfield.ts";
 import { h, money } from "./dom.ts";
 import type { MarketPanels } from "./market-panels.ts";
@@ -15,12 +15,19 @@ const pick = <T,>(value: T, low: T, high: T): T => (value < low ? low : value > 
 const count = (n: number, one: string, many: string): string => (n === 1 ? `un ${one}` : `${n} ${many}`);
 export const conditionWord = (c: number): readonly [string, "good" | "fair" | "bad"] => (c > 0.75 ? ["Como nueva", "good"] : c > 0.5 ? ["Bien", "good"] : c > city.wear.weakBelow ? ["Pide servicio", "fair"] : ["Falla el motor", "bad"]);
 
+/** Locales de la ciudad, en el orden en que se numeran en el plano. */
+const STOPS = [[629, -17, "Gasolinera San Jacinto"], [630, -45, "Vehículos Robles y taller"], [657, -20.5, "Forrajera El Costal"], [670, -20.5, "Ferretería El Anzuelo"], [692, -20.5, "Pescadería La Perla"], [707.3, -19, "Mercado municipal"], [710.5, -51.3, "Restaurante El Portal"], [730.8, -42, "Central de Abastos"]] as const;
+const PLAZA = { x: 663, y: -71, width: 34, height: 35 } as const;
+type Draw = (tag: string, attrs: Record<string, string | number>, text?: string) => void;
+
 /** Hojas de la ciudad, de los vehículos y de su carga. */
 export class TravelPanels {
   shop: ShopId = "feed";
   vehicleId = "";
   #sacks = 1;
   #liters = 5;
+  /** Mapa a la vista: null sigue al jugador. */
+  #plan: boolean | null = null;
   readonly #fry = new Map<string, number>();
   readonly #kit: PanelKit;
   readonly #market: MarketPanels;
@@ -164,23 +171,37 @@ export class TravelPanels {
   }
 
   map(s: GameSnapshot): HTMLElement[] {
-    const svg = document.createElementNS(SVG, "svg"), add = (tag: string, attrs: Record<string, string | number>, text?: string): SVGElement => { const el = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v)); if (text !== undefined) el.textContent = text; svg.append(el); return el; };
-    svg.setAttribute("viewBox", "-60 -140 830 225"); svg.setAttribute("class", "map"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `Mapa del valle a ${city.name}`);
-    // Cerros, lago, río, camino y calles: del mismo trazo que usa el terreno
+    const me = this.#kit.host.playerAt(), plan = this.#plan ?? inCity(me.x, me.z), svg = document.createElementNS(SVG, "svg"), add: Draw = (tag, attrs, text) => { const el = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v)); if (text !== undefined) el.textContent = text; svg.append(el); };
+    svg.setAttribute("viewBox", plan ? "602 -81 148 74" : "-60 -140 830 225"); svg.setAttribute("class", plan ? "map plan" : "map"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", plan ? `Plano de ${city.name}` : `Mapa del valle a ${city.name}`);
+    if (plan) this.#drawPlan(add); else this.#drawValley(add, s);
+    const k = plan ? 0.42 : 1;
+    for (const v of s.travel.vehicles) if (s.travel.driving !== v.id && v.at) add("rect", { x: -4, y: -4, width: 8, height: 8, class: "parked", transform: `translate(${v.at.x.toFixed(1)} ${v.at.z.toFixed(1)}) scale(${k}) rotate(45)` });
+    add("path", { d: "M0 -9L6.5 7L0 3.4L-6.5 7Z", class: "me", transform: `translate(${me.x.toFixed(1)} ${me.z.toFixed(1)}) scale(${k}) rotate(${(180 - (me.yaw * 180) / Math.PI).toFixed(0)})` });
+    const frame = h("div", { class: "map-frame" });
+    frame.append(svg);
+    return [h("div", { class: "choice view" }, ...([[false, "El valle"], [true, city.name]] as const).map(([on, label]) => this.#button(label, `map-${on ? "city" : "valley"}`, () => { this.#plan = on; this.#kit.redraw(); }, { pressed: plan === on }))), frame,
+      ...(plan ? [h("ol", { class: "legend" }, ...STOPS.map(([, , text]) => h("li", {}, text)))] : []), h("p", { class: "soft" }, `La flecha eres tú y los rombos son tus vehículos. ${plan ? "" : `De la casa a ${city.name} hay ${economy.cityDistanceKm} km. `}El autobús pasa por los dos lados, de ${city.bus.hours[0]}:00 a ${city.bus.hours[1]}:00, y cuesta $${city.bus.price}.`)];
+  }
+
+  /** Cerros, lago, río, camino y calles: del mismo trazo que usa el terreno. */
+  #drawValley(add: Draw, s: GameSnapshot): void {
     for (let i = 0; i < 34; i++) { const x = 70 + ((i * 197) % 520), z = i % 2 ? -128 + ((i * 37) % 34) : 44 + ((i * 53) % 34); if (ROAD.some((p) => Math.hypot(p.x - x, p.z - z) < 20) || Math.hypot(x - 548, z + 97) < 46 || Math.hypot(x - 310, z - 62) < 40) continue; add("path", { d: `M${x - 9} ${z + 6}L${x} ${z - 7}L${x + 9} ${z + 6}`, class: "hill" }); }
     add("path", { d: Array.from({ length: 24 }, (_, i) => { const z = -140 + i * 10; return `${i ? "L" : "M"}${riverX(z).toFixed(1)} ${z}`; }).join(""), class: "river", "stroke-width": RIVER.width * 1.3 });
     add("ellipse", { cx: LAKE.x, cy: LAKE.z, rx: LAKE.rx, ry: LAKE.rz, class: "lake" });
-    add("path", { d: ROAD.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join(""), class: "road-edge" }); add("path", { d: `M8 1L20 1L${ROAD[0]?.x ?? 40} ${ROAD[0]?.z ?? 0}`, class: "road" }); add("path", { d: ROAD.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join(""), class: "road" });
+    const line = ROAD.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join("");
+    add("path", { d: line, class: "road-edge" }); add("path", { d: `M8 1L20 1L${ROAD[0]?.x ?? 40} ${ROAD[0]?.z ?? 0}`, class: "road" }); add("path", { d: line, class: "road" });
     for (const st of STREETS) add("rect", { x: st.x0, y: st.z0, width: st.x1 - st.x0, height: st.z1 - st.z0, class: "street" });
-    add("rect", { x: 663, y: -71, width: 34, height: 35, class: "plaza" });
+    add("rect", { ...PLAZA, class: "plaza" });
     for (const site of SITES) if (s.farm.ponds.some((p) => p.siteId === site.id && p.phase !== "wild")) add("ellipse", { cx: site.x, cy: site.z, rx: site.rx, ry: site.rz, class: "lake" });
-    add("text", { x: -30, y: 34 }, "El Valle"); add("text", { x: 280, y: 66, class: "minor" }, "Mirador"); add("text", { x: 512, y: -92, class: "minor" }, "Río Hondo"); add("text", { x: 622, y: -88 }, city.name);
-    for (const [x, z, n] of [[629, -17, 1], [630, -45, 2], [657, -22, 3], [670, -22, 4], [692, -22, 5], [707.3, -19, 6], [711, -51, 7], [730.8, -42, 8]] as const) { add("circle", { cx: x, cy: z, r: 6.6, class: "stop" }); add("text", { x, y: z + 3.6, class: "stop-label" }, String(n)); }
-    const me = this.#kit.host.playerAt();
-    for (const v of s.travel.vehicles) if (s.travel.driving !== v.id && v.at) add("rect", { x: v.at.x - 4, y: v.at.z - 4, width: 8, height: 8, class: "parked", transform: `rotate(45 ${v.at.x} ${v.at.z})` });
-    add("path", { d: "M0 -9L6.5 7L0 3.4L-6.5 7Z", class: "me", transform: `translate(${me.x.toFixed(1)} ${me.z.toFixed(1)}) rotate(${(180 - (me.yaw * 180) / Math.PI).toFixed(0)})` });
-    const frame = h("div", { class: "map-frame" });
-    frame.append(svg);
-    return [frame, h("ol", { class: "legend" }, ...["Gasolinera San Jacinto", "Vehículos Robles y taller", "Forrajera El Costal", "Ferretería El Anzuelo", "Pescadería La Perla", "Mercado municipal", "Restaurante El Portal", "Central de Abastos"].map((text) => h("li", {}, text))), h("p", { class: "soft" }, `La flecha eres tú y los rombos son tus vehículos. De la casa a ${city.name} hay ${economy.cityDistanceKm} km. El autobús pasa por los dos lados, de ${city.bus.hours[0]}:00 a ${city.bus.hours[1]}:00, y cuesta $${city.bus.price}.`)];
+    add("text", { x: -30, y: 34 }, "El Valle"); add("text", { x: 280, y: 66, class: "minor" }, "Mirador"); add("text", { x: 512, y: -92, class: "minor" }, "Río Hondo"); add("text", { x: 634, y: -88 }, city.name);
+  }
+
+  #drawPlan(add: Draw): void {
+    for (const st of STREETS) add("rect", { x: st.x0, y: st.z0, width: st.x1 - st.x0, height: st.z1 - st.z0, class: "street" });
+    // Las calles se cruzan: se borra la orilla de una sobre la otra
+    for (const st of STREETS) add("rect", { x: st.x0 + 0.2, y: st.z0 + 0.2, width: st.x1 - st.x0 - 0.4, height: st.z1 - st.z0 - 0.4, class: "street clean" });
+    add("rect", { ...PLAZA, class: "plaza" });
+    add("text", { x: 680, y: -53, class: "minor" }, "Plaza"); add("text", { x: 613, y: -28.8, class: "minor" }, "Al valle");
+    STOPS.forEach(([x, z], i) => { add("circle", { cx: x, cy: z, r: 2.7, class: "stop" }); add("text", { x, y: z + 1.2, class: "stop-label" }, String(i + 1)); });
   }
 }

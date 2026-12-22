@@ -128,6 +128,7 @@ export function restaurant(c: CityBuilder, at: Place): void {
   // Macetas a los lados de la entrada
   for (const x of [-4.05, 4.05]) p.push(cylinder(0.26, 0.19, 0.42, 9, [x, 0.21, 0.5], BRICK), paint(jitter(new IcosahedronGeometry(0.4, 1), 0.06).scale(1, 1.25, 1).translate(x, 0.8, 0.5), PAL.leafA, 0.12));
   for (const x of [-1.4, 1.4]) lampShade(p, c, at, x, 2.7, 2.15, -1.2, hex("#b06a3a"));
+  for (const [x, z] of [[-1.6, -1], [1.8, -1], [0, 1.6]] as const) { const q = worldOf(at, x, z); c.lamps.add(V(q.x, FLOOR + 2.5, q.z), 10, "#ffe0ae", 1.2); }
   c.add(at, p);
   c.block(at, 0, -1.95, 1.9, 0.38);
 }

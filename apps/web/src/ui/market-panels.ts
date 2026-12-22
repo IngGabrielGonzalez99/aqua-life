@@ -47,6 +47,9 @@ export class MarketPanels {
     return h("button", { class: options.main ? "main" : "", "data-focus": focus, disabled: options.disabled ?? false, "aria-pressed": options.pressed === undefined ? undefined : String(options.pressed), onclick: () => { this.#kit.host.sound("tap"); act(); } }, label);
   }
 
+  /** Al abrir, el teclado queda en la acción principal. */
+  #lead(panel: HTMLElement): HTMLElement { panel.querySelector("button.main:not(:disabled)")?.setAttribute("data-first", ""); return panel; }
+
   // ---------- Vender a un comprador ----------
 
   sale(s: GameSnapshot, buyerId: string): HTMLElement {
@@ -56,18 +59,17 @@ export class MarketPanels {
     const places: readonly (readonly [string, string, readonly CrateView[]])[] = gate ? [["farm", "", s.farm.crates]] : [
       ...(v && v.cargo.crates.length > 0 ? [[v.id, `Cosecha en la ${v.name.toLowerCase()}`, v.cargo.crates] as const] : []),
       ...(s.inventory.catch.length > 0 ? [["pack", "Pescado en tu mochila", s.inventory.catch.map((c) => ({ id: c.stackId, speciesId: c.speciesId, kg: c.weightKg, avgG: 1000 * c.weightKg, freshness: c.freshness, sick: false }))] as const] : [])];
-    const prices = host.sim().market().prices, body = [...this.#deliveries(s, buyerId, v?.id ?? null, v?.cargo.crates ?? [], open), ...places.flatMap(([from, title, crates]) => this.#lot(buyer, from, title, crates, prices, open, s))];
+    const prices = host.sim().market().prices, body = [...this.#deliveries(s, buyerId, v?.id ?? null, v?.cargo.crates ?? [], open), ...places.filter(([, , crates]) => crates.length > 0).map(([from, title, crates]) => h("div", { class: "lots" }, ...this.#lot(buyer, from, title, crates, prices, open, s)))];
     if (body.length === 0) body.push(h("p", { class: "empty" }, GREETING[buyerId] ?? ""), ...(!gate && !v ? [h("p", { class: "soft" }, "Para vender cosecha, estaciona tu vehículo aquí enfrente.")] : []));
     const rules = [buyer.minKg > 0 ? `Compra desde ${buyer.minKg} kg.` : "", buyer.minFresh > 0.5 ? "Solo pescado fresco y de talla." : ""].filter(Boolean).join(" ");
-    return h("section", { class: "panel paper", "aria-label": buyer.name },
+    return this.#lead(h("section", { class: "panel paper", "aria-label": buyer.name },
       h("header", {}, h("div", { style: "flex:1" }, h("h2", {}, gate ? "Don Chuy, acopiador" : buyer.name), h("p", {}, `${open ? "Compra" : "Ahora está cerrado. Compra"} ${hours(buyer.hours)}. ${rules}`)), h("p", { class: "purse num" }, money(s.moneyCents))),
       h("div", { class: "body" }, ...body, h("p", { class: "soft" }, buyer.depth > 2 ? "Aquí cabe mucho: el precio casi no baja aunque descargues la camioneta completa." : buyer.depth < 0.5 ? "Con unos cuantos kilos se llena la cocina: después de eso paga menos que nadie." : "Cada kilo que vendes de una especie baja el precio del siguiente. Se recupera en unos días.")),
-      h("footer", {}, h("span", { role: "status" }, this.#kit.message()), this.#kit.close(gate ? "Volver a la granja" : "Salir")));
+      h("footer", {}, h("span", { role: "status" }, this.#kit.message()), this.#kit.close(gate ? "Volver a la granja" : "Salir"))));
   }
 
   #lot(buyer: BuyerDef, from: string, title: string, crates: readonly CrateView[], prices: readonly PriceView[], open: boolean, s: GameSnapshot): HTMLElement[] {
     const sim = this.#kit.host.sim(), whole = from === "pack", list = groups(crates), shares: Record<string, number> = {};
-    if (list.length === 0) return [];
     const rows = list.map((g) => {
       const key = `${from}:${g.speciesId}`, probe = sim.quoteSale(buyer.id, from, { [g.speciesId]: 1 }), why = probe.refused === null || probe.refused === "too_little" || probe.refused === "closed" ? undefined : REFUSALS[probe.refused], share = why ? 0 : this.#shares.get(key) ?? 1;
       if (share > 0) shares[g.speciesId] = share;
@@ -119,8 +121,8 @@ export class MarketPanels {
 
   stall(s: GameSnapshot): HTMLElement {
     const { host } = this.#kit, sim = host.sim(), { stall } = s.commerce, rules = market.stall, open = s.date.hour >= rules.hours[0] && s.date.hour < rules.hours[1], v = host.vehicleNear(), prices = sim.market().prices;
-    const frame = (body: (HTMLElement | null)[], ...actions: HTMLElement[]): HTMLElement => h("section", { class: "panel paper", "aria-label": "Puesto 7 del mercado" }, h("header", {}, h("div", { style: "flex:1" }, h("h2", {}, "Puesto 7 del mercado"), h("p", {}, `Lo atiende doña Lupita, ${hours(rules.hours)}`)), h("p", { class: "purse num" }, money(s.moneyCents))),
-      h("div", { class: "body" }, ...body), h("footer", {}, h("span", { role: "status" }, this.#kit.message()), h("div", { style: "display:flex;gap:.7rem" }, this.#kit.close("Salir"), ...actions)));
+    const frame = (body: (HTMLElement | null)[], ...actions: HTMLElement[]): HTMLElement => this.#lead(h("section", { class: "panel paper", "aria-label": "Puesto 7 del mercado" }, h("header", {}, h("div", { style: "flex:1" }, h("h2", {}, "Puesto 7 del mercado"), h("p", {}, `Lo atiende doña Lupita, ${hours(rules.hours)}`)), h("p", { class: "purse num" }, money(s.moneyCents))),
+      h("div", { class: "body" }, ...body), h("footer", {}, h("span", { role: "status" }, this.#kit.message()), h("div", { style: "display:flex;gap:.7rem" }, this.#kit.close("Salir"), ...actions))));
     if (!stall) return frame([h("p", { class: "lead" }, "«El puesto está libre. Usted trae el pescado y yo se lo vendo por kilo a la gente.»"),
       h("p", {}, `Al menudeo se cobra bastante más que en la pescadería, pero se vende poco a poco. La renta es de $${rules.rentPerDay} por cada día que abre y doña Lupita se queda con ${Math.round(rules.commission * 100)}% de las ventas.`), this.#counterPrices(prices, null)],
       this.#button(s.travel.cityOpen ? "Rentar el puesto" : "Se renta de día", "rent", () => { this.#kit.run(sim.dispatch("stall.rent", {})); }, { main: true, disabled: !s.travel.cityOpen }));

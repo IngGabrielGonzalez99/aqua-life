@@ -149,7 +149,7 @@ try {
   await edit(`${PICKUP}; s.farm.crates = ${CRATES};`);
   await board("pickup");
   await press("KeyC");
-  await click("up-crates");
+  await click("up-tilapia");
   await shot("15-subir-cosecha");
   assert.ok((await vehicle("pickup")).cargoKg > 100, "No subió la cosecha");
   await page.keyboard.press("Escape");
@@ -183,7 +183,7 @@ try {
   await press("KeyE");
   await shot("19-pescaderia");
   const money = (await snapshot()).moneyCents;
-  await click("sell-load");
+  await click("sell-pickup");
   assert.ok((await snapshot()).moneyCents > money + 200_000, "La ciudad no pagó la cosecha");
   await page.keyboard.press("Escape");
   }
