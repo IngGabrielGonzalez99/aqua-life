@@ -1,8 +1,14 @@
 [
-  { "id": "bicycle", "name": "Bicicleta con canasta", "price": 0, "cargoKg": 25, "speedKmh": 16, "kmPerLiter": null, "servicePerKm": 0, "tankL": 0, "refrigerated": false, "liveWell": false },
-  { "id": "motorcycle", "name": "Motocicleta de trabajo", "price": 4200, "cargoKg": 75, "speedKmh": 65, "kmPerLiter": 32, "servicePerKm": 0.5, "tankL": 11, "refrigerated": false, "liveWell": false },
-  { "id": "pickup", "name": "Camioneta", "price": 26000, "cargoKg": 700, "speedKmh": 85, "kmPerLiter": 9, "servicePerKm": 1.4, "tankL": 65, "refrigerated": false, "liveWell": false },
-  { "id": "truck", "name": "Camión de carga", "price": 95000, "cargoKg": 3500, "speedKmh": 70, "kmPerLiter": 4.5, "servicePerKm": 3.2, "tankL": 140, "refrigerated": false, "liveWell": false },
-  { "id": "reefer", "name": "Camión refrigerado", "price": 165000, "cargoKg": 3000, "speedKmh": 70, "kmPerLiter": 4, "servicePerKm": 4, "tankL": 140, "refrigerated": true, "liveWell": false },
-  { "id": "livehaul", "name": "Camión de peces vivos", "price": 210000, "cargoKg": 2200, "speedKmh": 65, "kmPerLiter": 3.8, "servicePerKm": 4.4, "tankL": 140, "refrigerated": false, "liveWell": true }
+  { "id": "bicycle", "name": "Bicicleta", "description": "La de toda la vida. En la parrilla cabe un costal.", "price": 0, "cargoKg": 25, "speedKmh": 25, "kmPerLiter": null, "servicePerKm": 0, "lifeKm": 0, "tankL": 0, "startL": 0, "towPrice": 20, "refrigerated": false, "liveWell": false,
+    "handling": { "accel": 2.4, "brake": 6, "reverseKmh": 4, "turnRadiusM": 2.4, "grip": 6.5, "lengthM": 1.75, "widthM": 0.55, "leans": true } },
+  { "id": "motorcycle", "name": "Motocicleta de trabajo", "description": "Gasta poco y llega rápido. Lleva tres costales amarrados.", "price": 3600, "cargoKg": 75, "speedKmh": 65, "kmPerLiter": 28, "servicePerKm": 0.5, "lifeKm": 450, "tankL": 6, "startL": 2, "towPrice": 90, "refrigerated": false, "liveWell": false,
+    "handling": { "accel": 5.6, "brake": 9, "reverseKmh": 5, "turnRadiusM": 3, "grip": 8.5, "lengthM": 2, "widthM": 0.75, "leans": true } },
+  { "id": "pickup", "name": "Camioneta", "description": "Setecientos kilos de caja: alimento por mayoreo y cosechas enteras a la ciudad.", "price": 14500, "cargoKg": 700, "speedKmh": 85, "kmPerLiter": 8, "servicePerKm": 1.4, "lifeKm": 700, "tankL": 45, "startL": 14, "towPrice": 220, "refrigerated": false, "liveWell": false,
+    "handling": { "accel": 4.6, "brake": 8.5, "reverseKmh": 16, "turnRadiusM": 5.4, "grip": 7.6, "lengthM": 4.7, "widthM": 1.85, "leans": false } },
+  { "id": "truck", "name": "Camión de carga", "description": "Mayoreo de verdad.", "price": 95000, "cargoKg": 3500, "speedKmh": 70, "kmPerLiter": 4.5, "servicePerKm": 3.2, "lifeKm": 900, "tankL": 140, "startL": 40, "towPrice": 600, "refrigerated": false, "liveWell": false,
+    "handling": { "accel": 2.6, "brake": 6.5, "reverseKmh": 12, "turnRadiusM": 8, "grip": 6.4, "lengthM": 7.2, "widthM": 2.3, "leans": false } },
+  { "id": "reefer", "name": "Camión refrigerado", "description": "Conserva la frescura en rutas largas.", "price": 165000, "cargoKg": 3000, "speedKmh": 70, "kmPerLiter": 4, "servicePerKm": 4, "lifeKm": 900, "tankL": 140, "startL": 40, "towPrice": 600, "refrigerated": true, "liveWell": false,
+    "handling": { "accel": 2.4, "brake": 6.5, "reverseKmh": 12, "turnRadiusM": 8, "grip": 6.4, "lengthM": 7.2, "widthM": 2.3, "leans": false } },
+  { "id": "livehaul", "name": "Camión de peces vivos", "description": "Tanques con oxígeno para vender en vivo.", "price": 210000, "cargoKg": 2200, "speedKmh": 65, "kmPerLiter": 3.8, "servicePerKm": 4.4, "lifeKm": 900, "tankL": 140, "startL": 40, "towPrice": 600, "refrigerated": false, "liveWell": true,
+    "handling": { "accel": 2.2, "brake": 6.2, "reverseKmh": 12, "turnRadiusM": 8, "grip": 6.2, "lengthM": 7.2, "widthM": 2.3, "leans": false } }
 ]

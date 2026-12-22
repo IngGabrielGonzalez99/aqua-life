@@ -9,6 +9,8 @@ export * from "./economy/market.ts";
 export * from "./fishing/bite.ts";
 export * from "./fishing/fight.ts";
 export * from "./world/weather.ts";
+export { gearKg, performanceOf } from "./vehicles/vehicles.ts";
+export type { Performance } from "./vehicles/vehicles.ts";
 export * from "./game.ts";
 export type * from "./contracts/simulation.ts";
 export type * from "./contracts/ports.ts";

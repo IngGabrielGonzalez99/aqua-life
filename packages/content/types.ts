@@ -32,15 +32,37 @@ export interface SpeciesDef {
   readonly farm?: FarmProfile;
 }
 
+/** Manejo en unidades físicas: cada motor de juego lo aplica a su propio modelo. */
+export interface HandlingDef {
+  /** Aceleración y frenado en m/s², vacío y sobre pavimento. */
+  readonly accel: number;
+  readonly brake: number;
+  readonly reverseKmh: number;
+  readonly turnRadiusM: number;
+  /** Aceleración lateral máxima en m/s² antes de abrirse en la curva. */
+  readonly grip: number;
+  readonly lengthM: number;
+  readonly widthM: number;
+  /** Se inclina hacia dentro de la curva. */
+  readonly leans: boolean;
+}
+
 export interface VehicleDef {
   readonly id: string;
   readonly name: string;
+  readonly description: string;
   readonly price: number;
   readonly cargoKg: number;
   readonly speedKmh: number;
   readonly kmPerLiter: number | null;
   readonly servicePerKm: number;
+  /** Kilómetros que aguanta sin servicio. 0 = no se desgasta. */
+  readonly lifeKm: number;
   readonly tankL: number;
+  /** Combustible con el que se entrega. */
+  readonly startL: number;
+  readonly towPrice: number;
+  readonly handling: HandlingDef;
   readonly refrigerated: boolean;
   readonly liveWell: boolean;
 }
@@ -100,7 +122,7 @@ interface ItemBase {
 export interface RodDef extends ItemBase { readonly kind: "rod"; readonly tier: number; readonly strength: number; readonly castM: number; readonly reelSpeed: number }
 export interface BackpackDef extends ItemBase { readonly kind: "backpack"; readonly tier: number; readonly capacityKg: number; readonly freshnessFactor: number }
 export interface BaitDef extends ItemBase { readonly kind: "bait"; readonly uses: number; readonly attracts: Readonly<Record<string, number>> }
-export interface EquipmentDef extends ItemBase { readonly kind: "equipment"; readonly role: "kit" | "aerator" | "feeder" }
+export interface EquipmentDef extends ItemBase { readonly kind: "equipment"; readonly role: "kit" | "aerator" | "feeder"; readonly weightKg: number }
 export type ItemDef = RodDef | BackpackDef | BaitDef | EquipmentDef;
 
 /** Terreno de la propiedad donde cabe un estanque. Su posición en el mundo la decide el cliente. */
@@ -117,4 +139,24 @@ export interface FarmDef {
   readonly feederKg: number;
   readonly buyer: { readonly priceFactor: number; readonly hours: Range; readonly sickFactor: number };
   readonly crateFreshnessHours: number;
+}
+
+export interface CityDef {
+  readonly name: string;
+  readonly forSale: readonly string[];
+  readonly hours: Range;
+  readonly fuelHours: Range;
+  /** Desde `bulkSacks` costales en la misma compra, cada uno cuesta `bulkPrice`. */
+  readonly feed: { readonly bulkSacks: number; readonly bulkPrice: number };
+  readonly fryFactor: number;
+  readonly gearFactor: number;
+  readonly fish: { readonly priceFactor: number };
+  readonly bus: { readonly price: number; readonly minutes: number; readonly hours: Range };
+  readonly tow: { readonly minutes: number; readonly reserveL: number };
+  readonly fryBagKg: number;
+  /** Lo que pesa menos que esto se lleva encima, sin vehículo. */
+  readonly handCarryKg: number;
+  readonly wear: { readonly offroad: number; readonly loaded: number; readonly weakBelow: number; readonly stallPerKm: number };
+  /** Consumo extra con la carga completa. */
+  readonly fuelLoaded: number;
 }

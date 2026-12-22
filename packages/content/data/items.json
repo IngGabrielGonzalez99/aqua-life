@@ -6,7 +6,7 @@
   { "id": "bait_corn", "kind": "bait", "name": "Maíz fermentado", "description": "Lo buscan la carpa y la tilapia. Diez lances.", "price": 25, "uses": 10, "attracts": { "carp": 3, "tilapia": 2 } },
   { "id": "bait_worm", "kind": "bait", "name": "Lombriz viva", "description": "Pican antes, sobre todo el bagre. Diez lances.", "price": 35, "uses": 10, "attracts": { "catfish": 3, "sunfish": 1.4, "bass": 1.6 } },
   { "id": "bait_lure", "kind": "bait", "name": "Señuelo plateado", "description": "Para lobina y pejelagarto. Diez lances.", "price": 70, "uses": 10, "attracts": { "bass": 4, "gar": 4 } },
-  { "id": "test_kit", "kind": "equipment", "role": "kit", "name": "Estuche para medir el agua", "description": "Da la temperatura y el oxígeno exactos en lugar de una impresión a ojo.", "price": 160 },
-  { "id": "aerator", "kind": "equipment", "role": "aerator", "name": "Aireador de paletas", "description": "Sube el oxígeno de un estanque. Hace falta al criar muchos peces.", "price": 650 },
-  { "id": "feeder", "kind": "equipment", "role": "feeder", "name": "Comedero automático", "description": "Reparte el alimento a las horas que elijas. Hay que llenarle la tolva.", "price": 900 }
+  { "id": "test_kit", "kind": "equipment", "role": "kit", "name": "Estuche para medir el agua", "description": "Da la temperatura y el oxígeno exactos en lugar de una impresión a ojo.", "price": 160, "weightKg": 3 },
+  { "id": "aerator", "kind": "equipment", "role": "aerator", "name": "Aireador de paletas", "description": "Sube el oxígeno de un estanque. Hace falta al criar muchos peces.", "price": 650, "weightKg": 48 },
+  { "id": "feeder", "kind": "equipment", "role": "feeder", "name": "Comedero automático", "description": "Reparte el alimento a las horas que elijas. Hay que llenarle la tolva.", "price": 900, "weightKg": 22 }
 ]

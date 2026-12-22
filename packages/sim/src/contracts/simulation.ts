@@ -17,6 +17,8 @@ export interface Simulation {
   quoteCatch(stackIds: readonly string[]): number;
   /** Dinero que daría hoy el acopiador por esa parte de las cajas, antes de descontar el crédito. */
   quoteCrates(share: number): number;
+  /** Lo que pagaría la pescadería de la ciudad por esa parte de la mochila o de la carga de un vehículo. */
+  quoteCity(from: string, share: number): number;
   on<K extends keyof GameEvents>(type: K, handler: (event: GameEvents[K]) => void): () => void;
   save(): SaveFile;
 }
@@ -33,7 +35,12 @@ export type CommandError =
   | "hands_empty"
   | "too_soon"
   | "nothing_to_do"
-  | "no_credit";
+  | "no_credit"
+  | "no_fuel"
+  | "no_vehicle";
+
+/** Punto del mundo. Lo mide y lo interpreta el cliente; las reglas solo lo guardan. */
+export interface Place { readonly x: number; readonly z: number; readonly yaw: number }
 
 /** Comandos del juego. Cada fase añade los suyos sin cambiar los existentes. */
 export interface Commands {
@@ -67,7 +74,33 @@ export interface Commands {
   "farm.setFeeder": { readonly siteId: string; readonly hours: readonly number[]; readonly ration: number };
   "farm.harvest": { readonly siteId: string; readonly share: number };
   "farm.sellCrates": { readonly share: number };
+  "vehicle.buy": { readonly vehicleId: string; /** Dónde lo entregan. */ readonly at: Place };
+  "vehicle.board": { readonly vehicleId: string };
+  "vehicle.leave": { readonly at: Place };
+  /** Tramo recorrido, en kilómetros del juego. El cliente mueve; las reglas cobran combustible y desgaste. */
+  "vehicle.drive": { readonly km: number; readonly offroad: boolean };
+  "vehicle.bump": { readonly speedKmh: number };
+  "vehicle.refuel": { readonly vehicleId: string; readonly liters: number };
+  "vehicle.service": { readonly vehicleId: string };
+  /** La grúa lo deja junto a la casa con un poco de combustible. Si no alcanza el dinero, cobra lo que haya. */
+  "vehicle.tow": { readonly vehicleId: string };
+  /** Pasa al vehículo lo que se lleva en brazos, o al revés. */
+  "cargo.stow": { readonly vehicleId: string };
+  "cargo.take": { readonly vehicleId: string; readonly what: "feed" | "fry" };
+  /** Entre la bodega y el vehículo. `amount` son costales, piezas de equipo o kilos de cosecha. */
+  "cargo.load": { readonly vehicleId: string; readonly what: CargoKind; readonly amount: number };
+  "cargo.unload": { readonly vehicleId: string; readonly what: CargoKind; readonly amount: number };
+  /** Sin vehículo se lleva en brazos lo que se pueda. */
+  "city.buyFeed": { readonly sacks: number; readonly vehicleId: string | null };
+  "city.buyFry": { readonly speciesId: string; readonly count: number; readonly vehicleId: string | null };
+  "city.buy": { readonly itemId: string; readonly vehicleId: string | null };
+  /** `from` es "pack" o el vehículo que trae la cosecha. */
+  "city.sellFish": { readonly from: string; readonly share: number };
+  "travel.bus": { readonly to: "city" | "valley" };
+  "world.place": { readonly at: Place; readonly inCity: boolean };
 }
+/** "feed", "crates" o el identificador de un equipo de estanque. */
+export type CargoKind = string;
 
 export type TimeSpeed = 0 | 1 | 3 | 6;
 
@@ -91,10 +124,14 @@ export interface GameEvents {
   "farm.fryLost": { readonly count: number };
   "farm.harvested": { readonly siteId: string; readonly speciesId: string; readonly count: number; readonly kg: number; readonly fry: number; readonly costCents: number };
   "farm.creditPaid": { readonly cents: number };
+  "vehicle.bought": { readonly vehicleId: string };
+  "vehicle.stalled": { readonly vehicleId: string };
+  "vehicle.empty": { readonly vehicleId: string };
+  "vehicle.worn": { readonly vehicleId: string };
   "inventory.changed": { readonly usedKg: number; readonly capacityKg: number };
 }
 
-export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep";
+export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle";
 
 export type HandsView = { readonly kind: "feed"; readonly kg: number } | { readonly kind: "fry"; readonly speciesId: string; readonly count: number; /** Horas que aguantan sin bajas. */ readonly hoursLeft: number };
 export interface CrateView { readonly id: string; readonly speciesId: string; readonly kg: number; readonly avgG: number; readonly freshness: number; readonly sick: boolean }
@@ -139,6 +176,31 @@ export interface FarmView {
   readonly crates: readonly CrateView[];
 }
 
+export interface CargoView { readonly sacks: number; readonly gear: Readonly<Record<string, number>>; readonly crates: readonly CrateView[]; readonly fry: { readonly speciesId: string; readonly count: number; readonly hoursLeft: number } | null }
+export interface VehicleView {
+  readonly id: string;
+  readonly name: string;
+  readonly fuelL: number;
+  readonly tankL: number;
+  readonly condition: number;
+  readonly km: number;
+  /** `null` = en su lugar junto a la casa. */
+  readonly at: Place | null;
+  readonly cargo: CargoView;
+  readonly cargoKg: number;
+  readonly capacityKg: number;
+  readonly serviceCents: number;
+  readonly towCents: number;
+}
+export interface TravelView {
+  readonly driving: string | null;
+  readonly place: Place | null;
+  readonly visitedCity: boolean;
+  readonly vehicles: readonly VehicleView[];
+  readonly cityOpen: boolean;
+  readonly fuelOpen: boolean;
+}
+
 export type Weather = "clear" | "cloudy" | "rain" | "storm" | "fog";
 
 /** Datos planos y serializables: sirven igual para la interfaz, el guardado y otro motor. */
@@ -154,6 +216,7 @@ export interface GameSnapshot {
   readonly gear: { readonly rodId: string; readonly backpackId: string | null; readonly baits: Readonly<Record<string, number>>; readonly activeBait: string | null };
   readonly fishing: FishingState;
   readonly farm: FarmView;
+  readonly travel: TravelView;
   /** El acopiador compra en la granja en este momento. */
   readonly buyerHere: boolean;
   readonly log: Readonly<Record<string, CatchRecord>>;

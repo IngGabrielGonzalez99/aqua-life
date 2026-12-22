@@ -1,0 +1,16 @@
+{
+  "name": "San Jacinto",
+  "forSale": ["motorcycle", "pickup"],
+  "hours": [8, 19],
+  "fuelHours": [6, 22],
+  "feed": { "bulkSacks": 8, "bulkPrice": 150 },
+  "fryFactor": 0.85,
+  "gearFactor": 0.88,
+  "fish": { "priceFactor": 1 },
+  "bus": { "price": 15, "minutes": 50, "hours": [6, 21] },
+  "tow": { "minutes": 45, "reserveL": 1.5 },
+  "fryBagKg": 8,
+  "handCarryKg": 5,
+  "wear": { "offroad": 2.2, "loaded": 0.6, "weakBelow": 0.35, "stallPerKm": 0.6 },
+  "fuelLoaded": 0.5
+}

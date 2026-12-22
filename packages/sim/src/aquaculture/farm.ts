@@ -117,15 +117,18 @@ function deathCause(p: PondState, water: WaterState, profile: FarmProfile, fed: 
   return weights.reduce((worst, entry) => (entry[1] > worst[1] ? entry : worst))[0];
 }
 
+/** Gasta el oxígeno de la bolsa. Devuelve `false` cuando ya no queda ninguno vivo. */
+export function ageBag(bag: Extract<Hands, { kind: "fry" }>, hours: number): boolean {
+  const { safeHours, lastHours } = farmDef.fryBag;
+  bag.ageHours += hours;
+  bag.count = Math.min(bag.count, Math.ceil(bag.packed * Math.max(0, 1 - Math.max(0, bag.ageHours - safeHours) / (lastHours - safeHours))));
+  return bag.count > 0;
+}
+
 /** Avanza media hora toda la granja. `now` es el minuto en que termina el paso. */
 export function stepFarm(state: FarmState, now: number, airTempC: number, rng: Rng, events: FarmStepEvents): void {
   const hour = (now % MINUTES_PER_DAY) / 60, hours = FARM_STEP_MINUTES / 60;
-  if (state.hands?.kind === "fry") {
-    const bag = state.hands, { safeHours, lastHours } = farmDef.fryBag;
-    bag.ageHours += hours;
-    bag.count = Math.min(bag.count, Math.ceil(bag.packed * Math.max(0, 1 - Math.max(0, bag.ageHours - safeHours) / (lastHours - safeHours))));
-    if (bag.count <= 0) { state.hands = null; events.fryLost(bag.packed); }
-  }
+  if (state.hands?.kind === "fry" && !ageBag(state.hands, hours)) { events.fryLost(state.hands.packed); state.hands = null; }
   for (const crate of state.crates) crate.freshness = Math.max(0, crate.freshness - hours / farmDef.crateFreshnessHours);
 
   for (const site of farmDef.sites) {
