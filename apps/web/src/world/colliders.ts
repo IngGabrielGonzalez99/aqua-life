@@ -1,4 +1,4 @@
-import { groundHeight } from "./heightfield.ts";
+import { groundHeight, nearestSite, pondLevel } from "./heightfield.ts";
 
 export interface Platform { readonly x: number; readonly z: number; readonly yaw: number; readonly halfX: number; readonly halfZ: number; readonly top: number }
 interface Block { readonly x: number; readonly z: number; readonly yaw: number; readonly halfX: number; readonly halfZ: number; /** Si se indica, también tapa la vista hasta esa altura. */ readonly viewHeight?: number }
@@ -20,10 +20,16 @@ export class Colliders {
   readonly #circles: Circle[] = [];
   readonly #blocks: Block[] = [];
   readonly #platforms: Platform[] = [];
+  /** Estanques con agua: no se pisan. */
+  readonly #flooded = new Set<string>();
 
   addCircle(x: number, z: number, r: number, viewHeight = 0): void { this.#circles.push({ x, z, r, viewHeight }); }
   addBlock(block: Block): void { this.#blocks.push(block); }
   addPlatform(platform: Platform): void { this.#platforms.push(platform); }
+
+  setFlooded(siteId: string, flooded: boolean): void { if (flooded) this.#flooded.add(siteId); else this.#flooded.delete(siteId); }
+  isFlooded(siteId: string): boolean { return this.#flooded.has(siteId); }
+  #pondLevel(x: number, z: number): number | null { const { site, shape } = nearestSite(x, z); return site !== null && shape < 1.02 && this.#flooded.has(site.id) ? pondLevel(site) : null; }
 
   platformAt(x: number, z: number): Platform | undefined {
     return this.#platforms.find((p) => { const [lx, lz] = toLocal(p, x, z); return Math.abs(lx) <= p.halfX && Math.abs(lz) <= p.halfZ; });
@@ -31,7 +37,7 @@ export class Colliders {
 
   /** La cámara no puede estar aquí: dentro de una construcción o bajo el suelo. */
   blocksView(x: number, y: number, z: number): boolean {
-    if (y < Math.max(groundHeight(x, z), 0) + 0.25) return true;
+    if (y < Math.max(groundHeight(x, z), this.#pondLevel(x, z) ?? 0) + 0.25) return true;
     if (this.#circles.some((c) => c.viewHeight > 0 && y - groundHeight(c.x, c.z) < c.viewHeight && Math.hypot(x - c.x, z - c.z) < c.r + 0.25)) return true;
     return this.#blocks.some((b) => { if (b.viewHeight === undefined || y > b.viewHeight) return false; const [lx, lz] = toLocal(b, x, z); return Math.abs(lx) < b.halfX + 0.3 && Math.abs(lz) < b.halfZ + 0.3; });
   }
@@ -48,6 +54,7 @@ export class Colliders {
       if (((nx - BOUNDS.x) / BOUNDS.rx) ** 2 + ((nz - BOUNDS.z) / BOUNDS.rz) ** 2 > 1) return false;
       const floor = this.floorAt(nx, nz, y);
       if (floor < -MAX_WADE) return false;
+      if (this.platformAt(nx, nz) === undefined && this.#pondLevel(nx, nz) !== null) return false;
       const run = Math.hypot(nx - x, nz - z);
       return floor - y <= STEP_UP && (this.platformAt(nx, nz) !== undefined || floor - y <= Math.max(0.12, run * MAX_SLOPE + 0.12));
     };

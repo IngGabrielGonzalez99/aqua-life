@@ -104,7 +104,7 @@ export interface EquipmentDef extends ItemBase { readonly kind: "equipment"; rea
 export type ItemDef = RodDef | BackpackDef | BaitDef | EquipmentDef;
 
 /** Terreno de la propiedad donde cabe un estanque. Su posición en el mundo la decide el cliente. */
-export interface SiteDef { readonly id: string; readonly name: string; readonly pondId: string; readonly buildHours: number }
+export interface SiteDef { readonly id: string; readonly name: string; /** Cómo se llama antes de excavarlo. */ readonly land: string; readonly pondId: string; readonly buildHours: number }
 
 export interface FarmDef {
   readonly sites: readonly SiteDef[];

@@ -110,7 +110,7 @@ describe("granja", () => {
     for (let d = 0; d < 6; d++) farmDay(sim, { ration: 1.2, exchangeAbove: 9 });
     const dawn = pond(sim).water.o2;
     hours(sim, 10);
-    expect(pond(sim).water.o2).toBeGreaterThan(dawn + 0.8);
+    expect(pond(sim).water.o2).toBeGreaterThan(dawn + 0.6);
     const before = pond(sim).water.o2;
     must(sim.dispatch("shop.buy", { itemId: "aerator" }));
     must(sim.dispatch("farm.install", { siteId: SITE, itemId: "aerator" }));

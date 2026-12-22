@@ -11,9 +11,9 @@ export const FARM_STEP_MINUTES = 30;
 const STEP_DAYS = FARM_STEP_MINUTES / MINUTES_PER_DAY;
 /** Raciones diarias que caben en el estómago del lote. Lo que se sirva de más se queda en el agua. */
 const GUT_DAYS = 1.25;
-/** Comen la ración del día en unas cuatro horas. */
-const EAT_RATE = 6;
-const FEED_HALF_LIFE_DAYS = 3 / 24;
+/** Acaban la ración del día en una hora. */
+const EAT_RATE = 24;
+const FEED_HALF_LIFE_DAYS = 6 / 24;
 const NATURAL_RENEWAL = 0.15;
 /** El fondo de tierra amortigua: el agua sigue al aire con retraso. */
 const HEAT_PER_HOUR = 0.045;
@@ -214,7 +214,7 @@ export function harvest(state: FarmState, p: PondState, share: number): Harvest 
 
 export function pondView(site: SiteDef, p: PondState | undefined, now: number): PondView {
   const def = pondOf(site), base = { siteId: site.id, name: site.name, pondId: def.id, areaM2: def.areaM2, volumeM3: volumeOf(def) };
-  if (p === undefined) return { ...base, phase: "wild", price: def.price, buildHours: site.buildHours };
+  if (p === undefined) return { ...base, name: site.land, phase: "wild", price: def.price, buildHours: site.buildHours };
   if (p.readyAt > now) return { ...base, phase: "building", progress: Math.min(1, Math.max(0, (now - p.startedAt) / (p.readyAt - p.startedAt))), hoursLeft: (p.readyAt - now) / 60 };
   const water = waterOf(p, def, (now % MINUTES_PER_DAY) / 60);
   const lot = p.speciesId === null ? null : (() => {

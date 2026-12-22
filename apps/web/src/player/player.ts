@@ -26,9 +26,9 @@ export class Player {
     this.#sync();
   }
 
-  /** `heading` es la dirección deseada en el mundo; `null` para detenerse. */
-  update(dt: number, heading: number | null, running: boolean): void {
-    const { position } = this, wading = position.y < -0.05 ? 0.6 : 1;
+  /** `heading` es la dirección deseada en el mundo; `null` para detenerse. `load` reduce el paso al cargar algo. */
+  update(dt: number, heading: number | null, running: boolean, load = 1): void {
+    const { position } = this, wading = (position.y < -0.05 ? 0.6 : 1) * load;
     this.speed = damp(this.speed, heading === null ? 0 : (running ? RUN : WALK) * wading, heading === null ? 14 : 9, dt);
     if (heading !== null) this.turnTo(heading, dt, running ? 11 : 13);
     if (this.speed > 0.02) {

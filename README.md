@@ -1,6 +1,6 @@
 # Aqua Life: Fishing & Aquaculture Simulator
 
-Simulador 3D de pesca, acuicultura y negocio. Estado: **Fase 1 (vertical slice)**, en validación.
+Simulador 3D de pesca, acuicultura y negocio. Estado: **Fase 2 (acuicultura)**, en validación.
 
 ## Uso
 
@@ -15,9 +15,9 @@ npm run check      # tipos, estilo y pruebas
 npm run balance    # simula 200 partidas por perfil y muestra el ritmo de la economía
 ```
 
-Controles: WASD para caminar, Mayús para correr, ratón para mirar, clic o espacio para lanzar, clavar y recoger, Q para recoger sin pescar, E para interactuar, I para la libreta, 1 a 3 para el tiempo y Esc para el menú.
+Controles: WASD para caminar, Mayús para correr, ratón para mirar, clic o espacio para lanzar, clavar y recoger, Q para recoger sin pescar o soltar lo que cargas, E para interactuar, F para dar la ración recomendada junto a un estanque, I para la libreta, 1 a 3 para el tiempo y Esc para el menú.
 
-El recorrido automático necesita la versión compilada: `npm run build && npm run playtest -- capturas`.
+El recorrido automático necesita la versión compilada: `npm run build && npm run playtest -- capturas` para la pesca y `node tools/playtest/farm.mjs capturas` para un lote completo.
 
 Para volver a generar el cuadro de estilo:
 
@@ -38,7 +38,7 @@ Si ya tienes Chrome, puedes usarlo sin instalar nada: `CHROME_PATH=/ruta/a/chrom
 | `tools/style-frame` | Estudio de dirección artística |
 | `tools/playtest` | Recorrido completo en un navegador real |
 | `docs` | Diseño, arquitectura, convenciones, decisiones y progreso |
-| `apps/web` | Cliente web: mundo, personaje, pesca, interfaz y sonido |
+| `apps/web` | Cliente web: mundo, personaje, pesca, granja, interfaz y sonido |
 
 ## Documentos
 

@@ -7,10 +7,8 @@ import { openGame } from "./browser.mjs";
 const out = process.argv[2];
 if (out) await mkdir(out, { recursive: true });
 const game = await openGame();
-const { page, step } = game;
+const { page, step, snapshot, place } = game;
 const shot = async (name) => { if (out) await game.shot(`${out}/${name}.jpg`); };
-const snapshot = () => page.evaluate(() => window.aqua.sim.snapshot());
-const place = (x, z, facing) => page.evaluate(([px, pz, f]) => { window.aqua.player.place(px, pz, f); window.aqua.rig.yaw = f; }, [x, z, facing]);
 const mouse = async (down) => { await (down ? page.mouse.down() : page.mouse.up()); await page.waitForTimeout(20); };
 
 /** Pesca hasta tener un pez en la mano. */
@@ -104,9 +102,7 @@ try {
   await shot("menu");
   await page.click("text=Guardar");
   const saved = await snapshot();
-  await page.reload();
-  await page.waitForFunction(() => document.querySelector(".cover button")?.textContent === "Continuar", null, { timeout: 60_000 });
-  await page.click("text=Continuar");
+  await game.reload();
   const loaded = await snapshot();
   for (const key of ["moneyCents", "totalMinutes", "weather"]) assert.equal(loaded[key], saved[key], `${key} cambió al cargar`);
   assert.deepEqual([loaded.gear, loaded.log, loaded.inventory], [saved.gear, saved.log, saved.inventory]);

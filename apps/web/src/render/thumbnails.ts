@@ -4,6 +4,7 @@ import { items, species } from "@aqua/content";
 import { backpackModel } from "../character/character.ts";
 import { Rod } from "../character/rod.ts";
 import { createFish } from "../fishing/fish-model.ts";
+import { aeratorModel, feederModel, kitModel, sackGeometry } from "../world/farm-models.ts";
 import { box, cylinder, solid } from "./geometry.ts";
 import { PAL } from "./palette.ts";
 
@@ -19,6 +20,11 @@ function itemModel(id: string): Object3D {
     group.rotation.z = 0.35;
     return group;
   }
+  const tilt = (model: Object3D, x = 0.3, y = -0.6): Object3D => { model.rotation.set(x, y, 0); return new Group().add(model); };
+  if (id === "test_kit") return tilt(kitModel(), 0.35, -0.35);
+  if (id === "aerator") return tilt(aeratorModel().group);
+  if (id === "feeder") return tilt(feederModel().group, 0.12, -0.4);
+  if (id === "feed_sack") return tilt(solid([sackGeometry()]), 0.55, -0.35);
   if (id === "pack_large") { const pack = backpackModel(true); pack.rotation.set(0.15, Math.PI - 0.6, 0); return pack; }
   const jar = [cylinder(0.3, 0.27, 0.42, 14, [0, 0, 0], PAL.metal), cylinder(0.31, 0.31, 0.05, 14, [0, 0.2, 0], PAL.wood)];
   for (let i = 0; i < 26; i++) {
@@ -41,7 +47,7 @@ export function renderThumbnails(renderer: WebGLRenderer): ReadonlyMap<string, s
   canvas.width = W;
   canvas.height = H;
   if (context === null) return out;
-  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)])];
+  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")]];
   for (const [id, model] of models) {
     scene.add(model);
     model.updateMatrixWorld(true);

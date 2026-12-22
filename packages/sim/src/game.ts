@@ -451,7 +451,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (item?.kind !== "equipment" || item.role === "kit" || !equipment[itemId]) return fail("unknown_id");
       if (item.role === "aerator" ? pond.aerator : pond.feeder !== null) return fail("already_owned");
       if (item.role === "aerator") pond.aerator = true;
-      else pond.feeder = { kg: 0, hours: [7, 13, 18], ration: 1 };
+      else pond.feeder = { kg: 0, hours: [7, 13, 19], ration: 1 };
       equipment[itemId] = (equipment[itemId] ?? 1) - 1;
       return ok(undefined);
     }),

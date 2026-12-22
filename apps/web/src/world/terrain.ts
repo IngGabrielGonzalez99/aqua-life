@@ -1,8 +1,9 @@
-import { BufferAttribute, Color, Mesh, MeshStandardMaterial, PlaneGeometry } from "three";
+import { BufferAttribute, Color, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3 } from "three";
 import type { BufferGeometry, Scene } from "three";
+import type { Site } from "./heightfield.ts";
 import { rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
-import { fbm, groundHeight, lakeShape, OLD_POND, pathDistance, pondShape, STAND } from "./heightfield.ts";
+import { dugShare, fbm, groundHeight, lakeShape, nearestSite, pathDistance, STAND } from "./heightfield.ts";
 import { MathUtils } from "three";
 
 const { smoothstep } = MathUtils;
@@ -35,12 +36,34 @@ function shadeNear(x: number, y: number, z: number, normalY: number, c: Color): 
   // Senda de la casa al muelle
   const t = MathUtils.clamp(((x - 9) * 9 + (z - 1.2) * -11.8) / (9 * 9 + 11.8 * 11.8), 0, 1);
   c.lerp(PAL.soil, 0.75 * (1 - smoothstep(Math.hypot(x - 9 - 9 * t, z - 1.2 + 11.8 * t) + fbm(x, z) * 0.4, 0.6, 1.2)));
-  const pond = pondShape(x, z);
-  if (pond < 1.25) c.lerp(PAL.soil, 0.7 * (1 - smoothstep(pond, 1.05, 1.25)));
-  c.multiplyScalar(rand(0.93, 1.07));
+  // Tierra removida: húmeda y oscura en el fondo, pisada en el borde
+  const { site, shape } = nearestSite(x, z);
+  if (site !== null && shape < 1.35) {
+    const worked = site.id === "site_old" ? 1 : smoothstep(dugShare(site.id), 0, 0.1);
+    c.lerp(PAL.soil, 0.75 * worked * (1 - smoothstep(shape + (fbm(x * 0.9, z * 0.9) - 0.5) * 0.22, 0.98, 1.12)));
+    if (shape < 1) c.multiplyScalar(1 - 0.38 * worked * smoothstep(1 - shape, 0, 0.4));
+  }
 }
 
-export function createTerrain(scene: Scene): { readonly far: Mesh } {
+/** Vuelve a esculpir y pintar el suelo alrededor de un estanque. */
+function reshape(mesh: Mesh, site: Site, tint: Float32Array): void {
+  const g = mesh.geometry, p = g.getAttribute("position"), n = g.getAttribute("normal"), colors = g.getAttribute("color"), rx = site.rx * 1.7, rz = site.rz * 1.7;
+  const a = new Vector3(), b = new Vector3(), d = new Vector3(), color = new Color();
+  for (let i = 0; i < p.count; i += 3) {
+    if (Math.abs(p.getX(i) - site.x) > rx || Math.abs(p.getZ(i) - site.z) > rz) continue;
+    for (let k = i; k < i + 3; k++) p.setY(k, groundHeight(p.getX(k), p.getZ(k)));
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); d.fromBufferAttribute(p, i + 2);
+    const middle = a.clone().add(b).add(d).divideScalar(3), normal = b.sub(a).cross(d.sub(a)).normalize();
+    shadeNear(middle.x, middle.y, middle.z, normal.y, color);
+    color.multiplyScalar(tint[i / 3] ?? 1);
+    for (let k = i; k < i + 3; k++) { n.setXYZ(k, normal.x, normal.y, normal.z); colors.setXYZ(k, color.r, color.g, color.b); }
+  }
+  p.needsUpdate = n.needsUpdate = colors.needsUpdate = true;
+}
+
+export interface Terrain { readonly far: Mesh; reshape(site: Site): void }
+
+export function createTerrain(scene: Scene): Terrain {
   const seg = 150, step = NEAR_SIZE / seg;
   const near = new PlaneGeometry(NEAR_SIZE, NEAR_SIZE, seg, seg).rotateX(-Math.PI / 2);
   const p = near.getAttribute("position");
@@ -48,7 +71,9 @@ export function createTerrain(scene: Scene): { readonly far: Mesh } {
     const x = p.getX(i) + CENTER.x + rand(-0.33, 0.33) * step, z = p.getZ(i) + CENTER.z + rand(-0.33, 0.33) * step;
     p.setXYZ(i, x, groundHeight(x, z), z);
   }
-  const mesh = new Mesh(facet(near, shadeNear), new MeshStandardMaterial({ vertexColors: true, roughness: 0.96 }));
+  const tint = Float32Array.from({ length: seg * seg * 2 }, () => rand(0.93, 1.07));
+  let face = 0;
+  const mesh = new Mesh(facet(near, (x, y, z, ny, c) => { shadeNear(x, y, z, ny, c); c.multiplyScalar(tint[face++] ?? 1); }), new MeshStandardMaterial({ vertexColors: true, roughness: 0.96 }));
   mesh.receiveShadow = true;
   scene.add(mesh);
 
@@ -66,9 +91,5 @@ export function createTerrain(scene: Scene): { readonly far: Mesh } {
   }), new MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
   far.updateMatrixWorld();
   scene.add(far);
-  return { far };
+  return { far, reshape: (site) => { reshape(mesh, site, tint); } };
 }
-
-export const isPondWater = (x: number, z: number): boolean => pondShape(x, z) < 0.9 && groundHeight(x, z) < OLD_POND_LEVEL;
-export const OLD_POND_LEVEL = 0.85;
-export { OLD_POND };

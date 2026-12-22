@@ -1,12 +1,14 @@
-import { BufferAttribute, BufferGeometry, ConeGeometry, CylinderGeometry, DoubleSide, IcosahedronGeometry, InstancedMesh, MeshStandardMaterial, Object3D, Raycaster, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, ConeGeometry, CylinderGeometry, DoubleSide, IcosahedronGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, Raycaster, Vector3 } from "three";
 import type { Color, Mesh, Scene } from "three";
 import { cylinder, jitter, matteMaterial, merge, paint, rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
-import { fbm, groundHeight, HOUSE, lakeShape, pathDistance, pondShape, STAND } from "./heightfield.ts";
+import { fbm, groundHeight, HOUSE, lakeShape, nearestSite, pathDistance, SHED, SITES, siteShape, STAND, TRUCK } from "./heightfield.ts";
+import type { Site } from "./heightfield.ts";
 import type { Colliders } from "./colliders.ts";
 
 /** Capa que el reflejo del lago omite: detalle pequeño que no se distingue en el agua. */
 export const DETAIL_LAYER = 1;
+const GONE = new Matrix4().makeScale(0, 0, 0);
 type Spot = readonly [x: number, z: number, scale: number, y?: number];
 
 function pine(): BufferGeometry {
@@ -66,12 +68,13 @@ function flower(color: Color): BufferGeometry {
   return merge([g, head]);
 }
 
-export interface Vegetation { readonly wind: { value: number }; readonly windStrength: { value: number }; setGrassDensity(share: number): void }
+export interface Vegetation { readonly wind: { value: number }; readonly windStrength: { value: number }; setGrassDensity(share: number): void; /** Quita o devuelve el pasto de un terreno. */ clearSite(siteId: string, cleared: boolean): void }
 
 export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders): Vegetation {
   const wind = { value: 0 }, windStrength = { value: 1 };
   const dummy = new Object3D();
   const grassMeshes: { mesh: InstancedMesh; full: number }[] = [];
+  const onSites: { mesh: InstancedMesh; index: number; siteId: string; matrix: Matrix4 }[] = [];
   const grassMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide });
   grassMaterial.onBeforeCompile = (shader) => {
     shader.uniforms["uWind"] = wind;
@@ -101,6 +104,8 @@ export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders):
         dummy.scale.setScalar(k);
         dummy.updateMatrix();
         mesh.setMatrixAt(j, dummy.matrix);
+        const site = options.grass ? SITES.find((s) => siteShape(s, x, z) < 1.03) : undefined;
+        if (site) onSites.push({ mesh, index: j, siteId: site.id, matrix: dummy.matrix.clone() });
       });
       mesh.castShadow = options.shadow ?? true;
       mesh.receiveShadow = true;
@@ -119,11 +124,11 @@ export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders):
     return out;
   }
   const clearOfPlaces = (x: number, z: number, margin: number): boolean =>
-    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && pondShape(x, z) > 1.3 && !(x > 1 && pathDistance(x, z) < 1.3 + margin);
+    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && nearestSite(x, z).shape > (margin < 0 ? 0 : 1.4) && siteShape(SITES[0] as Site, x, z) > 1.3 && Math.hypot(x - SHED.x, z - SHED.z) > 2.6 + margin && Math.hypot(x - TRUCK.x, z - TRUCK.z) > 2.6 + margin && !(x > 1 && pathDistance(x, z) < 1.3 + margin);
   const forTrees = (x: number, z: number): boolean => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 1.6) && Math.hypot(x - 24, (z + 5) * 1.2) > 15 && Math.hypot(x - 10, z - 1) > 7;
 
   const pines = pick(190, [-54, 58, -60, 50], (x, z) => forTrees(x, z) && (z < -16 || z > 24 || x < -34 || x > 44) && fbm(x * 0.06, z * 0.06) > 0.4, 0.8, 1.25, 1.8);
-  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [27, -17.5, 1.2], [36.8, -0.6, 1.1], [30, 8.5, 1]] satisfies Spot[];
+  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [27, -17.5, 1.2], [46.5, 1.5, 1.1], [18.6, 10.5, 1]] satisfies Spot[];
   scatter(Array.from({ length: 5 }, pine), pines);
   scatter([PAL.leafA, PAL.leafB, PAL.leafA, PAL.leafWarm].map(broadleaf), leafy);
   for (const [x, z, k] of pines) colliders.addCircle(x, z, 0.35 * k, 1.6 * k);
@@ -146,7 +151,10 @@ export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders):
   scatter([flower(PAL.cream), flower(PAL.leafWarm), flower(PAL.canvasCloth)], pick(520, [-34, 44, -26, 34], (x, z) => meadow(x, z) && fbm(x * 0.2 + 20, z * 0.2) > 0.56, 0.8, 1.3), { grass: true, shadow: false, detail: true });
   scatter([tuft(1.5, 0.018, 12, PAL.leafA, 0.2), tuft(1.75, 0.018, 11, PAL.grassDry, 0.2)],
     pick(620, [-38, 18, -28, 18], (x, z) => { const d = lakeShape(x, z); return d > 0.93 && d < 1.03 && fbm(x * 0.2, z * 0.2) > 0.48 && Math.hypot(x - 7, z - 1.5) > 2.6; }, 0.6, 1.05), { grass: true, shadow: false });
-  scatter([tuft(1.1, 0.02, 12, PAL.grassDry, 0.25)], pick(90, [25, 36, -10, -2], (x, z) => { const q = pondShape(x, z); return q > 0.45 && q < 1.05; }, 0.6, 1.1), { grass: true, shadow: false });
+  scatter([tuft(1.1, 0.02, 12, PAL.grassDry, 0.25)], pick(90, [25, 36, -10, -2], (x, z) => { const q = siteShape(SITES[0] as Site, x, z); return q > 0.45 && q < 1.05; }, 0.6, 1.1), { grass: true, shadow: false });
 
-  return { wind, windStrength, setGrassDensity(share) { for (const { mesh, full } of grassMeshes) mesh.count = Math.round(full * share); } };
+  return { wind, windStrength, setGrassDensity(share) { for (const { mesh, full } of grassMeshes) mesh.count = Math.round(full * share); },
+    clearSite(siteId, cleared) {
+      for (const item of onSites) if (item.siteId === siteId) { item.mesh.setMatrixAt(item.index, cleared ? GONE : item.matrix); item.mesh.instanceMatrix.needsUpdate = true; }
+    } };
 }

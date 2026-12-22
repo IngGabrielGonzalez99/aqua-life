@@ -9,10 +9,23 @@ function noise(x: number, y: number): number {
 export const fbm = (x: number, y: number): number => noise(x, y) * 0.55 + noise(x * 2.1, y * 2.1) * 0.28 + noise(x * 4.3, y * 4.3) * 0.17;
 
 export const LAKE = { x: -9, z: -7, rx: 25, rz: 19 } as const;
-/** Estanque abandonado de la propiedad: se restaura en la Fase 2. */
-export const OLD_POND = { x: 30.5, z: -6, rx: 4.8, rz: 3.3 } as const;
+/** Lugar de cada estanque de la granja. El viejo ya es un hoyo de lodo; los demás son terreno plano hasta que se excavan. */
+export interface Site { readonly id: string; readonly x: number; readonly z: number; readonly rx: number; readonly rz: number; /** Borde medio del terreno. */ readonly rim: number }
+export const SITES: readonly Site[] = [
+  { id: "site_old", x: 30.5, z: -6, rx: 4.8, rz: 3.3, rim: 1.95 },
+  { id: "site_north", x: 33.5, z: -14.8, rx: 5, rz: 3.7, rim: 1.95 },
+  { id: "site_east", x: 42.2, z: -7.2, rx: 4.6, rz: 3.9, rim: 1.95 },
+  { id: "site_south", x: 36, z: 12.5, rx: 9.2, rz: 6.6, rim: 2.05 },
+];
+/** Del borde a la superficie del agua. */
+const FREEBOARD = 0.42;
+const DUG_DEPTH = 1.7, MUD_DEPTH = 1.05;
+export const pondLevel = (site: Site): number => site.rim - FREEBOARD;
 export const HOUSE = { x: 19.5, z: -14.2, yaw: -0.32 } as const;
 export const STAND = { x: 24.5, z: 3.9, yaw: 0.1 } as const;
+/** Bodega de la granja y camioneta del acopiador. */
+export const SHED = { x: 26, z: -11.9, yaw: -0.2 } as const;
+export const TRUCK = { x: 30.6, z: 3.1, yaw: 0.06 } as const;
 export const WATER_LEVEL = 0;
 
 /** Menor que 1 dentro del lago, mayor fuera. */
@@ -20,7 +33,22 @@ export const lakeShape = (x: number, z: number): number =>
   Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz) + (fbm(x * 0.07 + 3, z * 0.07) - 0.5) * 0.45;
 export const pathCenterZ = (x: number): number => 3.2 + Math.sin(x * 0.17) * 1.6 - (x - 10) * 0.12;
 export const pathDistance = (x: number, z: number): number => Math.abs(z - pathCenterZ(x));
-export const pondShape = (x: number, z: number): number => Math.hypot((x - OLD_POND.x) / OLD_POND.rx, (z - OLD_POND.z) / OLD_POND.rz);
+/** Menor que 1 dentro del estanque. */
+export const siteShape = (site: Site, x: number, z: number): number => {
+  const dx = (x - site.x) / site.rx, dz = (z - site.z) / site.rz;
+  return Math.hypot(dx, dz) * (1 + 0.05 * Math.sin(3 * Math.atan2(dz, dx) + site.x));
+};
+/** Distancia relativa al estanque o terreno más cercano. */
+export const nearestSite = (x: number, z: number): { readonly site: Site | null; readonly shape: number } => {
+  let site: Site | null = null, shape = Number.POSITIVE_INFINITY;
+  for (const s of SITES) { const q = siteShape(s, x, z); if (q < shape) { shape = q; site = s; } }
+  return { site, shape };
+};
+
+/** Excavación de cada terreno, de 0 a 1. Cambia durante la partida y todo el suelo la obedece. */
+const dug = new Map<string, number>();
+export const dugShare = (id: string): number => dug.get(id) ?? 0;
+export function setDug(id: string, share: number): void { dug.set(id, share); }
 
 /** Altura del terreno en metros. Todo (malla, colisiones, profundidad) sale de esta función. */
 export function groundHeight(x: number, z: number): number {
@@ -31,7 +59,12 @@ export function groundHeight(x: number, z: number): number {
   h += Math.pow(far, 1.1) * 0.2 * (0.35 + fbm(x * 0.022 + 9, z * 0.022)) * (z < 10 ? 1 : 1 - 0.5 * smoothstep(z, 10, 40));
   const farm = smoothstep(26 - Math.hypot(x - 27, (z + 6) * 1.3), 0, 9);
   h = lerp(h, 1.75, farm * smoothstep(d, 1.1, 1.7));
-  const q = pondShape(x, z);
-  if (q < 1.5) h = lerp(1.95 - 1.5 * smoothstep(1.12 - q, 0, 0.6), h, smoothstep(q, 1.2, 1.5));
+  for (const site of SITES) {
+    if (Math.abs(x - site.x) > site.rx * 1.6 || Math.abs(z - site.z) > site.rz * 1.6) continue;
+    const share = dugShare(site.id), depth = site.id === "site_old" ? lerp(MUD_DEPTH, DUG_DEPTH, share) : DUG_DEPTH * share, flat = site.id === "site_old" ? 1 : smoothstep(share, 0, 0.12);
+    if (flat <= 0) continue;
+    const q = siteShape(site, x, z);
+    if (q < 1.5) h = lerp(h, site.rim - depth * smoothstep(1.12 - q, 0, 0.55), flat * (1 - smoothstep(q, 1.2, 1.5)));
+  }
   return h;
 }

@@ -1,6 +1,6 @@
 import type { Surface } from "../player/player.ts";
 
-export interface Ambience { readonly night: number; readonly rain: number; readonly wind: number; readonly nearWater: number; readonly hour: number }
+export interface Ambience { readonly night: number; readonly rain: number; readonly wind: number; readonly nearWater: number; readonly hour: number; /** Aireadores cercanos, de 0 a 1. */ readonly motor?: number }
 export interface Volumes { readonly master: number; readonly effects: number; readonly ambient: number; readonly music: number }
 
 const PENTATONIC = [146.83, 164.81, 196, 220, 246.94, 293.66, 329.63, 392, 440, 493.88];
@@ -41,7 +41,7 @@ export class GameAudio {
     const noise = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.#noise = noise;
-    for (const [name, type, frequency, q, lfo, depth] of [["water", "bandpass", 480, 0.7, 0.23, 0.35], ["deep", "lowpass", 210, 0.4, 0.11, 0.3], ["wind", "bandpass", 340, 0.8, 0.13, 0.4], ["leaves", "highpass", 3100, 0.3, 0.19, 0.5], ["rain", "highpass", 1300, 0.2, 0.05, 0.08], ["roof", "bandpass", 900, 0.4, 0.31, 0.12]] as const) {
+    for (const [name, type, frequency, q, lfo, depth] of [["water", "bandpass", 480, 0.7, 0.23, 0.35], ["deep", "lowpass", 210, 0.4, 0.11, 0.3], ["wind", "bandpass", 340, 0.8, 0.13, 0.4], ["leaves", "highpass", 3100, 0.3, 0.19, 0.5], ["rain", "highpass", 1300, 0.2, 0.05, 0.08], ["roof", "bandpass", 900, 0.4, 0.31, 0.12], ["motor", "bandpass", 820, 0.5, 5.2, 0.45]] as const) {
       const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain(), swell = c.createGain(), osc = c.createOscillator(), amount = c.createGain();
       source.buffer = noise; source.loop = true; source.playbackRate.value = 0.85 + Math.random() * 0.3;
       filter.type = type; filter.frequency.value = frequency; filter.Q.value = q;
@@ -126,6 +126,11 @@ export class GameAudio {
   snap(): void { this.#burst({ type: "highpass", from: 2600, to: 1200, seconds: 0.09, level: 0.5 }); this.#tone(880, 210, 0.22, 0.22, { type: "triangle" }); }
   escape(): void { this.#tone(330, 220, 0.3, 0.12, { type: "triangle" }); this.splash(0.4); }
   caught(special: boolean): void { (special ? [293.66, 369.99, 440, 587.33] : [293.66, 440, 587.33]).forEach((f, i) => { this.#pluck(f, 0.5, i * 0.11, this.#effects); }); this.splash(0.6); }
+  /** Puñado de grano que cae al agua. */
+  pellets(): void { for (let i = 0; i < 9; i++) { const f = 1100 + Math.random() * 1500; this.#tone(f, f * 1.5, 0.035, 0.035 + Math.random() * 0.03, { delay: 0.5 + Math.random() * 0.28 }); } this.#burst({ type: "highpass", from: 3000, to: 1800, seconds: 0.25, level: 0.05, attack: 0.05 }); }
+  thud(): void { this.#tone(95, 52, 0.18, 0.34); this.#burst({ type: "lowpass", from: 700, to: 200, seconds: 0.2, level: 0.26 }); }
+  pour(): void { this.#burst({ type: "bandpass", from: 700, to: 1100, q: 0.6, seconds: 4.2, level: 0.16, attack: 0.5 }); this.#burst({ type: "lowpass", from: 420, to: 520, seconds: 4.2, level: 0.14, attack: 0.5 }); }
+  dig(): void { for (let i = 0; i < 3; i++) { this.#burst({ type: "bandpass", from: 1500, to: 480, seconds: 0.2, level: 0.22, attack: 0.03, delay: i * 0.55 }); this.#tone(82, 58, 0.14, 0.2, { delay: i * 0.55 + 0.3 }); } }
   coins(): void { for (let i = 0; i < 5; i++) { const f = 2300 + Math.random() * 1500; this.#tone(f, f * 0.99, 0.16, 0.07, { delay: i * 0.055 + Math.random() * 0.02 }); this.#tone(f * 1.52, f * 1.5, 0.1, 0.035, { delay: i * 0.055 }); } }
   paper(): void { this.#burst({ type: "bandpass", from: 2600, to: 4200, q: 0.7, seconds: 0.16, level: 0.07, attack: 0.04 }); }
   tap(): void { this.#tone(420, 260, 0.045, 0.08, { type: "triangle" }); }
@@ -176,7 +181,7 @@ export class GameAudio {
     if (!c || c.state !== "running") return;
     const bed = (name: string, level: number): void => { this.#beds.get(name)?.gain.gain.setTargetAtTime(level, c.currentTime, 0.4); };
     bed("water", 0.035 + 0.16 * a.nearWater); bed("deep", 0.05 + 0.1 * a.nearWater); bed("wind", 0.03 + 0.13 * a.wind); bed("leaves", 0.008 + 0.028 * a.wind);
-    bed("rain", 0.19 * a.rain); bed("roof", 0.12 * a.rain); bed("crickets", 0.32 * a.night * (1 - a.rain));
+    bed("rain", 0.19 * a.rain); bed("roof", 0.12 * a.rain); bed("motor", 0.055 * (a.motor ?? 0)); bed("crickets", 0.32 * a.night * (1 - a.rain));
 
     this.#nextBird -= dt;
     if (this.#nextBird < 0) {

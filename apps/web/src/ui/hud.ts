@@ -106,6 +106,19 @@ export class Hud {
     this.#notice.classList.add("on");
     this.#noticeTimer = window.setTimeout(() => { this.#notice.classList.remove("on"); }, seconds * 1000);
   }
+  /** Avisos que se muestran uno tras otro, sin pisarse. */
+  queue(text: string): void {
+    if (this.#queue.includes(text)) return;
+    this.#queue.push(text);
+    if (this.#queue.length === 1) this.#nextQueued();
+  }
+  readonly #queue: string[] = [];
+  #nextQueued(): void {
+    const text = this.#queue[0];
+    if (text === undefined) return;
+    this.notify(text, 3.4);
+    window.setTimeout(() => { this.#queue.shift(); this.#nextQueued(); }, 3900);
+  }
   clearNotice(): void { this.#notice.classList.remove("on"); }
 
   moneyDelta(cents: number): void {

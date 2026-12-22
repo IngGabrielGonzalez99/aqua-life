@@ -1,9 +1,9 @@
 {
   "sites": [
-    { "id": "site_old", "name": "Estanque viejo", "pondId": "pond_inherited", "buildHours": 4 },
-    { "id": "site_north", "name": "Terreno de atrás", "pondId": "pond_small", "buildHours": 10 },
-    { "id": "site_east", "name": "Terreno del lindero", "pondId": "pond_small", "buildHours": 10 },
-    { "id": "site_south", "name": "Potrero bajo", "pondId": "pond_medium", "buildHours": 24 }
+    { "id": "site_old", "name": "Estanque viejo", "land": "Estanque viejo", "pondId": "pond_inherited", "buildHours": 4 },
+    { "id": "site_north", "name": "Estanque de atrás", "land": "Terreno de atrás", "pondId": "pond_small", "buildHours": 10 },
+    { "id": "site_east", "name": "Estanque del lindero", "land": "Terreno del lindero", "pondId": "pond_small", "buildHours": 10 },
+    { "id": "site_south", "name": "Estanque del potrero", "land": "Potrero bajo", "pondId": "pond_medium", "buildHours": 24 }
   ],
   "feed": { "villageSackPrice": 200, "deliveryFee": 20, "storeKg": 300, "creditSacks": 3 },
   "fryBag": { "safeHours": 6, "lastHours": 18 },

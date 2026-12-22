@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createSimulation } from "@aqua/sim";
+import type { SaveFile } from "@aqua/sim";
 import { DEFAULTS, parseSettings } from "../src/app/settings.ts";
 import { BrowserStorage } from "../src/app/storage.ts";
 import { currentGoal } from "../src/ui/goals.ts";
 import { Colliders } from "../src/world/colliders.ts";
-import { groundHeight, HOUSE, LAKE, STAND } from "../src/world/heightfield.ts";
+import { groundHeight, HOUSE, LAKE, pondLevel, setDug, SHED, SITES, siteShape, STAND, TRUCK } from "../src/world/heightfield.ts";
 
 class FakeStore implements Storage {
   readonly #data = new Map<string, string>();
@@ -45,12 +46,61 @@ describe("opciones", () => {
 
 describe("objetivo en pantalla", () => {
   it("empieza por pescar", () => { expect(currentGoal(createSimulation({ seed: 1 }).snapshot()).title).toBe("Saca tu primer pez"); });
+
+  it("guía el primer lote y avisa cuando algo no puede esperar", () => {
+    const save = structuredClone(createSimulation({ seed: 1 }).save()) as unknown as { state: { moneyCents: number; log: object; ledger: { soldKg: number } } };
+    Object.assign(save.state, { moneyCents: 300_000, log: { tilapia: { count: 1, bestKg: 0.4 } } });
+    save.state.ledger.soldKg = 1;
+    const sim = createSimulation({ save: save as unknown as SaveFile }), title = (): string => currentGoal(sim.snapshot()).title, wait = (hours: number): void => { const end = sim.snapshot().totalMinutes + hours * 60; while (sim.snapshot().totalMinutes < end) sim.advance(1); };
+    sim.dispatch("shop.buy", { itemId: "rod_fiber" });
+    expect(title()).toBe("Restaura el estanque viejo");
+    sim.dispatch("farm.build", { siteId: "site_old" });
+    expect(title()).toBe("Prepárate para la siembra");
+    sim.dispatch("shop.buyFeed", { deliver: false, credit: false });
+    expect(title()).toBe("Lleva el costal a la bodega");
+    sim.dispatch("farm.deposit", {});
+    wait(5);
+    expect(title()).toBe("Siembra tu estanque");
+    sim.dispatch("shop.buyFry", { speciesId: "tilapia", count: 50 });
+    expect(title()).toBe("Suelta los alevines");
+    sim.dispatch("farm.stock", { siteId: "site_old" });
+    expect(title()).toBe("Da de comer");
+    sim.dispatch("farm.feed", { siteId: "site_old", kg: 0.6 });
+    expect(title()).not.toBe("Da de comer");
+    sim.dispatch("farm.harvest", { siteId: "site_old", share: 1 });
+    expect(title()).toBe("Vende la cosecha");
+  });
 });
 
 describe("terreno y obstáculos", () => {
   it("hay lago hondo, y la casa y el puesto están en seco", () => {
     expect(groundHeight(LAKE.x, LAKE.z)).toBeLessThan(-2);
     for (const place of [HOUSE, STAND]) expect(groundHeight(place.x, place.z)).toBeGreaterThan(0.5);
+  });
+
+  it("los terrenos no se enciman ni pisan otras construcciones, y excavarlos baja el suelo", () => {
+    for (const site of SITES) {
+      for (const other of SITES) if (other !== site) for (let a = 0; a < 6.28; a += 0.1) expect(siteShape(other, site.x + Math.cos(a) * site.rx, site.z + Math.sin(a) * site.rz)).toBeGreaterThan(1.1);
+      for (const place of [HOUSE, STAND, SHED, TRUCK]) expect(siteShape(site, place.x, place.z)).toBeGreaterThan(1.3);
+      setDug(site.id, 1);
+      expect(groundHeight(site.x, site.z)).toBeLessThan(pondLevel(site) - 0.9);
+      setDug(site.id, 0);
+      if (site.id !== "site_old") expect(groundHeight(site.x, site.z)).toBeGreaterThan(1.2);
+    }
+  });
+
+  it("un estanque con agua no se pisa, pero su tarima sí", () => {
+    const colliders = new Colliders(), [site] = SITES;
+    if (!site) throw new Error("Sin terrenos");
+    setDug(site.id, 1);
+    colliders.setFlooded(site.id, true);
+    let at = { x: site.x - site.rx * 1.6, z: site.z };
+    for (let i = 0; i < 300; i++) at = colliders.move(at.x, groundHeight(at.x, at.z), at.z, 0.05, 0);
+    expect(siteShape(site, at.x, at.z)).toBeGreaterThan(1);
+    colliders.addPlatform({ x: site.x - site.rx * 0.9, z: site.z, yaw: 0, halfX: 1.1, halfZ: 0.8, top: site.rim + 0.09 });
+    for (let i = 0; i < 300; i++) at = colliders.move(at.x, colliders.floorAt(at.x, at.z), at.z, 0.05, 0);
+    expect(siteShape(site, at.x, at.z)).toBeLessThan(0.9);
+    setDug(site.id, 0);
   });
 
   it("nadie atraviesa una pared ni camina hacia lo hondo", () => {

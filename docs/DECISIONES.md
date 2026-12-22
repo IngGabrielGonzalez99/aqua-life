@@ -15,7 +15,15 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 11. **Modelos por código en vez de glTF.** Personaje, peces, edificios y vegetación se generan al cargar: el juego pesa 1 MB y todo es propio. Al migrar de motor habrá que exportarlos.
 12. **Animación por procedimiento con cinemática inversa.** El pie apoyado no patina a ninguna velocidad y la caña sigue a la línea. Animar gestos complejos, como remar o conducir, puede requerir clips.
 13. **Sonido sintetizado con Web Audio.** Sin archivos ni licencias. Si la guitarra o las aves no convencen, se sustituyen por grabaciones en `audio/` sin tocar el resto.
-14. **Equipo más caro.** Fibra $850, mochila $1,100 y carbono $2,400. Con $600 iniciales la caña se compraba antes de pescar; bajar el dinero inicial habría cambiado el modelo de cría.
+14. **Equipo más caro.** Fibra $750, mochila $850 y carbono $1,700 (los primeros precios, $850, $1,100 y $2,400, le resultaron lentos a Gabriel). Con $600 iniciales la caña se compraba antes de pescar; bajar el dinero inicial habría cambiado el modelo de cría.
 15. **Un pez raro casi no pica fuera de su horario.** `offHours` lo define por especie.
 16. **Resolución adaptable.** Si el equipo baja de 50 cuadros por segundo, se reduce la resolución antes que el detalle.
 17. **`?prueba` entrega el reloj a las pruebas.** Sin ese parámetro el juego no expone nada en `window`.
+18. **La granja avanza en pasos de media hora de juego.** Alcanza para que el oxígeno caiga de madrugada y dormir una noche cuesta 48 pasos, no miles.
+19. **Los peces tienen estómago.** Comen de lo que flota hasta llenarse, digieren durante el día y lo que sobra se pudre. Así, alimentar bien, poco o de más da resultados distintos sin reglas especiales, y basta una comida diaria.
+20. **Se dibujan hasta 70 peces por estanque.** Por debajo de 70 se ve el número real; por encima, una muestra. La cantidad exacta está en la hoja del estanque.
+21. **El suelo se excava de verdad.** `setDug` cambia `groundHeight`, y con ella la malla, los choques y la cámara. El pasto del terreno se quita y se devuelve al cambiar de partida.
+22. **La granja no se refleja en el lago.** Está tierra adentro; omitirla ahorra unas 25 llamadas de dibujo.
+23. **El acopiador llega a la granja y paga 88 % del mayoreo.** Deja un motivo para la ciudad de la Fase 3. Tiene su propia saturación, aparte de la del puesto.
+24. **Alimento más barato: $200 en el pueblo y $170 en la ciudad; ciclos de 9 a 13 días en agua ideal.** Con los valores anteriores el bagre perdía dinero y la carpa apenas empataba al jugarlos con la simulación completa.
+25. **Guardado versión 2.** Las partidas de la Fase 1 se abren y reciben una granja vacía.

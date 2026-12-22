@@ -4,7 +4,7 @@ import { beam, box, cylinder, jitter, paint, rand, solid } from "../render/geome
 import type { Vec3 } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import type { Colliders } from "./colliders.ts";
-import { groundHeight, HOUSE, lakeShape, pathCenterZ, STAND } from "./heightfield.ts";
+import { groundHeight, HOUSE, lakeShape, nearestSite, pathCenterZ, STAND } from "./heightfield.ts";
 
 export const DOCK = { x: 8.4, z: 1.2, yaw: 0.16, top: 0.8, length: 11 } as const;
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
@@ -187,6 +187,7 @@ function fence(scene: Scene, colliders: Colliders): void {
     // Paso abierto hacia la casa y el puesto
     if (i === 3 || i === 4 || i === 9) { prev = null; continue; }
     const z = pathCenterZ(x) - 2.3, y = groundHeight(x, z);
+    if (nearestSite(x, z).shape < 1.45) { prev = null; continue; }
     if (lakeShape(x, z) < 1.12) continue;
     parts.push(box([0.13, 1.25, 0.13], [x, y + 0.5, z], PAL.wood));
     const at = V(x, y, z);

@@ -15,6 +15,11 @@ export async function openGame({ width = 1280, height = 720, port = 4391 } = {})
   await page.evaluate(() => document.fonts.ready);
   return {
     page, problems,
+    snapshot: () => page.evaluate(() => window.aqua.sim.snapshot()),
+    /** Coloca al jugador mirando hacia `facing`. */
+    place: (x, z, facing) => page.evaluate(([px, pz, f]) => { window.aqua.player.place(px, pz, f); window.aqua.rig.yaw = f; }, [x, z, facing]),
+    /** Vuelve a la portada, recarga la página y continúa la partida guardada. */
+    reload: async () => { await page.reload({ timeout: 90_000 }); await page.waitForFunction(() => document.querySelector(".cover button")?.textContent === "Continuar", null, { timeout: 60_000 }); await page.click("text=Continuar"); },
     /** Avanza segundos de juego sin dibujar. */
     step: (seconds, dt = 1 / 30) => page.evaluate(([s, d]) => { for (let t = 0; t < s; t += d) window.aqua.update(d); }, [seconds, dt]),
     shot: async (path) => { await page.evaluate(() => { window.aqua.render(); }); await page.screenshot({ path, type: "jpeg", quality: 88 }); },

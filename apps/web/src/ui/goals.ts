@@ -1,10 +1,36 @@
-import { items } from "@aqua/content";
+import { farm as farmDef, items } from "@aqua/content";
 import type { GameSnapshot } from "@aqua/sim";
 import { money } from "./dom.ts";
+import { isEating } from "./farm-panels.ts";
 
 export interface Goal { readonly title: string; readonly text: string; readonly progress: number | null }
 
 const price = (id: string): number => (items.find((item) => item.id === id)?.price ?? 0) * 100;
+
+interface FarmGoal extends Goal { readonly urgent: boolean }
+
+/** El primer lote se guía paso a paso; después solo se avisa de lo que no puede esperar. */
+function farmGoal(s: GameSnapshot): FarmGoal | null {
+  const { hands, ponds, storeKg, crates } = s.farm, step = (title: string, text: string, urgent = true, progress: number | null = null): FarmGoal => ({ title, text, urgent, progress });
+  if (hands?.kind === "feed") return step("Lleva el costal a la bodega", "Es el cobertizo que está al este de la casa.");
+  if (hands?.kind === "fry") {
+    const ready = ponds.find((p) => p.phase === "ready" && !p.lot), building = ponds.find((p) => p.phase === "building");
+    return ready ? step("Suelta los alevines", `Llévalos al ${ready.name.toLowerCase()}. Quedan ${Math.floor(hands.hoursLeft)} horas de oxígeno en la bolsa.`) : step("Los alevines necesitan agua", building ? `El estanque estará listo en ${Math.ceil(building.hoursLeft)} horas.` : "No tienes un estanque libre donde soltarlos.");
+  }
+  if (crates.length > 0) return step("Vende la cosecha", `Don Chuy compra junto a su camioneta, en el camino, de ${farmDef.buyer.hours[0]}:00 a ${farmDef.buyer.hours[1]}:00.`);
+  const active = ponds.filter((p) => p.phase === "ready"), lots = active.filter((p) => p.lot), building = ponds.find((p) => p.phase === "building");
+  if (active.length === 0 && !building) {
+    const old = ponds.find((p) => p.siteId === "site_old"), cost = old?.phase === "wild" ? old.price * 100 : 0;
+    return step("Restaura el estanque viejo", s.moneyCents >= cost ? "Ya te alcanza. Está al este de la casa, pasando la bodega." : `Criar deja más que pescar. Llevas ${money(s.moneyCents)} de ${money(cost)}.`, false, Math.min(1, s.moneyCents / cost));
+  }
+  if (lots.length === 0) return building && active.length === 0 ? step("Prepárate para la siembra", `El estanque queda en ${Math.ceil(building.hoursLeft)} horas. Consigue alimento con doña Meche.`, false) : step("Siembra tu estanque", "Doña Meche vende alevines en la pestaña Granja de su puesto.", false);
+  const sick = lots.find((p) => p.lot && p.lot.sick > 0 && !p.lot.treated), hungry = lots.find((p) => p.lot !== null && p.lot.hunger > 0.8 && !isEating(p.lot, p.feedKg) && !((p.feeder?.kg ?? 0) > 0 && (p.feeder?.hours.length ?? 0) > 0)), ripe = lots.find((p) => p.lot?.stage === "market"), foul = lots.find((p) => p.water.pollution > 0.5);
+  if (sick) return step("Hay peces enfermos", `Revisa el ${sick.name.toLowerCase()} antes de que se contagien.`);
+  if (ripe) return step("Lote listo para cosechar", `Los peces del ${ripe.name.toLowerCase()} ya dan la talla.`);
+  if (hungry) return step("Da de comer", storeKg > 0 ? `Los peces del ${hungry.name.toLowerCase()} tienen hambre. Acércate y presiona F.` : "No queda alimento. Lo venden en el puesto, también fiado.");
+  if (foul) return step("El agua se ensució", `Recambia agua en el ${foul.name.toLowerCase()}.`);
+  return null;
+}
 
 /** El siguiente paso se deduce de la partida: no hay misiones que guardar ni que se desincronicen. */
 export function currentGoal(s: GameSnapshot): Goal {
@@ -16,7 +42,10 @@ export function currentGoal(s: GameSnapshot): Goal {
   if (s.ledger.soldKg === 0) return s.inventory.catch.length === 0
     ? { title: "Junta algo para vender", text: "Guarda lo que pesques en la mochila.", progress: null }
     : { title: "Vende tu pesca", text: "Doña Meche compra en el puesto del camino, de 6:00 a 20:00.", progress: null };
-  if (s.gear.rodId === "rod_basic") return saving("rod_fiber", "Estrena una caña de fibra", "Llega más lejos y aguanta más.");
+  const farm = farmGoal(s);
+  if (farm?.urgent) return farm;
+  if (s.gear.rodId === "rod_basic" && s.farm.ponds.every((p) => p.phase === "wild")) return saving("rod_fiber", "Estrena una caña de fibra", "Llega más lejos y aguanta más.");
+  if (farm) return farm;
   if (s.gear.backpackId === null) return saving("pack_large", "Consigue la mochila con hielera", "El pescado fresco vale más.");
   if (s.gear.rodId === "rod_fiber") return saving("rod_carbon", "Ahorra para la caña de carbono", "La necesitas para los peces grandes.");
   if (s.log["gar"] === undefined) return { title: "Encuentra al pejelagarto", text: "Sale en lo hondo, entre las 17:00 y las 23:00. Prueba con el señuelo.", progress: null };

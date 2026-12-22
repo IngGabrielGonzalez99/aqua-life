@@ -96,9 +96,9 @@ El lanzamiento parte de siete especies: cuatro se crían y tres solo se pescan. 
 
 | Especie de cría | Días a cosecha | Talla (g) | Mayoreo ($/kg) | Menudeo ($/kg) | Alimento por kg ganado (kg) | Temperatura ideal (°C) | Oxígeno cómodo (mg/L) | Densidad máxima (peces/m²) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Tilapia | 10 | 500 | 48 | 66 | 1.6 | 26 a 32 | 4 | 3 |
-| Bagre | 13 | 800 | 44 | 60 | 1.7 | 24 a 30 | 3 | 3 |
-| Carpa | 16 | 1,200 | 38 | 52 | 1.8 | 20 a 27 | 4 | 1.5 |
+| Tilapia | 9 | 500 | 48 | 66 | 1.6 | 26 a 32 | 4 | 3 |
+| Bagre | 11 | 800 | 44 | 60 | 1.6 | 24 a 30 | 3 | 3 |
+| Carpa | 13 | 1,200 | 38 | 52 | 1.6 | 20 a 27 | 4 | 2 |
 | Trucha (segunda región) | 13 | 350 | 98 | 135 | 1.2 | 10 a 17 | 7 | 4 |
 
 Solo se pescan la mojarra (común), la lobina (poco común) y el pejelagarto (raro, hasta 6 kg). Los datos también incluyen tamaño máximo, reproducción y resistencia a enfermedades.

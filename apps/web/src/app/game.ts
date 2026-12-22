@@ -1,7 +1,7 @@
 import { Color, MathUtils, PointLight, Vector3 } from "three";
-import { items } from "@aqua/content";
+import { items, species } from "@aqua/content";
 import { createSimulation } from "@aqua/sim";
-import type { CommandError, GameSnapshot, SaveFile, Simulation, TimeSpeed } from "@aqua/sim";
+import type { CommandError, DeathCause, GameSnapshot, SaveFile, Simulation, TimeSpeed } from "@aqua/sim";
 import { GameAudio } from "../audio/audio.ts";
 import { Character } from "../character/character.ts";
 import { FishingView } from "../fishing/fishing-view.ts";
@@ -16,16 +16,20 @@ import { Sky } from "../render/sky.ts";
 import { Stage } from "../render/stage.ts";
 import { renderThumbnails } from "../render/thumbnails.ts";
 import { Water } from "../render/water.ts";
+import { solid } from "../render/geometry.ts";
 import { h, money } from "../ui/dom.ts";
 import { currentGoal } from "../ui/goals.ts";
 import { Hud } from "../ui/hud.ts";
 import type { Hint } from "../ui/hud.ts";
+import { grams, plural } from "../ui/farm-panels.ts";
 import { Panels } from "../ui/panels.ts";
-import type { PanelHost, PanelName } from "../ui/panels.ts";
+import type { BookTab, PanelHost, PanelName } from "../ui/panels.ts";
 import { createBuildings } from "../world/buildings.ts";
 import type { Buildings } from "../world/buildings.ts";
 import { Colliders } from "../world/colliders.ts";
-import { lakeShape } from "../world/heightfield.ts";
+import { fryBagModel, sackGeometry } from "../world/farm-models.ts";
+import { FarmScene } from "../world/farm-view.ts";
+import { groundHeight, lakeShape } from "../world/heightfield.ts";
 import { Life } from "../world/life.ts";
 import { createTerrain } from "../world/terrain.ts";
 import { createVegetation } from "../world/vegetation.ts";
@@ -39,6 +43,10 @@ const SPAWN = { x: 16.6, z: -5.6, facing: -0.98 };
 const LOST: Readonly<Record<string, string>> = { too_early: "Muy pronto: espera a que se hunda la boya", too_late: "Se llevó la carnada", line_snapped: "Se rompió la línea. Suelta cuando la aguja llegue al rojo", escaped: "Se escapó. No dejes floja la línea" };
 const OPEN_ERRORS: Readonly<Partial<Record<CommandError, string>>> = { not_available_here: "Ahí no hay suficiente agua" };
 const { clamp, smoothstep } = MathUtils;
+
+const CAUSES: Readonly<Record<DeathCause, string>> = { hunger: "de hambre", oxygen: "por falta de oxígeno", temperature: "por la temperatura del agua", dirty: "por el agua sucia", disease: "por la enfermedad", natural: "de forma natural" };
+/** Cada puñado tarda esto en salir de la mano. */
+const TOSS_SECONDS = 0.95, TOSS_RELEASE = 0.55, HANDFULS = 2;
 
 type Mode = "title" | "play" | "panel" | "catch" | "sleep";
 
@@ -60,6 +68,8 @@ export class Game {
   readonly #drops: Droplets;
   readonly #hero: Character;
   readonly #merchant: Character;
+  readonly #buyer: Character;
+  readonly #farm: FarmScene;
   readonly #hud = new Hud();
   readonly #panels: Panels;
   readonly #host: PanelHost;
@@ -78,6 +88,10 @@ export class Game {
   #rodId = "";
   #backpackId: string | null | undefined = undefined;
   #calmAfterCatch = 0;
+  #handsKey = "";
+  #toss: { siteId: string; kg: number; time: number; thrown: number } | null = null;
+  /** Lo que pasó en la granja mientras se dormía: se lee al despertar. */
+  #news: Map<string, number> | null = null;
   #frames = 0;
   #frameSeconds = 0;
 
@@ -85,15 +99,21 @@ export class Game {
     this.stage = new Stage(canvas);
     const { scene, camera, renderer } = this.stage;
     this.#sky = new Sky(scene);
-    const { far } = createTerrain(scene);
-    this.#vegetation = createVegetation(scene, far, this.#colliders);
+    const terrain = createTerrain(scene);
+    this.#vegetation = createVegetation(scene, terrain.far, this.#colliders);
     this.#buildings = createBuildings(scene, this.#colliders);
     this.#water = new Water(scene);
     this.#drops = new Droplets(scene);
+    this.#farm = new FarmScene(scene, terrain, this.#vegetation, this.#colliders, this.#drops);
     this.#life = new Life(scene, this.#water, this.#drops, this.#buildings.boat);
     this.#hero = new Character({ shirt: PAL.shirt, trousers: PAL.jean, boots: PAL.leather, skin: PAL.skin, hair: PAL.hair, hat: PAL.straw, apron: null, bun: false, build: 1 }, true);
     this.#merchant = new Character({ shirt: PAL.teal, trousers: PAL.trunk, boots: PAL.leather, skin: new Color("#9c6644"), hair: new Color("#4a423d"), hat: null, apron: PAL.cream, bun: true, build: 1.14 }, false);
-    scene.add(this.#hero.root, this.#merchant.root, this.#fill);
+    this.#buyer = new Character({ shirt: PAL.cream, trousers: PAL.leather, boots: PAL.trunk, skin: new Color("#8f5d3e"), hair: new Color("#5a534d"), hat: PAL.wood, apron: null, bun: false, build: 1.12 }, false);
+    scene.add(this.#hero.root, this.#merchant.root, this.#buyer.root, this.#fill);
+    const b = this.#farm.buyerSpot;
+    this.#buyer.root.position.set(b.x, groundHeight(b.x, b.z), b.z);
+    this.#buyer.root.rotation.y = b.yaw;
+    this.#colliders.addCircle(b.x, b.z, 0.3);
     const m = this.#buildings.merchantSpot;
     this.#merchant.root.position.set(m.x, m.y, m.z);
     this.#merchant.root.rotation.y = m.yaw;
@@ -106,7 +126,11 @@ export class Game {
     this.#host = {
       sim: () => this.sim, thumbnails: renderThumbnails(renderer), settings: () => this.#settings, persistent: this.#storage.persistent,
       changeSettings: (patch) => { this.#changeSettings(patch); }, close: () => { this.#closePanel(); }, saveNow: () => this.#save(), toTitle: () => { void this.#toTitle(); },
-      resolveCatch: (keep) => { this.#resolveCatch(keep); }, sound: (name) => { this.#audio[name](); },
+      resolveCatch: (keep) => { this.#resolveCatch(keep); }, sound: (name) => { this.#audio[name](); }, farmSound: (name) => { this.#audio[name](); },
+      feed: (siteId, kg) => { this.#closePanel(); this.#startToss(siteId, kg); },
+      stock: (siteId) => { this.#stock(siteId); },
+      harvest: (siteId, share) => { this.#closePanel(); this.#do(this.sim.dispatch("farm.harvest", { siteId, share })); },
+      poured: (siteId) => { this.#closePanel(); this.#audio.pour(); this.#farm.pour(siteId); },
     };
     this.#panels = new Panels(this.#host);
     ui.append(this.#hud.root, this.#card, this.#panels.root, this.#cover, this.#veil);
@@ -199,12 +223,31 @@ export class Game {
       this.#card.replaceChildren(Panels.catchCard(this.#host, { ...e, fits: fishing.phase === "landed" && fishing.fits }));
     });
     sim.on("money.changed", ({ deltaCents }) => { audio.coins(); this.#hud.moneyDelta(deltaCents); void this.#save(); });
+    sim.on("farm.built", ({ siteId }) => { this.#tell(`El ${this.#siteName(siteId).toLowerCase()} ya tiene agua`); });
+    sim.on("farm.deaths", ({ siteId, count, cause }) => {
+      const pond = sim.snapshot().farm.ponds.find((p) => p.siteId === siteId), id = pond?.phase === "ready" ? pond.lot?.speciesId : undefined, key = `${id ?? ""}|${cause}|${this.#siteName(siteId)}`;
+      if (this.#news) this.#news.set(key, (this.#news.get(key) ?? 0) + count);
+      else this.#hud.queue(this.#deathLine(key, count));
+    });
+    sim.on("farm.sick", ({ siteId }) => { this.#tell(`Hay peces enfermos en el ${this.#siteName(siteId).toLowerCase()}`); });
+    sim.on("farm.cured", ({ siteId }) => { this.#tell(`Los peces del ${this.#siteName(siteId).toLowerCase()} ya están sanos`); });
+    sim.on("farm.sized", ({ siteId }) => { this.#tell(`Los peces del ${this.#siteName(siteId).toLowerCase()} ya dan la talla`); });
+    sim.on("farm.feederEmpty", ({ siteId }) => { this.#tell(`Se vació el comedero del ${this.#siteName(siteId).toLowerCase()}`); });
+    sim.on("farm.fryLost", () => { this.#tell("Los alevines de la bolsa se quedaron sin oxígeno"); });
+    sim.on("farm.creditPaid", ({ cents }) => { this.#hud.queue(`Pagaste ${money(cents)} a la cooperativa`); });
+    sim.on("farm.harvested", ({ siteId, speciesId, count, kg, fry }) => {
+      audio.splash(1); audio.bag(); this.#farm.pour(siteId);
+      this.#hud.queue(`Cosechaste ${count} ${plural(speciesId, count)}, ${kg.toFixed(1)} kg en hielo junto a la bodega`);
+      if (fry > 0) this.#hud.queue(`En la red salieron ${fry} crías: puedes sembrarlas otra vez`);
+      void this.#save();
+    });
     sim.on("weather.changed", ({ weather }) => { if (this.mode === "play") this.#hud.notify({ clear: "Se despeja el cielo", cloudy: "Se nubla", rain: "Empieza a llover", storm: "Viene tormenta", fog: "Baja la niebla" }[weather]); });
   }
 
   #wire(): void {
     const audio = this.#audio;
     this.#hero.onFootfall(() => { audio.footstep(this.player.surface(), this.#input.running); });
+    this.#farm.onSplash = (x, z, power) => { const dx = x - this.player.position.x, dz = z - this.player.position.z; audio.distantSplash(Math.hypot(dx, dz) + 26 * (1 - Math.min(1, power * 3)), clamp(-Math.sin(Math.atan2(dx, dz) - this.rig.yaw), -0.9, 0.9)); };
     this.#life.onJump = (at) => { const d = at.clone().sub(this.player.position), side = Math.sin(Math.atan2(d.x, d.z) - this.rig.yaw); audio.distantSplash(d.length(), clamp(-side, -0.9, 0.9)); };
     this.fishing.onSplashdown = (distanceM, depthM) => {
       const result = this.sim.dispatch("fishing.cast", { distanceM, depthM });
@@ -254,13 +297,61 @@ export class Game {
 
   #setMode(mode: Mode): void { this.mode = mode; this.#input.setPlaying(mode === "play"); if (mode !== "play") this.#primary = false; }
 
-  #openPanel(name: PanelName, tab?: "pack" | "fish"): void {
+  #openPanel(name: PanelName, tab?: BookTab): void {
     if (this.fishing.aiming) this.fishing.reset();
     this.#setMode("panel");
     this.#panels.show(name, tab);
   }
 
   #closePanel(): void { this.#panels.hide(); this.#audio.paper(); this.#setMode("play"); }
+
+  // ---------- Granja ----------
+
+  #siteName(siteId: string): string { return this.sim.snapshot().farm.ponds.find((p) => p.siteId === siteId)?.name ?? siteId; }
+  #deathLine(key: string, count: number): string {
+    const [id = "", cause = "natural", place = ""] = key.split("|");
+    return `${count === 1 ? "Murió" : "Murieron"} ${count} ${id ? plural(id, count) : count === 1 ? "pez" : "peces"} ${CAUSES[cause as DeathCause]} en el ${place.toLowerCase()}`;
+  }
+  /** Avisa ahora o, si el jugador duerme, al despertar. */
+  #tell(text: string): void { if (this.#news) this.#news.set(text, 0); else this.#hud.queue(text); }
+
+  #do(result: { ok: boolean; error?: CommandError }): boolean { if (!result.ok) { this.#audio.refuse(); this.#hud.notify("Ahora no se puede"); } return result.ok; }
+
+  #stock(siteId: string): void {
+    const { hands } = this.sim.snapshot().farm;
+    this.#closePanel();
+    if (hands?.kind !== "fry" || !this.#do(this.sim.dispatch("farm.stock", { siteId }))) return;
+    this.#audio.pour();
+    this.#farm.pour(siteId);
+    this.#hud.notify(`Soltaste ${hands.count} ${plural(hands.speciesId, hands.count)}`);
+    void this.#save();
+  }
+
+  #startToss(siteId: string, kg: number): void { if (kg > 0.004 && !this.#toss && !this.sim.snapshot().farm.hands) this.#toss = { siteId, kg, time: 0, thrown: 0 }; }
+
+  /** Ración recomendada sin abrir la hoja del estanque. */
+  #quickFeed(s: GameSnapshot): void {
+    const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), pond = s.farm.ponds.find((p) => p.siteId === siteId);
+    if (this.fishing.busy || this.#toss || pond?.phase !== "ready" || !pond.lot) return;
+    const kg = Math.min(pond.lot.roomKg, pond.lot.dailyKg, s.farm.storeKg);
+    if (s.farm.hands) this.#hud.notify("Tienes las manos ocupadas");
+    else if (s.farm.storeKg <= 0.01) { this.#audio.refuse(); this.#hud.notify("No queda alimento en la bodega"); }
+    else if (pond.lot.roomKg < pond.lot.dailyKg * 0.12) this.#hud.notify("Ya comieron. Si sirves más, se pudre en el agua");
+    else this.#startToss(pond.siteId, kg);
+  }
+
+  #updateToss(dt: number): void {
+    const toss = this.#toss;
+    if (!toss) return;
+    toss.time += dt;
+    const target = this.#farm.center(toss.siteId);
+    if (target) this.player.turnTo(Math.atan2(target.x - this.player.position.x, target.z - this.player.position.z), dt, 9);
+    if (toss.time > (toss.thrown + TOSS_RELEASE) * TOSS_SECONDS && toss.thrown < HANDFULS) {
+      if (this.#do(this.sim.dispatch("farm.feed", { siteId: toss.siteId, kg: Math.min(toss.kg / HANDFULS, this.sim.snapshot().farm.storeKg) }))) { this.#farm.toss(toss.siteId, this.#hero.handPosition()); this.#audio.pellets(); }
+      toss.thrown++;
+    }
+    if (toss.time > HANDFULS * TOSS_SECONDS) this.#toss = null;
+  }
 
   #near(point: { x: number; z: number }, radius: number): boolean { return Math.hypot(point.x - this.player.position.x, point.z - this.player.position.z) < radius; }
 
@@ -270,6 +361,7 @@ export class Game {
     this.#primary = down;
     const { phase } = this.sim.snapshot().fishing;
     if (phase === "idle") {
+      if (this.#toss || this.sim.snapshot().farm.hands) return;
       if (!down) this.fishing.release();
       else if (!this.fishing.busy && this.#calmAfterCatch <= 0) this.fishing.startAim();
     } else if (down && (phase === "waiting" || phase === "bite")) this.sim.dispatch("fishing.hook", {});
@@ -283,7 +375,8 @@ export class Game {
     switch (action) {
       case "menu": this.#openPanel("menu"); break;
       case "notebook": this.#openPanel("notebook"); break;
-      case "cancel": if (this.fishing.busy && !this.fishing.casting) { this.sim.dispatch("fishing.cancel", {}); this.fishing.reset(); } break;
+      case "feed": this.#quickFeed(s); break;
+      case "cancel": if (s.farm.hands) this.#dropHands(s); else if (this.fishing.busy && !this.fishing.casting) { this.sim.dispatch("fishing.cancel", {}); this.fishing.reset(); } break;
       case "interact": this.#interact(s); break;
       case "speed1": case "speed2": case "speed3": {
         const speed: TimeSpeed = action === "speed1" ? 1 : action === "speed2" ? 3 : 6;
@@ -295,9 +388,28 @@ export class Game {
   }
 
   #interact(s: GameSnapshot): void {
-    if (this.fishing.busy) return;
+    if (this.fishing.busy || this.#toss) return;
     if (this.#near(this.#buildings.counterPoint, 2.1)) { if (s.standOpen) this.#openPanel("shop"); else { this.#audio.refuse(); this.#hud.notify("Doña Meche abre a las 6:00"); } }
     else if (this.#near(this.#buildings.doorPoint, 1.7)) void this.#sleep();
+    else if (this.#near(this.#farm.shedPoint, 1.9)) this.#useShed(s);
+    else if (s.buyerHere && this.#near(this.#farm.buyerSpot, 2.3)) this.#openPanel("buyer");
+    else {
+      const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw);
+      if (siteId !== null) { this.#setMode("panel"); this.#panels.showPond(siteId); }
+    }
+  }
+
+  #useShed(s: GameSnapshot): void {
+    if (s.farm.hands?.kind === "feed") { if (this.sim.dispatch("farm.deposit", {}).ok) { this.#audio.thud(); this.#hud.notify(`Bodega: ${Math.round(s.farm.storeKg + s.farm.hands.kg)} kg de alimento`); void this.#save(); } else { this.#audio.refuse(); this.#hud.notify("La bodega está llena"); } }
+    else this.#openPanel("notebook", "ponds");
+  }
+
+  /** Soltar es definitivo, así que pide una segunda pulsación. */
+  #dropAt = -9;
+  #dropHands(s: GameSnapshot): void {
+    if (this.#time - this.#dropAt > 3) { this.#dropAt = this.#time; this.#hud.notify(s.farm.hands?.kind === "fry" ? "Q otra vez para soltarlos en el campo: se pierden" : "Q otra vez para tirar el costal: se pierde", 2.8); return; }
+    this.#dropAt = -9;
+    if (this.sim.dispatch("farm.dropHands", {}).ok) this.#audio.thud();
   }
 
   async #sleep(): Promise<void> {
@@ -305,13 +417,16 @@ export class Game {
     this.#veil.textContent = "";
     this.#veil.classList.add("on");
     await new Promise((r) => setTimeout(r, 750));
+    this.#news = new Map();
     this.sim.dispatch("time.sleep", {});
     this.sim.dispatch("time.setSpeed", { speed: 1 });
     const s = this.sim.snapshot();
     this.#sky.snap(s.weather);
-    this.#veil.textContent = `Día ${s.date.day + 1}`;
+    const lines = [...this.#news].map(([key, count]) => (count > 0 ? this.#deathLine(key, count) : key));
+    this.#news = null;
+    this.#veil.replaceChildren(h("div", {}, `Día ${s.date.day + 1}`, ...lines.slice(0, 4).map((line) => h("p", {}, `${line}.`))));
     void this.#save();
-    await new Promise((r) => setTimeout(r, 1300));
+    await new Promise((r) => setTimeout(r, 1300 + lines.length * 1100));
     this.#respawn();
     this.#veil.classList.remove("on");
     this.#setMode("play");
@@ -342,6 +457,7 @@ export class Game {
       if (this.#autosave > AUTOSAVE_SECONDS && !this.fishing.busy) void this.#save();
     }
     const s = this.sim.snapshot();
+    this.#updateToss(this.mode === "play" ? dt : 0);
     this.#syncGear(s);
     this.#updatePlayer(dt, s);
     this.#updateWorld(dt, s);
@@ -352,6 +468,18 @@ export class Game {
   #syncGear(s: GameSnapshot): void {
     if (s.gear.rodId !== this.#rodId) { this.#rodId = s.gear.rodId; this.#hero.rod?.setModel(s.gear.rodId); }
     if (s.gear.backpackId !== this.#backpackId) { this.#backpackId = s.gear.backpackId; this.#hero.setBackpack(s.gear.backpackId !== null); }
+    this.#syncHands(s);
+  }
+
+  #syncHands(s: GameSnapshot): void {
+    const { hands } = s.farm, key = hands === null ? "" : hands.kind === "fry" ? hands.speciesId : "feed";
+    if (key === this.#handsKey) return;
+    this.#handsKey = key;
+    if (hands === null) { this.#hero.setCarry(null); return; }
+    if (hands.kind === "fry") { const bag = fryBagModel(hands.speciesId); bag.position.set(0, 0.14, 0.09); this.#hero.setCarry(bag); return; }
+    const sack = solid([sackGeometry()]);
+    sack.position.set(0, -0.04, 0.12);
+    this.#hero.setCarry(sack);
   }
 
   #castMetres(rodId: string): number { const rod = items.find((i) => i.id === rodId); return rod?.kind === "rod" ? rod.castM : 12; }
@@ -361,15 +489,19 @@ export class Game {
     if (playing) this.rig.look(look.x, look.y, look.wheel);
     let heading: number | null = null;
     const { forward, right } = this.#input.move();
-    if (playing && !fishing.busy && (forward !== 0 || right !== 0)) heading = this.rig.yaw + Math.atan2(-right, forward);
-    player.update(dt, heading, this.#input.running);
+    if (playing && !fishing.busy && !this.#toss && (forward !== 0 || right !== 0)) heading = this.rig.yaw + Math.atan2(-right, forward);
+    const { hands } = s.farm;
+    this.#farm.pushOut(player.position);
+    player.update(dt, heading, this.#input.running && hands?.kind !== "feed", hands?.kind === "feed" ? 0.92 : hands ? 0.8 : 1);
     if (fishing.busy && this.mode !== "catch") player.turnTo(fishing.aiming ? this.rig.yaw : fishing.aimYaw, dt, 9);
     const pulling = this.#primary && s.fishing.phase === "reeling";
     fishing.update(dt, s.fishing, this.#castMetres(s.gear.rodId), this.rig.yaw, pulling);
-    const { stance, effort } = fishing.stance(s.fishing), floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y);
+    const onLine = fishing.stance(s.fishing), stance = this.#toss ? "toss" : hands ? "carry" : onLine.stance, effort = this.#toss ? (this.#toss.time / TOSS_SECONDS) % 1 : onLine.effort, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y);
     this.#hero.update(dt, { speed: player.speed, stance, effort, pulling, lineDirection: fishing.lineDirection(), floorAt });
     this.#merchant.root.visible = s.standOpen;
     if (s.standOpen) this.#merchant.update(dt, { speed: 0, stance: "counter", effort: 0, pulling: false, lineDirection: null, floorAt });
+    this.#buyer.root.visible = s.buyerHere;
+    if (s.buyerHere) this.#buyer.update(dt, { speed: 0, stance: "free", effort: 0, pulling: false, lineDirection: null, floorAt });
     this.#audio.reel(dt, playing && s.fishing.phase === "reeling", pulling, s.fishing.phase === "reeling" ? s.fishing.tension : 0);
 
     if (this.mode === "title") {
@@ -396,6 +528,7 @@ export class Game {
     this.#vegetation.wind.value = time;
     this.#vegetation.windStrength.value = sky.wind * 1.6;
     this.#water.update(time, sky, sky.wind, sky.rain);
+    this.#farm.update(dt, time, s.farm, sky, position);
     this.#drops.update(dt, sky.ambient);
     this.#fill.position.copy(camera.position).setY(camera.position.y + 0.5);
     this.#fill.intensity = MathUtils.damp(this.#fill.intensity, this.mode === "catch" ? 5 : 0, 5, dt);
@@ -406,7 +539,7 @@ export class Game {
       if (this.#thunder < 0) { this.#thunder = 9 + Math.random() * 16; sky.flash(); this.#audio.thunder(0.5 + Math.random() * 2); }
     }
     const nearWater = 1 - smoothstep(lakeShape(position.x, position.z), 0.95, 1.7);
-    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour });
+    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, motor: this.#farm.hum(s.farm, position) });
   }
 
   #hints(s: GameSnapshot): Hint[] {
@@ -415,10 +548,27 @@ export class Game {
     if (fishing.phase === "bite") return [{ key: "Clic", text: "¡Clava!" }];
     if (fishing.phase === "reeling") return [{ key: "Clic", text: "Mantén para recoger, suelta si se tensa" }];
     if (this.fishing.busy) return this.fishing.aiming ? [{ key: "Q", text: "Cancelar" }] : [];
+    if (this.#toss) return [];
+    const { hands } = s.farm;
+    if (hands && this.#near(this.#buildings.counterPoint, 2.1) && !s.standOpen) return [];
     if (this.#near(this.#buildings.counterPoint, 2.1)) return [{ key: "E", text: s.standOpen ? "Hablar con doña Meche" : "El puesto abre a las 6:00" }];
     if (this.#near(this.#buildings.doorPoint, 1.7)) return [{ key: "E", text: "Dormir hasta las 6:00" }];
+    if (this.#near(this.#farm.shedPoint, 1.9)) return [{ key: "E", text: hands?.kind === "feed" ? "Dejar el costal en la bodega" : `Bodega: ${Math.round(s.farm.storeKg)} kg de alimento` }];
+    if (s.buyerHere && this.#near(this.#farm.buyerSpot, 2.3)) return [{ key: "E", text: "Hablar con don Chuy, que compra cosecha" }];
+    const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), pond = s.farm.ponds.find((p) => p.siteId === siteId);
+    if (pond) return this.#pondHints(s, pond);
+    if (hands) return [{ key: "Q", text: hands.kind === "feed" ? "Tirar el costal" : "Soltar la bolsa" }];
     if (this.#facesWater(s)) return [{ key: "Clic", text: "Mantén para lanzar la línea" }];
     return Object.keys(s.log).length === 0 ? [{ key: "W A S D", text: "Caminar" }, { key: "Mayús", text: "Correr" }, { key: "I", text: "Libreta" }] : [];
+  }
+
+  #pondHints(s: GameSnapshot, pond: GameSnapshot["farm"]["ponds"][number]): Hint[] {
+    if (pond.phase === "wild") return [{ key: "E", text: `Ver el ${pond.name.toLowerCase()}` }];
+    if (pond.phase === "building") return [{ key: "E", text: `En obra, faltan ${Math.max(1, Math.ceil(pond.hoursLeft))} h` }];
+    const { lot } = pond, { hands } = s.farm;
+    if (!lot) return [{ key: "E", text: hands?.kind === "fry" ? `Soltar ${hands.count} ${plural(hands.speciesId, hands.count)}` : `Revisar el ${pond.name.toLowerCase()}` }];
+    const name = species.find((sp) => sp.id === lot.speciesId)?.name ?? "";
+    return [{ key: "E", text: `${name}, ${lot.count} de ${grams(lot.avgG)}` }, ...(lot.roomKg > lot.dailyKg * 0.12 && !hands ? [{ key: "F", text: "Dar de comer" }] : [])];
   }
 
   #facesWater(s: GameSnapshot): boolean {
