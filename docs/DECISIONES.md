@@ -35,3 +35,12 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 31. **Cuatro luces reales para todos los faroles.** Saltan a los más cercanos cuando están apagadas. El número de luces no cambia, así que los materiales no se recompilan.
 32. **Guardado versión 3.** Recuerda dónde quedó el jugador y si iba manejando. Las versiones 1 y 2 se abren.
 33. **El valle no se dibuja desde la ciudad ni el lago refleja desde la carretera.** Es lo que mantiene la ciudad por debajo de 110 llamadas.
+34. **Cada comprador se llena por su cuenta.** La saturación se guarda por comprador y especie, así que repartir la carga paga más que descargarla en un solo lugar. Es la regla que vuelve decisión el «dónde».
+35. **Cinco compradores que se distinguen por lo que exigen, no solo por el precio.** Don Chuy no pide viaje; La Perla acepta casi todo; la Central compra desde 80 kg y casi no baja; El Portal paga 32 % más, pero solo poco, fresco y de talla; el puesto propio cobra menudeo y vende despacio.
+36. **La renta del puesto ($45) se cobra solo los días que abre con mercancía.** Cobrarla a diario frenaba a quien apenas empieza.
+37. **La competencia se anuncia.** La libreta avisa días antes cuándo venderá otra granja o empieza una temporada. Sin aviso, el «cuándo» sería suerte.
+38. **El cuarto frío conserva doce veces más que el hielo.** Con cinco veces, esperar pagaba menos que vender de inmediato y la obra no servía de nada.
+39. **Un pedido fija precio, no mercado.** Paga lo pactado aunque el precio baje; fallar cuesta 25 % de esa entrega y confianza, y a la segunda se cancela. Ningún fallo puede quebrar una partida.
+40. **La cosecha se vende por especie y por partes.** Se elige nada, un cuarto, la mitad, tres cuartos o todo. Con kilos exactos la hoja se volvía un formulario.
+41. **Guardado versión 4.** Añade comercio y cuentas por día. Las versiones 1 a 3 se abren.
+42. **Mapa en dos escalas.** Con ocho locales, los números se encimaban en el mapa del valle; la ciudad tiene su propio plano.

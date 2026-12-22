@@ -104,6 +104,7 @@ try {
     await press("Escape");
     await step(0.4);
     await shot("14-puesto-lleno");
+    await view("14b-pasillo", [707.3, 8.2, -23.4], [706.6, 7.2, -12]);
     const before = s.moneyCents;
     await until(15);
     s = await snapshot();

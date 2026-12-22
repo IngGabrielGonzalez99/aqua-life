@@ -116,7 +116,7 @@ button kbd { margin-left: .5rem; box-shadow: none; background: #0002; color: inh
 .entry.unknown img { filter: brightness(0) opacity(.22); }
 .entry strong { font: 700 1.2rem "Alegreya", serif; display: block; line-height: 1.2; }
 .facts { display: grid; grid-template-columns: 1fr auto; gap: .45rem 2rem; font-size: 1.12rem; max-width: 30rem; }
-.facts dt { color: var(--ink-soft); } .facts dd { margin: 0; text-align: right; font: 700 1.2rem "Alegreya", serif; font-variant-numeric: lining-nums tabular-nums; }
+.facts dt { color: var(--ink-soft); } .facts dd { margin: 0; text-align: right; font: 700 1.15rem "Alegreya Sans", sans-serif; font-variant-numeric: lining-nums tabular-nums; }
 .calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: .35rem; max-width: 34rem; margin: .7rem 0; }
 .calendar span { aspect-ratio: 1.35; display: grid; place-items: center; border: 1px solid var(--line); font: 700 1.1rem "Alegreya", serif; color: var(--ink-soft); }
 .calendar .past { text-decoration: line-through; opacity: .6; } .calendar .today { border: 2.5px solid var(--clay); color: var(--clay-deep); }

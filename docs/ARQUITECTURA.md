@@ -17,7 +17,7 @@ El simulador decide qué ocurre; el cliente lo muestra. Un cliente solo puede ha
 | --- | --- | --- |
 | Core Game Systems | `sim/src/core` | Azar, calendario, eventos y resultados implementados |
 | Gameplay Logic | `sim/src/contracts` y sistemas | Contratos de la Fase 1 definidos |
-| Economy | `sim/src/economy` | Precios y saturación implementados |
+| Economy | `sim/src/economy` | Precios y saturación en `market.ts`; compradores, puesto, pedidos, competencia y almacén en `commerce.ts` (Fase 4). Los valores están en `content/data/market.json` |
 | Inventory | `sim/src/inventory` | Forma de los datos en el contrato; Fase 1 |
 | Fishing | `sim/src/fishing` | Comandos, estados y eventos en el contrato; Fase 1 |
 | Aquaculture | `sim/src/aquaculture` | Crecimiento, oxígeno y contaminación implementados; integración en Fase 2 |

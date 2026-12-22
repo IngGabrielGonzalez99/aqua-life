@@ -144,27 +144,37 @@ Patrimonio mediano al día 120, contando dinero e inversiones a precio de compra
 
 | Forma de jugar | Patrimonio ($) | Peces perdidos en 300 días |
 | --- | --- | --- |
-| Constante, alimenta bien | 123,672 | 3.6 % |
-| Casual, juega con menos esmero | 42,413 | 4.9 % |
+| Constante, alimenta bien | 244,309 | 3.6 % |
+| Casual, juega con menos esmero | 74,558 | 5.2 % |
 | Solo pesca, nunca invierte | 24,744 | No cría |
-| Alimenta 50 % de más | 15,872 | 20.3 % |
-| Da una quinta parte del alimento | 15,345 | 87.7 % |
+| Alimenta 50 % de más | 30,909 | 15.1 % |
+| Da una quinta parte del alimento | 14,795 | 87.8 % |
 
 Pescar siempre permite volver a empezar, invertir compensa y alimentar mal sale caro en ambos sentidos.
 
 ### Mercado
 
 - **Saturación.** Cada kilo vendido baja el precio del siguiente. El mercado absorbe cerca de un tercio del excedente por día.
-- **Canales.** El menudeo paga más y absorbe poco; el mayoreo, al revés. El intermediario compra en la granja con descuento.
+- **Canales.** El menudeo paga más y absorbe poco; el mayoreo, al revés. Cada comprador se satura por su cuenta, así que conviene repartir.
 - **Temporada.** Cada especie sube 15 % en su mejor estación.
-- **Contratos.** Compran una cuota fija de 45 kg por día al 95 % del mayoreo, sin saturarse. Exigen camioneta y castigan los incumplimientos.
-- **Competencia.** Otros productores llenan el mercado en ciertas semanas. Llega en la Fase 4.
+- **Pedidos.** Fijan especie, kilos, talla, fechas y precio. Fallar una entrega cuesta 25 % de su valor y confianza; cumplir trae mejores ofertas. Caben cuatro a la vez.
+- **Competencia.** Granja Los Sauces y la Cooperativa La Esperanza venden grandes lotes y bajan el precio. La libreta lo avisa con días de anticipación.
+- **Fechas.** Cuaresma, vacaciones de verano, la fiesta de San Jacinto y las posadas suben la demanda. Un norte, una veda o el exceso de pescado de mar la mueven sin calendario.
+- **Almacén.** El cuarto frío ($5,200) guarda 400 kg y permite esperar un mejor precio. El silo ($1,900) guarda 900 kg más de alimento.
 
-Sin contratos, el crecimiento se estancaba después de cinco estanques. Por eso son la puerta de la segunda mitad del juego.
+| Dónde vender | Horario | Precio frente al mayoreo | Qué exige |
+| --- | --- | --- | --- |
+| Don Chuy, en la granja | 8 a 18 h | 12 % menos | Nada, ni viaje |
+| Pescadería La Perla | 8 a 19 h | Igual | Llevarlo a la ciudad |
+| Central de Abastos | 6 a 14 h | 4 % menos, casi sin bajar por volumen | Al menos 80 kg y sin enfermedad |
+| Restaurante El Portal | 11 a 21 h | 32 % más, solo pocos kilos | Fresco y de talla comercial |
+| Puesto propio | 7 a 15 h | Menudeo, menos 12 % de comisión | Renta de $45 por día abierto; vende poco a poco |
+
+Sin pedidos, el crecimiento se estancaba después de cinco estanques. Por eso son la puerta de la segunda mitad del juego.
 
 ### Límites de esta prueba
 
-El tiempo por lance y el porcentaje de capturas son supuestos, y se medirán con personas en la Fase 1. El tramo final todavía acumula dinero demasiado rápido: unos $1.09 millones al día 300. Se corregirá al diseñar la expansión de la Fase 6.
+El tiempo por lance y el porcentaje de capturas son supuestos, y se medirán con personas en la Fase 1. El tramo final todavía acumula dinero demasiado rápido: unos $1.22 millones al día 300. Se corregirá al diseñar la expansión de la Fase 6.
 
 ## Dirección artística, interfaz y sonido
 

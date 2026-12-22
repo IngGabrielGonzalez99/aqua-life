@@ -85,9 +85,9 @@ export function marketHall(c: CityBuilder, at: Place): void {
     for (let i = 0; i < 6; i++) p.push(paint(new IcosahedronGeometry(0.05, 0).translate(x + rand(-0.13, 0.13), y + 0.4 + rand(-0.03, 0.09), z + rand(-0.12, 0.12)), tone, 0.12));
   }
   // Cocina económica con su barra y bancos
-  p.push(slab([2.6, 0.95, 0.6], [-4.9, 0.47, -2.5], BRICK), box([2.8, 0.07, 0.8], [-4.9, 0.98, -2.5], PAL.woodPale));
-  for (let i = 0; i < 3; i++) { p.push(cylinder(0.16, 0.16, 0.05, 10, [-5.8 + i * 0.9, 0.62, -1.75], PAL.red), cylinder(0.03, 0.05, 0.6, 6, [-5.8 + i * 0.9, 0.3, -1.75], IRON), cylinder(0.19, 0.16, 0.26, 12, [-5.7 + i * 0.75, 1.15, -2.6], [PAL.teal, BRICK, IRON][i] as Color), cylinder(0.2, 0.2, 0.03, 12, [-5.7 + i * 0.75, 1.3, -2.6], PAL.metal)); c.block(at, -5.8 + i * 0.9, -1.75, 0.18, 0.18); }
-  c.sign(at, -4.9, 0.52, -2.19, { text: "Caldo de pescado", width: 2.2, height: 0.42, background: "#e0bd68", ink: "#5b2a1c" });
+  p.push(slab([2.6, 0.95, 0.6], [0.6, 0.47, -4.2], BRICK), box([2.8, 0.07, 0.8], [0.6, 0.98, -4.2], PAL.woodPale));
+  for (let i = 0; i < 3; i++) { p.push(cylinder(0.16, 0.16, 0.05, 10, [-0.3 + i * 0.9, 0.62, -3.45], PAL.red), cylinder(0.03, 0.05, 0.6, 6, [-0.3 + i * 0.9, 0.3, -3.45], IRON), cylinder(0.19, 0.16, 0.26, 12, [-0.2 + i * 0.75, 1.15, -4.3], [PAL.teal, BRICK, IRON][i] as Color), cylinder(0.2, 0.2, 0.03, 12, [-0.2 + i * 0.75, 1.3, -4.3], PAL.metal)); c.block(at, -0.3 + i * 0.9, -3.45, 0.18, 0.18); }
+  c.sign(at, 0.6, 0.78, -3.89, { text: "Caldo de pescado", width: 2.0, height: 0.3, background: "#e0bd68", ink: "#5b2a1c" });
   // Costales, huacales y papel picado
   for (let i = 0; i < 3; i++) p.push(local(sackGeometry(), 8.3, 0.03 + i * 0.19, -9.7, 0.2 * i), local(crateGeometry("tilapia"), -8.5, 0.02 + i * 0.29, -9.8, 0.1 * i));
   const colors = [PAL.red, PAL.straw, BLUE, hex("#d77a9b"), PAL.leafA];
@@ -97,7 +97,7 @@ export function marketHall(c: CityBuilder, at: Place): void {
 
   for (const x of [-9, -5.4, -1.8, 1.8, 5.4, 9]) c.block(at, x, -0.27, 0.34, 0.34);
   c.block(at, -w / 2 + 0.17, -depth / 2, 0.2, depth / 2, h); c.block(at, w / 2 - 0.17, -depth / 2, 0.2, depth / 2, h); c.block(at, 0, -depth, w / 2, 0.2, h);
-  c.block(at, s.x, s.z, 1.75, 0.52); c.block(at, s.x - 1.5, s.z - 1.5, 0.38, 0.28); c.block(at, -4.9, -2.5, 1.4, 0.42); c.block(at, 8.3, -9.7, 0.4, 0.3); c.block(at, -8.5, -9.8, 0.45, 0.3);
+  c.block(at, s.x, s.z, 1.75, 0.52); c.block(at, s.x - 1.5, s.z - 1.5, 0.38, 0.28); c.block(at, 0.6, -4.2, 1.4, 0.42); c.block(at, 8.3, -9.7, 0.4, 0.3); c.block(at, -8.5, -9.8, 0.45, 0.3);
   for (const [x, z] of [[-4.9, -4.9], [0.4, -4.9], [5.6, -4.9]] as const) { const q = worldOf(at, x, z); c.lamps.add(V(q.x, FLOOR + 3.1, q.z), 11, "#ffe0ae", 1.1); }
 }
 

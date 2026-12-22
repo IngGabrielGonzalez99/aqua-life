@@ -268,7 +268,7 @@ export function createCity(root: Group, nearby: Nearby, colliders: Colliders, la
         market: { ...front(hall, STALL.x, STALL.z + 1.7), name: "Mercado municipal", reach: 2.2 }, portal: { ...front(portal, 0, -0.9), name: "Restaurante El Portal", reach: 2.2 }, central: { ...front(bulk, -1, -2.6), name: "Central de Abastos", reach: 3 },
       },
       keepers: { feed: front(feed, 0.4, -2.4), gear: front(gear, 0.3, -2.5), fish: front(fish, -0.6, -2.5), fuel: { x: 629, z: -15.7, yaw: S }, dealer: { x: 621, z: -58.9, yaw: 0 }, market: front(hall, STALL.x + 0.5, STALL.z - 1.05), portal: front(portal, 0.5, -2.55), central: front(bulk, -1, -4.75) },
-      stall: front(hall, STALL.x, STALL.z), vendors: [front(hall, 5.2, -7.75), front(hall, 5.9, -4.05), front(hall, -4.6, -3.35)],
+      stall: front(hall, STALL.x, STALL.z), vendors: [front(hall, 5.2, -7.75), front(hall, 5.9, -4.05), front(hall, 0.9, -5.05)],
       bus: { x: 648.4, z: -36, yaw: 0 }, delivery: { x: 639, z: -44, yaw: 0 },
       display: { motorcycle: { x: 625.4, z: -56.2, yaw: 0.6 }, pickup: { x: 628.6, z: -47.6, yaw: 0.5 } },
     },

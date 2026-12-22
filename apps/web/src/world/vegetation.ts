@@ -130,7 +130,7 @@ export function createVegetation(scene: Object3D, far: Mesh, colliders: Collider
   const forTrees = (x: number, z: number): boolean => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 1.6) && Math.hypot(x - 24, (z + 5) * 1.2) > 15 && Math.hypot(x - 10, z - 1) > 7;
 
   const pines = pick(190, [-54, 58, -60, 50], (x, z) => forTrees(x, z) && (z < -16 || z > 24 || x < -34 || x > 44) && fbm(x * 0.06, z * 0.06) > 0.4, 0.8, 1.25, 1.8);
-  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [27, -17.5, 1.2], [46.5, 8.5, 1.1], [18.6, 10.5, 1]] satisfies Spot[];
+  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [30.6, -18.4, 1.2], [46.5, 8.5, 1.1], [18.6, 10.5, 1]] satisfies Spot[];
   scatter(Array.from({ length: 5 }, pine), pines);
   scatter([PAL.leafA, PAL.leafB, PAL.leafA, PAL.leafWarm].map(broadleaf), leafy);
   for (const [x, z, k] of pines) colliders.addCircle(x, z, 0.35 * k, 1.6 * k);

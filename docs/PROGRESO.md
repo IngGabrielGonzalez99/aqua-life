@@ -1,6 +1,31 @@
 # Progreso
 
-## Fase 3: ciudad y transporte (terminada, pendiente de validación)
+## Fase 4: economía y comercialización (terminada, pendiente de validación)
+
+1. **Desarrollado:** cinco formas de vender (don Chuy en la granja, La Perla, Central de Abastos, El Portal y un puesto propio en el mercado municipal), cada una con su precio, su horario, sus exigencias y lo que aguanta comprar; pedidos con contrato y reputación; dos granjas que compiten; cuatro temporadas de venta al año e imprevistos; cuarto frío y silo; tres lugares nuevos en San Jacinto; libreta con precios de dos semanas, pedidos, cuentas y plano de la ciudad; sonido del mercado.
+2. **Operativo:** vender por especie y por partes en cada comprador, rentar y surtir el puesto y elegir su precio, firmar y entregar pedidos, encargar las obras y guardar cosecha en frío, subir y bajar la carga por especie. Las partidas de las Fases 1 a 3 se abren.
+3. **Pruebas:** 118 automáticas, 24 de ellas de comercio; recorridos en Chrome con la interfaz real de pesca, un lote completo, los viajes y el nuevo de ventas (compradores, puesto y almacén), sin avisos de consola; 200 partidas simuladas de 300 días por cada forma de jugar.
+4. **Errores encontrados y corregidos:** esperar un mejor precio con el cuarto frío pagaba menos que vender de inmediato; la renta diaria del puesto frenaba a quien empieza, y ahora solo se cobra cuando abre; al vender varias especies el total quedaba escondido; la Central no decía cuánto pagaba por un montón chico; un árbol atravesaba el cuarto frío; la Central y El Portal estaban oscuros; la barra de caldos tapaba el puesto.
+5. **Pendiente:**
+   - Confirmar con una persona que las decisiones de venta se entienden sin explicación y que el ritmo se siente bien.
+   - Medir cuadros por segundo en la computadora de Gabriel, sobre todo dentro del mercado.
+   - El sonido se comprobó por código, no de oído.
+   - El tramo final todavía acumula dinero demasiado rápido. Se corrige al diseñar la expansión de la Fase 6.
+   - El tramo «sin gasolina» del recorrido automático falló una vez con el equipo saturado y pasó al repetirlo. No se encontró la causa.
+6. **Criterio de aceptación:** «Elegir dónde y cuándo vender cambia el resultado». Cumplido en las pruebas: repartir 200 kg entre compradores paga al menos 35 % más que dejarlos en la granja, y 130 kg de tilapia valen en promedio $5,482 antes de que venda la competencia, $3,677 el mismo día y $4,400 cuatro días después con cuarto frío.
+7. **Siguiente:** ajustes de la prueba de Gabriel y, con su visto bueno, Fase 5: personal.
+
+| Ritmo simulado (día mediano) | Motocicleta | Camioneta | Segunda región |
+| --- | --- | --- | --- |
+| Jugador constante | 15 | 58 | 157 |
+| Jugador casual | 29 | 89 | 208 |
+
+| Presupuesto | Límite | Granja | Calle | Mercado | Central |
+| --- | --- | --- | --- | --- | --- |
+| Triángulos dibujados, con sombras y reflejo | 600,000 visibles | 845,000 (unos 450,000 visibles) | 488,000 | 418,000 | 387,000 |
+| Llamadas de dibujo | 200 | 159 | 82 | 63 | 62 |
+
+## Fase 3: ciudad y transporte (validada por Gabriel el 2026-12-22)
 
 1. **Desarrollado:** carretera de montaña de 9 km de juego (terracería, asfalto, puente, mirador); la ciudad de San Jacinto con plaza, iglesia, gente, forrajera, ferretería, pescadería, gasolinera y agencia con taller; bicicleta, motocicleta y camioneta que se manejan en 3D; combustible, desgaste, servicio, fallas de motor y grúa; carga visible y con límite de peso; autobús; mapa y hoja de vehículos en la libreta; tablero al manejar; sonido de motores, llantas, claxon y ciudad.
 2. **Operativo:** ir, comprar, cargar, volver, descargar, vender la cosecha en la ciudad, cargar gasolina, dar servicio, guardar a medio camino y retomar al volante. Las partidas de las Fases 1 y 2 se abren y reciben la bicicleta.

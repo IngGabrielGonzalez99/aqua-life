@@ -45,8 +45,8 @@ const HOURS_PER_CAST = 0.85;
 const PONDS_PER_HELPER = 4;
 const GATE_PRICE = 0.8;
 const VILLAGE_PRICE = 0.65;
-/** Media de lo que pide y paga un pedido con contrato. */
-const CONTRACT = { kgPerDay: 9, priceFactor: 1.18 };
+/** Media de lo que pide y paga un pedido con contrato. En moto solo se cumple uno chico, como los de El Portal. */
+const CONTRACT = { kgPerDay: 9, smallKgPerDay: 4.5, priceFactor: 1.18 };
 /** Lo vendido en el puesto lleva de media un día en hielo. */
 const STALL_FRESHNESS = 0.85;
 const MAX_PONDS = 12;
@@ -115,12 +115,13 @@ export function play(profile: PlayerProfile, seed: number, days: number): RunRes
     let hours = AWAKE_HOURS * profile.diligence;
 
     // Salarios y mantenimiento
-    cash -= helpers * economy.workerDailyWage.helper + farm.reduce((sum, p) => sum + p.def.upkeepPerDay, 0);
+    const fixedCosts = helpers * economy.workerDailyWage.helper + farm.reduce((sum, p) => sum + p.def.upkeepPerDay, 0);
+    cash -= fixedCosts;
 
-    // Pedidos: exigen camioneta, y llegan más a medida que se cumplen
-    if (milestones.pickup !== undefined) {
-      const active = Math.min(market.contracts.maxActive, Math.max(1, farm.length - 1));
-      contractKg = Math.min(contractKg + active * CONTRACT.kgPerDay, active * CONTRACT.kgPerDay * 7);
+    // Pedidos: con motor y hielo ya se puede cumplir, y llegan más a medida que se cumplen
+    if (milestones.motorcycle !== undefined && farm.length > 0) {
+      const perDay = milestones.pickup === undefined ? CONTRACT.smallKgPerDay : Math.min(market.contracts.maxActive, Math.max(1, farm.length - 1)) * CONTRACT.kgPerDay;
+      contractKg = Math.min(contractKg + perDay, perDay * 7);
     }
     // El puesto vende cada día y guarda hasta tres días de mercancía
     for (const s of farmable) stallRoom.set(s.id, Math.min(3, (stallRoom.get(s.id) ?? 3 * s.demandKgPerDay * market.stall.demandShare) / (s.demandKgPerDay * market.stall.demandShare) + 1) * s.demandKgPerDay * market.stall.demandShare);
@@ -138,7 +139,7 @@ export function play(profile: PlayerProfile, seed: number, days: number): RunRes
     while (feedKg < needToday * 1.5 && hours > tripHours(vehicle) && cash > economy.feed.sackPrice + tripCost(vehicle) && trips < 3) {
       const sacks = Math.min(
         Math.floor(vehicle.cargoKg / economy.feed.sackKg),
-        Math.floor((cash - tripCost(vehicle)) / economy.feed.sackPrice),
+        Math.max(1, Math.floor((cash - tripCost(vehicle) - 2 * fixedCosts) / economy.feed.sackPrice)),
         Math.ceil((needToday * 6) / economy.feed.sackKg),
       );
       cash -= sacks * economy.feed.sackPrice + tripCost(vehicle);
@@ -189,10 +190,10 @@ export function play(profile: PlayerProfile, seed: number, days: number): RunRes
         a.farm.growthDays * (1 + slot(`city:wholesale:${a.id}`).backlogKg / 100) - b.farm.growthDays * (1 + slot(`city:wholesale:${b.id}`).backlogKg / 100),
       )[0];
       if (best !== undefined) pond.species = best;
-// Siembra solo lo que podrá alimentar: gastar toda la caja en alevines condena al lote
+      // Siembra solo lo que podrá alimentar, sin tocar tres días de salarios: gastar toda la caja en alevines condena al lote
       const { fryPrice, fryG, harvestG, fcr } = pond.species.farm;
       const costPerFish = fryPrice + ((harvestG - fryG) * fcr * feedPrice) / 1000;
-      const count = Math.min(Math.floor(pond.def.areaM2 * pond.species.farm.maxPerM2), Math.floor((Math.max(0, cash) * 0.8) / costPerFish));
+      const count = Math.min(Math.floor(pond.def.areaM2 * pond.species.farm.maxPerM2), Math.floor((Math.max(0, cash - 3 * fixedCosts) * 0.8) / costPerFish));
       cash -= count * pond.species.farm.fryPrice;
       fishStocked += count;
       pond.cohort = { count, avgG: pond.species.farm.fryG, stress: 0 };
