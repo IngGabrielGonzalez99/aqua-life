@@ -1,10 +1,11 @@
-import { economy, farm as farmDef, market, species } from "@aqua/content";
+import { crew, economy, farm as farmDef, market, species } from "@aqua/content";
 import type { BuyerDef, ClientDef, MarketEventDef, SpeciesDef, StallLevel, UpgradeDef } from "@aqua/content";
 import type { Crate } from "../aquaculture/farm.ts";
 import { MARKET_SHARE } from "../aquaculture/growth.ts";
 import type { MarketNews } from "../contracts/simulation.ts";
 import { MINUTES_PER_DAY, toCalendar } from "../core/clock.ts";
 import type { Rng } from "../core/rng.ts";
+import { iceOf } from "../vehicles/vehicles.ts";
 import { quoteSale } from "./market.ts";
 import type { MarketSlot } from "./market.ts";
 
@@ -67,7 +68,7 @@ function priceFactor(state: CommerceState, speciesId: string, day: number, chann
 export function refusal(rule: { readonly minFresh: number; readonly minSize: number; readonly takesSick: boolean }, crate: Crate): "sick" | "not_fresh" | "too_small" | null {
   return crate.sick && !rule.takesSick ? "sick" : crate.freshness < rule.minFresh ? "not_fresh" : sizeShare(crate) < rule.minSize - 1e-6 ? "too_small" : null;
 }
-const quality = (crate: Crate): number => Math.min(1, sizeShare(crate) / MARKET_SHARE) ** 0.5 * (0.35 + 0.65 * crate.freshness) * (crate.sick ? farmDef.sickFactor : 1);
+const quality = (crate: Crate): number => Math.min(1, sizeShare(crate) / MARKET_SHARE) ** 0.5 * (0.35 + 0.65 * crate.freshness) * (crate.sick ? farmDef.sickFactor : 1) * (crate.packed ? crew.packing.quality : 1);
 
 /** Cotiza cajas con un comprador, sobre una copia de su saturación. */
 export function priceCrates(state: CommerceState, buyer: BuyerDef, crates: readonly Crate[], markets: Readonly<Record<string, MarketSlot>>, day: number): { cents: number; markets: Record<string, MarketSlot> } {
@@ -220,7 +221,7 @@ export function stepStall(state: CommerceState, day: number, hour: number, hours
       stall.todayCents += Math.round(kg * unit * quality(crate) * 100);
     }
   }
-  for (const c of stall.crates) c.freshness = Math.max(0, c.freshness - hours / (farmDef.crateFreshnessHours * market.stall.iceFactor));
+  for (const c of stall.crates) c.freshness = Math.max(0, c.freshness - hours / (farmDef.crateFreshnessHours * market.stall.iceFactor * iceOf(c)));
   stall.crates = stall.crates.filter((c) => c.kg > 0.01);
 }
 
@@ -246,7 +247,7 @@ export function ageStore(crates: readonly Crate[], state: CommerceState, now: nu
   for (const crate of crates) {
     const cold = crate.kg > 0 ? Math.min(1, room / crate.kg) : 0;
     room = Math.max(0, room - crate.kg);
-    crate.freshness = Math.max(0, crate.freshness - (hours / farmDef.crateFreshnessHours) * (cold / keep + 1 - cold));
+    crate.freshness = Math.max(0, crate.freshness - (hours / farmDef.crateFreshnessHours) * (cold / keep + (1 - cold) / iceOf(crate)));
   }
 }
 

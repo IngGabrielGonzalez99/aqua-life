@@ -1,4 +1,4 @@
-import { city, farm as farmDef, items, vehicles } from "@aqua/content";
+import { city, crew, farm as farmDef, items, vehicles } from "@aqua/content";
 import type { VehicleDef } from "@aqua/content";
 import { ageBag, sackKg } from "../aquaculture/farm.ts";
 import type { Crate, Hands } from "../aquaculture/farm.ts";
@@ -42,11 +42,14 @@ export function driveKm(def: VehicleDef, v: VehicleState, km: number, offroad: b
 
 export const serviceCents = (def: VehicleDef, v: VehicleState): number => Math.round((1 - v.condition) * def.lifeKm * def.servicePerKm * 100);
 
+/** Cuánto más dura una caja bien empacada. */
+export const iceOf = (crate: Crate): number => (crate.packed ? crew.packing.keep : 1);
+
 /** El hielo se derrite y los alevines respiran también dentro del vehículo. Devuelve las bolsas que se perdieron. */
 export function ageCargo(state: TravelState, hours: number): number[] {
   const lost: number[] = [];
   for (const v of Object.values(state.owned)) {
-    for (const crate of v.cargo.crates) crate.freshness = Math.max(0, crate.freshness - hours / farmDef.crateFreshnessHours);
+    for (const crate of v.cargo.crates) crate.freshness = Math.max(0, crate.freshness - hours / (farmDef.crateFreshnessHours * iceOf(crate)));
     if (v.cargo.fry && !ageBag(v.cargo.fry, hours)) { lost.push(v.cargo.fry.packed); v.cargo.fry = null; }
   }
   return lost;
@@ -60,7 +63,7 @@ export function moveCrates(from: Crate[], to: Crate[], maxKg: number, newId: () 
     const kg = Math.min(crate.kg, room);
     if (kg < 0.05) { left.push(crate); continue; }
     room -= kg;
-    const whole = kg >= crate.kg - 1e-9, twin = to.find((c) => c.speciesId === crate.speciesId && c.sick === crate.sick && Math.abs(c.avgG - crate.avgG) < 0.5 && Math.abs(c.freshness - crate.freshness) < 1e-6);
+    const whole = kg >= crate.kg - 1e-9, twin = to.find((c) => c.speciesId === crate.speciesId && c.sick === crate.sick && !c.packed === !crate.packed && Math.abs(c.avgG - crate.avgG) < 0.5 && Math.abs(c.freshness - crate.freshness) < 1e-6);
     if (twin) twin.kg += kg;
     else to.push(whole ? crate : { ...crate, id: newId(), kg });
     if (!whole) left.push({ ...crate, kg: crate.kg - kg });
@@ -68,13 +71,13 @@ export function moveCrates(from: Crate[], to: Crate[], maxKg: number, newId: () 
   return { left, movedKg: maxKg - room };
 }
 
-export function travelView(state: TravelState, cityOpen: boolean, fuelOpen: boolean): TravelView {
+export function travelView(state: TravelState, away: Readonly<Record<string, string>>, cityOpen: boolean, fuelOpen: boolean): TravelView {
   const list = vehicles.flatMap((def): VehicleView[] => {
     const v = state.owned[def.id];
     if (!v) return [];
     const { cargo } = v;
     return [{
-      id: def.id, name: def.name, fuelL: v.fuelL, tankL: def.tankL, condition: v.condition, km: v.km, at: v.at, cargoKg: cargoKg(cargo), capacityKg: def.cargoKg, serviceCents: serviceCents(def, v), towCents: def.towPrice * 100,
+      id: def.id, name: def.name, fuelL: v.fuelL, tankL: def.tankL, condition: v.condition, km: v.km, at: v.at, cargoKg: cargoKg(cargo), capacityKg: def.cargoKg, serviceCents: serviceCents(def, v), outWith: away[def.id] ?? null, towCents: def.towPrice * 100,
       cargo: { sacks: cargo.sacks, gear: cargo.gear, crates: cargo.crates, fry: cargo.fry ? { speciesId: cargo.fry.speciesId, count: cargo.fry.count, hoursLeft: Math.max(0, farmDef.fryBag.safeHours - cargo.fry.ageHours) } : null },
     }];
   });

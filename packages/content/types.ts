@@ -81,7 +81,7 @@ export interface EconomyDef {
   readonly feed: { readonly sackKg: number; readonly sackPrice: number };
   readonly fuelPricePerLiter: number;
   readonly cityDistanceKm: number;
-  readonly workerDailyWage: { readonly helper: number; readonly technician: number; readonly manager: number };
+  readonly workerDailyWage: Readonly<Record<RoleId, number>>;
   readonly market: { readonly saturationK: number; readonly dailyRecovery: number; readonly noise: number; readonly seasonSwing: number };
   readonly regionLicense: number;
   readonly calendar: { readonly daysPerSeason: number; readonly seasons: readonly Season[]; readonly realSecondsPerGameHour: number };
@@ -217,4 +217,42 @@ export interface MarketDef {
   readonly events: readonly MarketEventDef[];
   readonly shocks: { readonly dailyChance: number; readonly list: readonly ShockDef[] };
   readonly upgrades: readonly UpgradeDef[];
+}
+
+// ---------- Personal ----------
+
+export type RoleId = "helper" | "technician" | "driver" | "manager";
+export type SkillId = "field" | "water" | "packing" | "driving" | "command";
+export type ShiftId = "morning" | "evening" | "night";
+export type TaskId = "feed" | "harvest" | "stock" | "clean" | "water" | "health" | "pack" | "haul" | "manage";
+
+export interface TaskDef { readonly id: TaskId; readonly name: string; readonly description: string; readonly skill: SkillId; /** Lo que tarda alguien de ritmo normal. */ readonly minutes: number; readonly perKg: number }
+export interface RoleDef { readonly id: RoleId; readonly name: string; readonly description: string; /** En el orden en que las hace si no se le pide otra cosa. */ readonly tasks: readonly TaskId[]; readonly odds: number }
+/** Manera de ser. `pace` multiplica el ritmo y `care` se suma a la responsabilidad. */
+export interface TraitDef { readonly id: string; readonly name: string; readonly text: string; readonly pace: number; readonly care: number; readonly learn?: number; readonly skill?: number; readonly late?: number }
+
+export interface CrewDef {
+  readonly maxStaff: number;
+  readonly board: { readonly size: number; /** Cada cuántos días cambian los papelitos. */ readonly days: number; readonly adPrice: number };
+  readonly shifts: Readonly<Record<ShiftId, { readonly name: string; readonly hours: Range; readonly pay: number }>>;
+  readonly skills: Readonly<Record<SkillId, string>>;
+  readonly tasks: readonly TaskDef[];
+  readonly roles: readonly RoleDef[];
+  readonly traits: readonly TraitDef[];
+  readonly skill: Range;
+  readonly care: Range;
+  readonly pace: Range;
+  readonly wage: { readonly base: number; readonly perSkill: number; /** Límites de lo que se puede pagar, respecto al salario base del puesto. */ readonly least: number; readonly most: number };
+  /** Probabilidad de fallar una tarea: baja con oficio, responsabilidad y orientación; sube con la carga pendiente. */
+  readonly errors: { readonly floor: number; readonly unskilled: number; readonly alone: number; readonly guided: number; readonly perPending: number; readonly calmPending: number };
+  /** Lo que cuesta el poco oficio aunque no falle: alimento tirado, cosecha golpeada y malos tratos al vender. */
+  readonly craft: { readonly feedWaste: number; readonly roughHarvest: number; readonly bargain: Range };
+  readonly guide: { readonly playerHours: number; readonly managerHours: number; readonly learn: number };
+  readonly learn: number;
+  readonly lateOdds: number;
+  readonly mood: { readonly start: number; readonly best: number; readonly rise: number; readonly underpaid: number; /** Ánimo mínimo al que llega quien solo espera un aumento. */ readonly patience: number; /** Por debajo de esta parte de lo justo, se termina yendo. */ readonly insult: number; readonly unpaid: number; readonly quitBelow: number; readonly fairGap: number };
+  readonly packing: { readonly quality: number; readonly keep: number; readonly maxKg: number };
+  readonly haul: { readonly legMinutes: number; readonly cityMinutes: number; readonly leaveHours: Range; readonly minKg: number; /** Desde este oficio reparte la carga entre compradores. */ readonly splitSkill: number; readonly serviceBelow: number; readonly stallKg: number; /** Hasta qué distancia del centro de la granja va por el vehículo. */ readonly reachM: number };
+  readonly orders: { readonly reserve: number; readonly feedSacks: number; /** Días de alimento que procuran tener, aunque el mínimo pedido sea menor. */ readonly feedDays: number };
+  readonly names: readonly { readonly name: string; readonly bun: boolean }[];
 }

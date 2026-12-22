@@ -1,4 +1,4 @@
-import type { Season, StallLevel } from "@aqua/content";
+import type { RoleId, Season, ShiftId, SkillId, StallLevel, TaskId } from "@aqua/content";
 import type { CalendarDate } from "../core/clock.ts";
 import type { DeathCause } from "../aquaculture/farm.ts";
 import type { Stage, WaterState } from "../aquaculture/growth.ts";
@@ -42,7 +42,9 @@ export type CommandError =
   | "not_fresh"
   | "too_small"
   | "too_little"
-  | "too_many";
+  | "too_many"
+  /** Un trabajador anda con ese vehículo. */
+  | "vehicle_out";
 
 /** Dónde está la mercancía: "farm" (junto a la bodega), "pack" (mochila) o el identificador de un vehículo. */
 export type GoodsPlace = string;
@@ -116,6 +118,19 @@ export interface Commands {
   "stall.stock": { readonly vehicleId: string; readonly speciesId: string; readonly kg: number };
   "stall.takeBack": { readonly vehicleId: string };
   "stall.setPrice": { readonly level: StallLevel };
+  "crew.hire": { readonly candidateId: string };
+  /** Paga un anuncio: al día siguiente cambia el tablón. */
+  "crew.advertise": Record<string, never>;
+  /** Se le liquida el día. */
+  "crew.dismiss": { readonly workerId: string };
+  "crew.setShift": { readonly workerId: string; readonly shift: ShiftId };
+  /** Sus tareas activas, en orden de preferencia. */
+  "crew.setTasks": { readonly workerId: string; readonly tasks: readonly TaskId[] };
+  "crew.setWage": { readonly workerId: string; readonly wage: number };
+  "crew.setResting": { readonly workerId: string; readonly resting: boolean };
+  /** El jugador orienta a alguien que está trabajando. */
+  "crew.guide": { readonly workerId: string };
+  "crew.setOrders": Partial<OrdersView>;
   "travel.bus": { readonly to: "city" | "valley" };
   "world.place": { readonly at: Place; readonly inCity: boolean };
 }
@@ -155,10 +170,12 @@ export interface GameEvents {
   "vehicle.stalled": { readonly vehicleId: string };
   "vehicle.empty": { readonly vehicleId: string };
   "vehicle.worn": { readonly vehicleId: string };
+  "crew.report": CrewLogEntry;
+  "crew.quit": { readonly workerId: string; readonly name: string };
   "inventory.changed": { readonly usedKg: number; readonly capacityKg: number };
 }
 
-export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle" | "stall" | "penalty";
+export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle" | "stall" | "penalty" | "wages";
 
 export interface DealView { readonly id: string; readonly clientId: string; readonly client: string; /** Comprador en cuyo local se entrega. */ readonly at: string; readonly speciesId: string; readonly kg: number; readonly every: number; readonly deliveries: number; readonly minG: number; readonly minFresh: number; readonly centsPerKg: number }
 export interface OfferView extends DealView { readonly expiresInDays: number }
@@ -192,7 +209,25 @@ export interface MarketView {
 export interface DayAccount { readonly day: number; readonly sales: Readonly<Record<string, number>>; readonly costs: Readonly<Partial<Record<MoneyReason, number>>>; readonly kg: number }
 
 export type HandsView = { readonly kind: "feed"; readonly kg: number } | { readonly kind: "fry"; readonly speciesId: string; readonly count: number; /** Horas que aguantan sin bajas. */ readonly hoursLeft: number };
-export interface CrateView { readonly id: string; readonly speciesId: string; readonly kg: number; readonly avgG: number; readonly freshness: number; readonly sick: boolean }
+export interface CrateView { readonly id: string; readonly speciesId: string; readonly kg: number; readonly avgG: number; readonly freshness: number; readonly sick: boolean; /** Clasificada y con hielo nuevo. */ readonly packed?: boolean }
+
+/** Qué se hace con la cosecha: "best" = la lleva el chofer, "granja" = se vende a don Chuy, "hold" = se guarda. */
+export type SellPlan = "best" | "granja" | "hold";
+export interface OrdersView { readonly sellTo: SellPlan; readonly feedSacks: number; readonly harvest: boolean; /** Por estanque: una especie, "same" o "none". */ readonly restock: Readonly<Record<string, string>>; readonly reserveCents: number }
+export type CrewLogKind =
+  | "late" | "left" | "back" | "exchanged" | "treated" | "harvested" | "stocked" | "packed" | "ordered" | "sold" | "city_sale" | "delivered" | "bought_feed" | "serviced" | "quit" | "unpaid" | "raise" | "no_feed" | "no_money" | "no_truck"
+  | "slip_forgot" | "slip_overfed" | "slip_water" | "slip_health" | "slip_harvest" | "slip_stock" | "slip_pack" | "slip_order" | "slip_haul";
+/** Una línea de la bitácora. En `stocked`, `kg` son peces. */
+export interface CrewLogEntry { readonly at: number; readonly kind: CrewLogKind; readonly workerId: string | null; readonly name: string | null; readonly siteId: string | null; readonly kg: number; readonly cents: number; readonly speciesId: string | null }
+export interface CandidateView { readonly id: string; readonly name: string; readonly bun: boolean; readonly look: number; readonly role: RoleId; readonly trait: string; readonly skills: Readonly<Partial<Record<SkillId, number>>>; readonly pace: number; readonly care: number; readonly wage: number }
+export interface JobView { readonly task: TaskId; readonly siteId: string | null; readonly withId: string | null; readonly vehicleId: string | null; readonly leg: "out" | "city" | "back" | null; readonly progress: number; readonly minutesLeft: number }
+export interface WorkerView extends CandidateView {
+  readonly shift: ShiftId; readonly resting: boolean; readonly tasks: readonly TaskId[]; readonly mood: number; readonly daysWorked: number; readonly guided: boolean; readonly unpaidDays: number; readonly done: number; readonly mistakes: number;
+  /** Lo que ganaría en otro lado con lo que ya sabe. */
+  readonly fairWage: number;
+  readonly present: boolean; readonly late: boolean; readonly job: JobView | null; readonly payCents: number;
+}
+export interface CrewView { readonly workers: readonly WorkerView[]; readonly board: readonly CandidateView[]; readonly boardInDays: number; readonly advertised: boolean; readonly orders: OrdersView; readonly log: readonly CrewLogEntry[]; /** Minuto en que el personal midió cada estanque. */ readonly readings: Readonly<Record<string, number>> }
 
 export interface LotView {
   readonly speciesId: string;
@@ -248,6 +283,8 @@ export interface VehicleView {
   readonly cargoKg: number;
   readonly capacityKg: number;
   readonly serviceCents: number;
+  /** Quién anda con él, si no es el jugador. */
+  readonly outWith: string | null;
   readonly towCents: number;
 }
 export interface TravelView {
@@ -278,6 +315,7 @@ export interface GameSnapshot {
   /** El acopiador compra en la granja en este momento. */
   readonly buyerHere: boolean;
   readonly commerce: CommerceView;
+  readonly crew: CrewView;
   readonly log: Readonly<Record<string, CatchRecord>>;
   readonly ledger: Ledger;
 }

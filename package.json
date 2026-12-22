@@ -19,7 +19,7 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
-    "balance": "tsx tools/balance/run.ts",
+    "balance": "tsx tools/balance/run.ts && tsx tools/balance/crew.ts",
     "check": "npm run typecheck && npm run lint && npm run test"
   },
   "devDependencies": {

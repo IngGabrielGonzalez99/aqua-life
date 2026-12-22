@@ -1,0 +1,54 @@
+{
+  "maxStaff": 6,
+  "board": { "size": 3, "days": 4, "adPrice": 40 },
+  "shifts": {
+    "morning": { "name": "Mañana", "hours": [6, 14], "pay": 1 },
+    "evening": { "name": "Tarde", "hours": [13, 21], "pay": 1 },
+    "night": { "name": "Noche", "hours": [21, 5], "pay": 1.25 }
+  },
+  "skills": { "field": "Campo", "water": "Agua", "packing": "Empaque", "driving": "Volante", "command": "Mando" },
+  "tasks": [
+    { "id": "feed", "name": "Alimentar", "description": "Sirve la ración del día y rellena los comederos.", "skill": "field", "minutes": 35, "perKg": 0 },
+    { "id": "harvest", "name": "Cosechar", "description": "Saca el lote cuando llega a su talla.", "skill": "field", "minutes": 50, "perKg": 0.18 },
+    { "id": "stock", "name": "Resembrar", "description": "Compra crías y las suelta en el estanque vacío.", "skill": "field", "minutes": 45, "perKg": 0 },
+    { "id": "clean", "name": "Limpiar", "description": "Retira peces muertos y alimento que sobra.", "skill": "field", "minutes": 35, "perKg": 0 },
+    { "id": "water", "name": "Vigilar el agua", "description": "Mide cada estanque y cambia el agua sucia.", "skill": "water", "minutes": 25, "perKg": 0 },
+    { "id": "health", "name": "Revisar peces", "description": "Busca enfermos y los trata a tiempo.", "skill": "water", "minutes": 25, "perKg": 0 },
+    { "id": "pack", "name": "Clasificar y empacar", "description": "Deja las cajas parejas y con hielo: pagan más y aguantan más.", "skill": "packing", "minutes": 25, "perKg": 0.2 },
+    { "id": "haul", "name": "Llevar a la ciudad", "description": "Entrega pedidos, vende la cosecha y trae alimento en tu vehículo.", "skill": "driving", "minutes": 210, "perKg": 0 },
+    { "id": "manage", "name": "Administrar", "description": "Orienta al equipo, pide alimento y vende a don Chuy si nadie maneja.", "skill": "command", "minutes": 30, "perKg": 0 }
+  ],
+  "roles": [
+    { "id": "helper", "name": "Ayudante", "description": "Alimenta, cosecha, resiembra y limpia.", "tasks": ["feed", "harvest", "stock", "clean", "pack"], "odds": 0.45 },
+    { "id": "technician", "name": "Técnico", "description": "Cuida el agua, cura a los peces y empaca.", "tasks": ["health", "water", "pack", "feed"], "odds": 0.2 },
+    { "id": "driver", "name": "Chofer", "description": "Lleva la cosecha a San Jacinto y regresa con alimento.", "tasks": ["haul", "harvest", "clean"], "odds": 0.2 },
+    { "id": "manager", "name": "Encargado", "description": "Reduce los errores de todos y mantiene surtida la bodega.", "tasks": ["manage", "water", "health"], "odds": 0.15 }
+  ],
+  "traits": [
+    { "id": "steady", "name": "Constante", "text": "Hace lo suyo sin que se lo repitan.", "pace": 1, "care": 0.12 },
+    { "id": "quick", "name": "Rápido", "text": "Termina antes que nadie, aunque a veces se le van detalles.", "pace": 1.2, "care": -0.18 },
+    { "id": "careful", "name": "Meticuloso", "text": "Se toma su tiempo y casi no falla.", "pace": 0.88, "care": 0.25 },
+    { "id": "learner", "name": "Aprende rápido", "text": "Empieza con poco oficio y mejora pronto.", "pace": 1, "care": 0, "learn": 1.8, "skill": -0.12 },
+    { "id": "veteran", "name": "Con años de oficio", "text": "Conoce los estanques desde la infancia. Cobra lo que vale.", "pace": 0.97, "care": 0.15, "learn": 0.6, "skill": 0.22 },
+    { "id": "sleepy", "name": "Trasnochador", "text": "Trabaja bien, pero le cuesta llegar temprano.", "pace": 1.08, "care": 0, "late": 3 }
+  ],
+  "skill": [0.25, 0.6],
+  "care": [0.4, 0.75],
+  "pace": [0.9, 1.12],
+  "wage": { "base": 0.82, "perSkill": 0.45, "least": 0.6, "most": 2.5 },
+  "errors": { "floor": 0.012, "unskilled": 0.2, "alone": 2, "guided": 0.5, "perPending": 0.08, "calmPending": 3 },
+  "craft": { "feedWaste": 0.18, "roughHarvest": 0.22, "bargain": [0.92, 1.06] },
+  "guide": { "playerHours": 24, "managerHours": 12, "learn": 1.6 },
+  "learn": 0.0025,
+  "lateOdds": 0.06,
+  "mood": { "start": 0.75, "best": 0.9, "rise": 0.05, "underpaid": 0.05, "patience": 0.35, "insult": 0.72, "unpaid": 0.35, "quitBelow": 0.15, "fairGap": 1.15 },
+  "packing": { "quality": 1.12, "keep": 1.7, "maxKg": 220 },
+  "haul": { "legMinutes": 60, "cityMinutes": 90, "leaveHours": [6.5, 16], "minKg": 50, "splitSkill": 0.5, "serviceBelow": 0.45, "stallKg": 60, "reachM": 90 },
+  "orders": { "reserve": 300, "feedSacks": 8, "feedDays": 3 },
+  "names": [
+    { "name": "Toño Reyes", "bun": false }, { "name": "Chela Ríos", "bun": true }, { "name": "Beto Salas", "bun": false }, { "name": "Rosa Tapia", "bun": true }, { "name": "Nacho Vega", "bun": false },
+    { "name": "Lety Campos", "bun": true }, { "name": "Pancho Luna", "bun": false }, { "name": "Irma Soto", "bun": true }, { "name": "Memo Cruz", "bun": false }, { "name": "Nena Fuentes", "bun": true },
+    { "name": "Rafa Ochoa", "bun": false }, { "name": "Tere Molina", "bun": true }, { "name": "Quique Lara", "bun": false }, { "name": "Paty Nava", "bun": true }, { "name": "Chava Pineda", "bun": false },
+    { "name": "Conchita Mora", "bun": true }, { "name": "Goyo Esparza", "bun": false }, { "name": "Vero Aguirre", "bun": true }, { "name": "Lalo Medina", "bun": false }, { "name": "Socorro Paz", "bun": true }
+  ]
+}

@@ -50,7 +50,7 @@ export interface PondState {
 }
 
 export type Hands = { kind: "feed"; kg: number } | { kind: "fry"; speciesId: string; count: number; packed: number; ageHours: number };
-export interface Crate { id: string; speciesId: string; kg: number; avgG: number; freshness: number; sick: boolean }
+export interface Crate { id: string; speciesId: string; kg: number; avgG: number; freshness: number; sick: boolean; /** Clasificada y con hielo nuevo por el personal. */ packed?: boolean }
 
 export interface FarmState {
   hands: Hands | null;

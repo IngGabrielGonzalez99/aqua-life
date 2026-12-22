@@ -7,7 +7,8 @@ import farmJson from "./data/farm.json" with { type: "json" };
 import cityJson from "./data/city.json" with { type: "json" };
 import marketJson from "./data/market.json" with { type: "json" };
 import itemsJson from "./data/items.json" with { type: "json" };
-import type { CityDef, EconomyDef, FarmDef, FishingDef, ItemDef, MarketDef, PondDef, SpeciesDef, VehicleDef } from "./types.ts";
+import crewJson from "./data/crew.json" with { type: "json" };
+import type { CityDef, CrewDef, EconomyDef, FarmDef, FishingDef, ItemDef, MarketDef, PondDef, SpeciesDef, VehicleDef } from "./types.ts";
 
 export type * from "./types.ts";
 
@@ -21,3 +22,4 @@ export const items = itemsJson as unknown as readonly ItemDef[];
 export const farm = farmJson as unknown as FarmDef;
 export const city = cityJson as unknown as CityDef;
 export const market = marketJson as unknown as MarketDef;
+export const crew = crewJson as unknown as CrewDef;

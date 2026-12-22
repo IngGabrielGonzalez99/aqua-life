@@ -6,6 +6,7 @@ export * from "./aquaculture/growth.ts";
 export { comfortableCount, farmableSpecies, maxCount } from "./aquaculture/farm.ts";
 export type { DeathCause } from "./aquaculture/farm.ts";
 export { eventOn, readyKg } from "./economy/commerce.ts";
+export { fairWage, inShift, mistakeOdds } from "./crew/crew.ts";
 export * from "./economy/market.ts";
 export * from "./fishing/bite.ts";
 export * from "./fishing/fight.ts";
