@@ -21,6 +21,9 @@ function pond(sim: Simulation, siteId = SITE): Ready {
   if (view?.phase !== "ready") throw new Error("El estanque no está listo");
   return view;
 }
+/** Todo lo que hay en la bodega, a don Chuy. */
+const ALL = Object.fromEntries(species.map((s) => [s.id, 1]));
+const quoteGate = (sim: Simulation): number => sim.quoteSale("granja", "farm", ALL).cents;
 const must = (result: { ok: boolean; error?: string }): void => { expect(result).toEqual({ ok: true, value: undefined }); };
 
 function build(sim: Simulation, speciesId = "tilapia", count = 100): void {
@@ -59,8 +62,8 @@ describe("granja", () => {
     expect(lot?.count).toBeGreaterThan(count * 0.88);
     hours(sim, 4);
     must(sim.dispatch("farm.harvest", { siteId: SITE, share: 1 }));
-    const quote = sim.quoteCrates(1), before = sim.snapshot().moneyCents;
-    must(sim.dispatch("farm.sellCrates", { share: 1 }));
+    const quote = quoteGate(sim), before = sim.snapshot().moneyCents;
+    must(sim.dispatch("market.sell", { buyerId: "granja", from: "farm", shares: ALL }));
     expect(sim.snapshot().moneyCents - before).toBe(quote);
     const profit = sim.snapshot().moneyCents - start - fry;
     console.info(id, days, "días", lot?.count, "de", count, Math.round(lot?.avgG ?? 0), "g; ganancia", profit / 100, "por día", profit / 100 / days);
@@ -119,15 +122,19 @@ describe("granja", () => {
   });
 
   it("el estrés enferma al lote y el tratamiento lo cura", () => {
-    let sick = 0, cured = 0;
-    const sim = rich(21, 20_000);
-    sim.on("farm.sick", () => { sick++; });
-    sim.on("farm.cured", () => { cured++; });
-    build(sim, "carp", 110);
-    for (let d = 0; d < 25 && sick === 0; d++) farmDay(sim, { ration: 0.3, clean: false, exchangeAbove: 9, treat: false });
-    expect(sick).toBe(1);
-    for (let d = 0; d < 5 && cured === 0; d++) farmDay(sim, { ration: 1 });
-    expect(cured).toBe(1);
+    // Enfermar es cuestión de probabilidad: con el mismo maltrato debe pasar en varias de estas partidas
+    const farms = [21, 22, 23, 24, 25, 26].map((seed) => {
+      const sim = rich(seed, 20_000), count = { sick: 0, cured: 0 };
+      sim.on("farm.sick", () => { count.sick++; });
+      sim.on("farm.cured", () => { count.cured++; });
+      build(sim, "carp", 110);
+      for (let d = 0; d < 25 && count.sick === 0; d++) farmDay(sim, { ration: 0.3, clean: false, exchangeAbove: 9, treat: false });
+      return { sim, count };
+    }), ill = farms.filter((f) => f.count.sick === 1);
+    expect(ill.length).toBeGreaterThanOrEqual(2);
+    const { sim, count } = ill[0] ?? farms[0] as (typeof farms)[number];
+    for (let d = 0; d < 5 && count.cured === 0; d++) farmDay(sim, { ration: 1 });
+    expect(count.cured).toBe(1);
     expect(pond(sim).lot?.sick).toBe(0);
   });
 
@@ -161,8 +168,8 @@ describe("granja", () => {
     for (let d = 0; d < 6; d++) farmDay(sim, { ration: 1 });
     hours(sim, 4);
     must(sim.dispatch("farm.harvest", { siteId: SITE, share: 1 }));
-    const quote = sim.quoteCrates(1), before = sim.snapshot().moneyCents, { creditCents } = sim.snapshot().farm;
-    must(sim.dispatch("farm.sellCrates", { share: 1 }));
+    const quote = quoteGate(sim), before = sim.snapshot().moneyCents, { creditCents } = sim.snapshot().farm;
+    must(sim.dispatch("market.sell", { buyerId: "granja", from: "farm", shares: ALL }));
     expect(sim.snapshot().moneyCents).toBe(before + quote - Math.min(quote, creditCents));
     expect(sim.snapshot().farm.creditCents).toBe(Math.max(0, creditCents - quote));
   });
@@ -175,7 +182,7 @@ describe("granja", () => {
     expect(pond(sim).lot?.stage).not.toBe("market");
     must(sim.dispatch("farm.harvest", { siteId: SITE, share: 0.5 }));
     const crate = sim.snapshot().farm.crates[0];
-    const perKg = sim.quoteCrates(1) / 100 / (crate?.kg ?? 1), wholesale = species.find((s) => s.id === "tilapia")?.price.wholesale ?? 0;
+    const perKg = quoteGate(sim) / 100 / (crate?.kg ?? 1), wholesale = species.find((s) => s.id === "tilapia")?.price.wholesale ?? 0;
     expect(perKg).toBeGreaterThan(wholesale * 0.2);
     expect(perKg).toBeLessThan(wholesale * 0.75);
     expect(pond(sim).lot?.count).toBeGreaterThan(40);
@@ -206,7 +213,7 @@ describe("granja", () => {
     expect(sim.dispatch("shop.buyFeed", { deliver: false, credit: true })).toEqual({ ok: false, error: "hands_full" });
     expect(sim.dispatch("fishing.cast", { distanceM: 6, depthM: 1.4 })).toEqual({ ok: false, error: "hands_full" });
     expect(sim.dispatch("shop.buyFry", { speciesId: "trout", count: 10 }).ok).toBe(false);
-    expect(sim.dispatch("farm.sellCrates", { share: 1 }).ok).toBe(false);
+    expect(sim.dispatch("market.sell", { buyerId: "granja", from: "farm", shares: ALL }).ok).toBe(false);
     expect(sim.snapshot().moneyCents).toBe(8_500);
   });
 

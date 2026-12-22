@@ -185,26 +185,26 @@ describe("ciudad", () => {
   it("la pescadería paga más que el acopiador, tiene su propia saturación y cobra la deuda", () => {
     const sim = start((s) => { s.farm["crates"] = [crate(50)]; s.farm["creditCents"] = 22_000; });
     sim.dispatch("vehicle.buy", { vehicleId: "pickup", at: HERE });
-    const gate = sim.quoteCrates(1);
+    const gate = sim.quoteSale("granja", "farm", { tilapia: 1 }).cents;
     sim.dispatch("cargo.load", { vehicleId: "pickup", what: "crates", amount: 50 });
-    const quote = sim.quoteCity("pickup", 1), before = sim.snapshot().moneyCents;
+    const quote = sim.quoteSale("ciudad", "pickup", { tilapia: 1 }).cents, before = sim.snapshot().moneyCents;
     expect(quote).toBeGreaterThan(gate * 1.1);
-    expect(sim.dispatch("city.sellFish", { from: "pickup", share: 0.5 }).ok).toBe(true);
+    expect(sim.dispatch("market.sell", { buyerId: "ciudad", from: "pickup", shares: { tilapia: 0.5 } }).ok).toBe(true);
     const half = sim.snapshot();
     expect(half.farm.creditCents).toBe(0);
     expect(half.moneyCents - before).toBeGreaterThan(quote / 2 - 22_000);
     expect(vehicle(half, "pickup").cargo.crates[0]?.kg).toBeCloseTo(25);
     // Lo ya vendido baja el precio de lo que queda
-    expect(sim.quoteCity("pickup", 1)).toBeLessThan(quote / 2);
+    expect(sim.quoteSale("ciudad", "pickup", { tilapia: 1 }).cents).toBeLessThan(quote / 2);
     expect(half.ledger.soldKg).toBeCloseTo(25);
   });
 
   it("también compra lo que se pesca en el lago", () => {
     const sim = start((s) => { s.catch = [{ stackId: "c1", speciesId: "gar", weightKg: 3, freshness: 1 }]; });
-    expect(sim.quoteCity("pack", 1)).toBeGreaterThan(sim.quoteCatch(["c1"]) * 1.3);
-    expect(sim.dispatch("city.sellFish", { from: "pack", share: 1 }).ok).toBe(true);
+    expect(sim.quoteSale("ciudad", "pack", { gar: 1 }).cents).toBeGreaterThan(sim.quoteCatch(["c1"]) * 1.3);
+    expect(sim.dispatch("market.sell", { buyerId: "ciudad", from: "pack", shares: { gar: 1 } }).ok).toBe(true);
     expect(sim.snapshot().inventory.catch).toHaveLength(0);
-    expect(sim.dispatch("city.sellFish", { from: "pack", share: 1 })).toEqual({ ok: false, error: "nothing_to_do" });
+    expect(sim.dispatch("market.sell", { buyerId: "ciudad", from: "pack", shares: { gar: 1 } })).toEqual({ ok: false, error: "nothing_to_do" });
   });
 
   it("el autobús cobra, tarda y no pasa de noche", () => {

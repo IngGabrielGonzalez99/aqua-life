@@ -129,7 +129,6 @@ export function ageBag(bag: Extract<Hands, { kind: "fry" }>, hours: number): boo
 export function stepFarm(state: FarmState, now: number, airTempC: number, rng: Rng, events: FarmStepEvents): void {
   const hour = (now % MINUTES_PER_DAY) / 60, hours = FARM_STEP_MINUTES / 60;
   if (state.hands?.kind === "fry" && !ageBag(state.hands, hours)) { events.fryLost(state.hands.packed); state.hands = null; }
-  for (const crate of state.crates) crate.freshness = Math.max(0, crate.freshness - hours / farmDef.crateFreshnessHours);
 
   for (const site of farmDef.sites) {
     const p = state.ponds[site.id];
@@ -235,10 +234,10 @@ export function pondView(site: SiteDef, p: PondState | undefined, now: number): 
   };
 }
 
-export function farmView(state: FarmState, now: number): FarmView {
+export function farmView(state: FarmState, now: number, storeCapacityKg: number): FarmView {
   const hands: HandsView | null = state.hands?.kind === "fry" ? { kind: "fry", speciesId: state.hands.speciesId, count: state.hands.count, hoursLeft: Math.max(0, farmDef.fryBag.safeHours - state.hands.ageHours) } : state.hands;
   const crates: readonly CrateView[] = state.crates;
-  return { hands, storeKg: state.storeKg, storeCapacityKg: farmDef.feed.storeKg, creditCents: state.creditCents, equipment: state.equipment, ponds: farmDef.sites.map((site) => pondView(site, state.ponds[site.id], now)), crates };
+  return { hands, storeKg: state.storeKg, storeCapacityKg, creditCents: state.creditCents, equipment: state.equipment, ponds: farmDef.sites.map((site) => pondView(site, state.ponds[site.id], now)), crates };
 }
 
 export const upkeepCents = (state: FarmState): number => farmDef.sites.reduce((sum, site) => sum + (state.ponds[site.id] ? pondOf(site).upkeepPerDay * 100 : 0), 0);

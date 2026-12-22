@@ -1,13 +1,14 @@
-import { city, economy, farm as farmDef, fishing as fishingDef, items, species } from "@aqua/content";
+import { city, economy, farm as farmDef, fishing as fishingDef, items, market as marketDef, species } from "@aqua/content";
 import type { BackpackDef, BaitDef, RodDef, SpeciesDef } from "@aqua/content";
 import { farmableSpecies, FARM_STEP_MINUTES, farmView, getSite, harvest, maxCount, newFarm, newPond, pondOf, sackKg, stepFarm, stock, upkeepCents, volumeOf } from "./aquaculture/farm.ts";
 import type { Crate, FarmState, PondState } from "./aquaculture/farm.ts";
-import { MARKET_SHARE } from "./aquaculture/growth.ts";
 import { MINUTES_PER_DAY, toCalendar } from "./core/clock.ts";
 import { createEventBus } from "./core/events.ts";
 import { fail, ok } from "./core/result.ts";
 import type { Result } from "./core/result.ts";
 import { createRng } from "./core/rng.ts";
+import { ageStore, buyerOf, clientOf, closeStallDay, coldCapacityKg, feedCapacityKg, newCommerce, newsOf, newStall, pickForContract, powerCents, priceCrates, recordDelivery, refusal, rivalSpecies, signOffer, stallDemand, stallKg, stallPrice, stepCommerceDay, stepStall, upgradeOf, wholesaleToday } from "./economy/commerce.ts";
+import type { CommerceState, Deal } from "./economy/commerce.ts";
 import { quoteSale, stepMarket } from "./economy/market.ts";
 import type { MarketSlot } from "./economy/market.ts";
 import { rollFish } from "./fishing/bite.ts";
@@ -18,16 +19,18 @@ import { ageCargo, cargoKg, driveKm, gearKg, getVehicle, moveCrates, newTravel, 
 import type { TravelState, VehicleState } from "./vehicles/vehicles.ts";
 import { airTemperature, rollWeather, WEATHER_BLOCK_HOURS } from "./world/weather.ts";
 import type {
-  CatchRecord, CatchStack, CommandError, Commands, FishingState, GameEvents, LostReason, MoneyReason, SaveFile, Simulation, TimeSpeed, Weather,
+  CatchRecord, CatchStack, CommandError, Commands, CommerceView, DayAccount, DealView, FishingState, GameEvents, LostReason, MarketView, MoneyReason, SaleQuote, SaleShares, SaveFile, Simulation, TimeSpeed, Weather,
 } from "./contracts/simulation.ts";
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const STEP_SECONDS = 1 / 30;
 /** Tope por llamada: si la pestaña estuvo dormida, el juego se pausa en vez de saltar horas. */
 const MAX_ADVANCE_SECONDS = 0.5;
 const START_MINUTE = 6.5 * 60;
 const WAKE_HOUR = 6;
 const HOOK_GRACE_SECONDS = 0.12;
+/** Días de cuentas que se guardan: un año. */
+const ACCOUNT_DAYS = 48;
 
 type ActiveFishing =
   | { phase: "idle" }
@@ -53,13 +56,17 @@ interface GameState {
   markets: Record<string, MarketSlot>;
   farm: FarmState;
   travel: TravelState;
+  commerce: CommerceState;
+  /** Últimas ventas de los competidores en la ciudad. */
+  rivalSales: { speciesId: string; day: number }[];
+  accounts: DayAccount[];
   ledger: { earnedCents: number; spentCents: number; soldKg: number; today: { day: number; earnedCents: number; spentCents: number } };
 }
 
 function newState(seed: number): GameState {
   return {
     rng: seed, totalMinutes: START_MINUTE, speed: 1, weather: "clear", moneyCents: economy.startingMoney * 100,
-    catch: [], nextStackId: 1, rodId: "rod_basic", backpackId: null, baits: {}, activeBait: null, log: {}, markets: {}, farm: newFarm(), travel: newTravel(),
+    catch: [], nextStackId: 1, rodId: "rod_basic", backpackId: null, baits: {}, activeBait: null, log: {}, markets: {}, farm: newFarm(), travel: newTravel(), commerce: newCommerce(0), rivalSales: [], accounts: [],
     ledger: { earnedCents: 0, spentCents: 0, soldKg: 0, today: { day: 0, earnedCents: 0, spentCents: 0 } },
   };
 }
@@ -71,10 +78,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Rechaza un guardado dañado antes de que contamine la partida. */
 function parseSave(save: SaveFile): GameState {
   const fresh = newState(0);
-  // La versión 1 es anterior a la granja y la 2 a los vehículos: se añade lo que falta
-  const old = isRecord(save.state) ? { ...(save.version < 2 ? { farm: newFarm() } : {}), ...(save.version < 3 ? { travel: newTravel() } : {}) } : {};
+  // La versión 1 es anterior a la granja, la 2 a los vehículos y la 3 al comercio: se añade lo que falta
+  const old = isRecord(save.state) ? { ...(save.version < 2 ? { farm: newFarm() } : {}), ...(save.version < 3 ? { travel: newTravel() } : {}),
+    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}) } : {};
   const state = isRecord(save.state) ? { ...save.state, ...old } : save.state;
-  if (![1, 2, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
+  if (![1, 2, 3, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
   for (const key of Object.keys(fresh) as (keyof GameState)[]) {
     const expected = fresh[key];
     const actual = state[key];
@@ -128,9 +136,18 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   };
   const inventoryChanged = (): void => bus.emit("inventory.changed", { usedKg: usedKg(), capacityKg: capacityKg() });
 
-  function changeMoney(deltaCents: number, reason: MoneyReason): void {
+  function account(day: number): DayAccount {
+    const last = state.accounts.at(-1);
+    if (last?.day === day) return last;
+    const fresh: DayAccount = { day, sales: {}, costs: {}, kg: 0 };
+    state.accounts = [...state.accounts, fresh].slice(-ACCOUNT_DAYS);
+    return fresh;
+  }
+  /** `source` dice a quién se vendió. */
+  function changeMoney(deltaCents: number, reason: MoneyReason, source = "otros", kg = 0): void {
     state.moneyCents += deltaCents;
-    const { day } = date();
+    const { day } = date(), row = account(day);
+    state.accounts[state.accounts.length - 1] = deltaCents >= 0 ? { ...row, kg: row.kg + kg, sales: { ...row.sales, [source]: (row.sales[source] ?? 0) + deltaCents } } : { ...row, costs: { ...row.costs, [reason]: (row.costs[reason] ?? 0) - deltaCents } };
     if (state.ledger.today.day !== day) state.ledger.today = { day, earnedCents: 0, spentCents: 0 };
     if (deltaCents >= 0) { state.ledger.earnedCents += deltaCents; state.ledger.today.earnedCents += deltaCents; }
     else { state.ledger.spentCents -= deltaCents; state.ledger.today.spentCents -= deltaCents; }
@@ -145,7 +162,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const def = getSpecies(stack.speciesId);
       const slot = markets[stack.speciesId] ?? { backlogKg: 0, trend: 1 };
       const quality = 0.35 + 0.65 * stack.freshness;
-      const pesos = quoteSale(def, "wholesale", stack.weightKg, slot, date().season, economy.market) * fishingDef.villagePriceFactor * quality;
+      const pesos = quoteSale(def, "wholesale", stack.weightKg, { ...slot, trend: state.commerce.trends[stack.speciesId] ?? 1 }, date().season, economy.market) * fishingDef.villagePriceFactor * quality;
       cents += Math.round(pesos * 100);
       markets[stack.speciesId] = { ...slot, backlogKg: slot.backlogKg + stack.weightKg };
     }
@@ -168,6 +185,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const at = step * FARM_STEP_MINUTES;
       stepFarm(state.farm, at, airTemperature(seasonTemp(), (at % MINUTES_PER_DAY) / 60, state.weather), rng, farmEvents);
       for (const count of ageCargo(state.travel, FARM_STEP_MINUTES / 60)) farmEvents.fryLost(count);
+      stepCommerce(at, FARM_STEP_MINUTES / 60);
     }
     const life = fishingDef.freshnessHours * 60 * (backpack()?.freshnessFactor ?? 1);
     if (state.catch.length > 0) state.catch = state.catch.map((c) => ({ ...c, freshness: Math.max(0, c.freshness - minutes / life) }));
@@ -177,10 +195,42 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     }
     for (let day = before.day + 1; day <= after.day; day++) {
       for (const [id, slot] of Object.entries(state.markets)) state.markets[id] = stepMarket(slot, economy.market, rng.next());
-      const upkeep = Math.min(state.moneyCents, upkeepCents(state.farm));
+      stepCommerceDay(state.commerce, state.markets, day, rng, commerceEvents);
+      const upkeep = Math.min(state.moneyCents, upkeepCents(state.farm) + powerCents(state.commerce, day * MINUTES_PER_DAY));
       if (upkeep > 0) changeMoney(-upkeep, "upkeep");
       bus.emit("time.dayStarted", { day, season: toCalendar(day * MINUTES_PER_DAY, economy.calendar).season });
     }
+  }
+
+  const commerceEvents = {
+    rivalSold: (rivalId: string, speciesId: string, kg: number): void => {
+      const { day } = date();
+      state.rivalSales = [...state.rivalSales.filter((r) => day - r.day < marketDef.rivalry.stallDays), { speciesId, day }];
+      bus.emit("market.rivalSold", { rivalId, speciesId, kg });
+    },
+    shock: (id: string): void => bus.emit("market.shock", { id }),
+    offer: (clientId: string): void => bus.emit("contract.offered", { clientId }),
+    missed: ({ clientId }: Deal, cents: number, cancelled: boolean): void => {
+      const penaltyCents = Math.min(state.moneyCents, cents);
+      if (penaltyCents > 0) changeMoney(-penaltyCents, "penalty");
+      bus.emit("contract.missed", { clientId, penaltyCents, cancelled });
+    },
+  };
+
+  /** Media hora de almacén y de puesto. `at` es el minuto en que termina. */
+  function stepCommerce(at: number, hours: number): void {
+    const { commerce } = state, start = at - hours * 60, day = Math.floor(start / MINUTES_PER_DAY), hour = (start % MINUTES_PER_DAY) / 60;
+    ageStore(state.farm.crates, commerce, at, hours);
+    for (const [upgradeId, readyAt] of Object.entries(commerce.upgrades)) if (readyAt > start && readyAt <= at) bus.emit("upgrade.ready", { upgradeId });
+    const { stall } = commerce;
+    if (stall === null) return;
+    stepStall(commerce, day, hour, hours, rivalSpecies(state.rivalSales, day), rng);
+    // Sin mercancía el puesto no abre, y no se paga la renta
+    if (hour + hours !== marketDef.stall.hours[1] || (stall.crates.length === 0 && stall.todayKg === 0)) return;
+    const { salesCents, feesCents, kg } = closeStallDay(stall, day), fees = Math.min(feesCents, state.moneyCents + salesCents);
+    if (salesCents > 0) settleSale(salesCents, kg, "puesto");
+    if (fees > 0) changeMoney(-Math.min(fees, state.moneyCents), "stall");
+    bus.emit("stall.closed", { kg, netCents: salesCents - feesCents });
   }
 
   function lose(reason: LostReason): void {
@@ -235,26 +285,14 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   };
 
   const during = ([from, to]: readonly [number, number]): boolean => { const { hour } = date(); return hour >= from && hour < to; };
-  const buyerHere = (): boolean => during(farmDef.buyer.hours);
+  const buyerHere = (): boolean => buyerOpen("granja");
   const cityOpen = (): boolean => during(city.hours);
+  const buyerOpen = (id: string): boolean => { const def = buyerOf(id); return def !== undefined && during(def.hours); };
 
-  /** Cada comprador tiene su propia saturación: vender en la granja no baja el precio de la ciudad. */
-  function priceCrates(share: number, crates: readonly Crate[] = state.farm.crates, buyer: "granja" | "ciudad" = "granja"): { cents: number; markets: Record<string, MarketSlot> } {
-    const markets = { ...state.markets };
-    let cents = 0;
-    for (const crate of crates) {
-      const def = getSpecies(crate.speciesId), key = `${buyer}:${crate.speciesId}`, slot = markets[key] ?? { backlogKg: 0, trend: 1 }, kg = crate.kg * share;
-      const size = Math.min(1, crate.avgG / ((def.farm?.harvestG ?? 1) * MARKET_SHARE)) ** 0.5, quality = (0.35 + 0.65 * crate.freshness) * (crate.sick ? farmDef.buyer.sickFactor : 1);
-      cents += Math.round(100 * quoteSale(def, "wholesale", kg, slot, date().season, economy.market) * (buyer === "granja" ? farmDef.buyer.priceFactor : city.fish.priceFactor) * size * quality);
-      markets[key] = { ...slot, backlogKg: slot.backlogKg + kg };
-    }
-    return { cents, markets };
-  }
-
-  /** Cobra una venta de cosecha y aparta lo que se debe a la cooperativa. */
-  function settleSale(cents: number, kg: number): void {
+  /** Cobra una venta y aparta lo que se debe a la cooperativa. */
+  function settleSale(cents: number, kg: number, source: string): void {
     state.ledger.soldKg += kg;
-    changeMoney(cents, "sale");
+    changeMoney(cents, "sale", source, kg);
     const debt = Math.min(state.farm.creditCents, cents);
     if (debt === 0) return;
     state.farm.creditCents -= debt;
@@ -262,10 +300,31 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     bus.emit("farm.creditPaid", { cents: debt });
   }
 
-  /** La pescadería compra igual lo pescado en el lago: cada pieza se cotiza como una caja de su propia talla. */
-  function cityGoods(from: string): readonly Crate[] {
+  /** Lo pescado en el lago se cotiza como cajas de una pieza y de buena talla. */
+  function goodsAt(from: string): readonly Crate[] {
+    if (from === "farm") return state.farm.crates;
     if (from !== "pack") return state.travel.owned[from]?.cargo.crates ?? [];
-    return state.catch.map((c) => ({ id: c.stackId, speciesId: c.speciesId, kg: c.weightKg, avgG: getSpecies(c.speciesId).farm?.harvestG ?? 1000, freshness: c.freshness, sick: false }));
+    return state.catch.map((c) => ({ id: c.stackId, speciesId: c.speciesId, kg: c.weightKg, avgG: getSpecies(c.speciesId).farm?.harvestG ?? c.weightKg * 1000, freshness: c.freshness, sick: false }));
+  }
+  /** Qué cajas se venden y cuáles se quedan. */
+  function splitGoods(from: string, shares: SaleShares): { sold: Crate[]; left: Crate[] } {
+    const sold: Crate[] = [], left: Crate[] = [];
+    for (const crate of goodsAt(from)) {
+      const share = Math.min(1, Math.max(0, shares[crate.speciesId] ?? 0)), kg = crate.kg * (from === "pack" ? Math.floor(share) : share);
+      if (kg > 0.001) sold.push({ ...crate, kg });
+      if (crate.kg - kg > 0.001) left.push({ ...crate, kg: crate.kg - kg });
+    }
+    return { sold, left };
+  }
+  /** Cotiza sin tocar nada; `market.sell` aplica el mismo resultado. */
+  function offerFor(buyerId: string, from: string, shares: SaleShares) {
+    const buyer = buyerOf(buyerId), { sold, left } = splitGoods(from, shares), kg = sold.reduce((sum, c) => sum + c.kg, 0), none = { cents: 0, kg, left, markets: state.markets };
+    if (buyer === undefined || (buyerId === "granja") !== (from === "farm")) return { ...none, refused: "unknown_id" as const };
+    if (!buyerOpen(buyerId)) return { ...none, refused: "closed" as const };
+    if (sold.length === 0) return { ...none, refused: "nothing_to_do" as const };
+    for (const crate of sold) { const why = refusal(buyer, crate); if (why) return { ...none, refused: why }; }
+    if (kg < buyer.minKg - 0.01) return { ...none, refused: "too_little" as const };
+    return { ...priceCrates(state.commerce, buyer, sold, state.markets, date().day), kg, left, refused: null };
   }
 
   function withVehicle(vehicleId: string, action: (v: VehicleState, def: NonNullable<ReturnType<typeof getVehicle>>) => Result<void, CommandError>): Result<void, CommandError> {
@@ -308,6 +367,32 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     }
     inventoryChanged();
     return ok(undefined);
+  }
+
+  const dealView = (d: Deal): DealView => { const client = clientOf(d.clientId); return { id: d.id, clientId: d.clientId, client: client?.name ?? d.clientId, at: client?.at ?? "", speciesId: d.speciesId, kg: d.kg, every: d.every, deliveries: d.deliveries, minG: d.minG, minFresh: d.minFresh, centsPerKg: d.centsPerKg }; };
+  function commerceView(): CommerceView {
+    const { commerce, totalMinutes } = state, { day } = date(), { stall } = commerce;
+    return {
+      contracts: commerce.contracts.map((c) => ({ ...dealView(c), dueInDays: c.dueDay - day, done: c.done, missed: c.missed, open: c.dueDay - day <= marketDef.contracts.earlyDays })),
+      offers: commerce.offers.length, coldKg: coldCapacityKg(commerce, totalMinutes),
+      stall: stall && { ...stall, kg: stallKg(stall), capacityKg: marketDef.stall.capacityKg },
+      upgrades: marketDef.upgrades.flatMap((u) => { const at = commerce.upgrades[u.id]; return at === undefined ? [] : [{ id: u.id, ready: at <= totalMinutes, progress: Math.min(1, 1 - (at - totalMinutes) / (u.buildHours * 60)), hoursLeft: Math.max(0, (at - totalMinutes) / 60) }]; }),
+    };
+  }
+  function marketView(): MarketView {
+    const { commerce } = state, { day } = date(), recent = rivalSpecies(state.rivalSales, day);
+    return {
+      news: newsOf(commerce, day), reputation: commerce.reputation, delivered: commerce.delivered,
+      offers: commerce.offers.map((o) => ({ ...dealView(o), expiresInDays: o.expiresDay - day })),
+      prices: species.filter((s) => s.region === "valley").map((s) => {
+        const today = wholesaleToday(commerce, s.id, day), probe = { id: "", speciesId: s.id, kg: 1, avgG: s.farm?.harvestG ?? 1000, freshness: 1, sick: false };
+        return {
+          speciesId: s.id, today, level: today / s.price.wholesale, history: commerce.history[s.id] ?? [],
+          buyers: Object.fromEntries(marketDef.buyers.map((b) => [b.id, priceCrates(commerce, b, [probe], state.markets, day).cents / 100])),
+          stall: stallPrice(commerce, s.id, commerce.stall?.level ?? "fair", day), stallKg: stallDemand(commerce, s.id, "fair", day, recent.has(s.id)),
+        };
+      }),
+    };
   }
 
   const handlers: { [K in keyof Commands]: (payload: Commands[K]) => Result<void, CommandError> } = {
@@ -386,8 +471,9 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const { cents, markets } = priceCatch(stacks);
       state.markets = markets;
       state.catch = state.catch.filter((c) => !wanted.has(c.stackId));
-      state.ledger.soldKg += stacks.reduce((sum, c) => sum + c.weightKg, 0);
-      changeMoney(cents, "sale");
+      const kg = stacks.reduce((sum, c) => sum + c.weightKg, 0);
+      state.ledger.soldKg += kg;
+      changeMoney(cents, "sale", "pueblo", kg);
       inventoryChanged();
       return ok(undefined);
     },
@@ -431,7 +517,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     "farm.deposit": () => {
       const { farm } = state;
       if (farm.hands?.kind !== "feed") return fail("hands_empty");
-      if (farm.storeKg + farm.hands.kg > farmDef.feed.storeKg) return fail("not_enough_space");
+      if (farm.storeKg + farm.hands.kg > feedCapacityKg(state.commerce, state.totalMinutes)) return fail("not_enough_space");
       farm.storeKg += farm.hands.kg;
       farm.hands = null;
       return ok(undefined);
@@ -514,16 +600,6 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       bus.emit("farm.harvested", { siteId, ...result });
       return ok(undefined);
     }),
-    "farm.sellCrates": ({ share }) => {
-      if (!buyerHere()) return fail("closed");
-      if (state.farm.crates.length === 0 || !(share > 0)) return fail("nothing_to_do");
-      const part = Math.min(1, share), { cents, markets } = priceCrates(part);
-      state.markets = markets;
-      const kg = part * state.farm.crates.reduce((sum, c) => sum + c.kg, 0);
-      state.farm.crates = part >= 1 ? [] : state.farm.crates.map((c) => ({ ...c, kg: c.kg * (1 - part) }));
-      settleSale(cents, kg);
-      return ok(undefined);
-    },
     "vehicle.buy": ({ vehicleId, at }) => {
       const def = getVehicle(vehicleId);
       if (def === undefined || !city.forSale.includes(vehicleId) || !isPlace(at)) return fail("unknown_id");
@@ -630,11 +706,12 @@ export function createSimulation(options: { readonly seed: number } | { readonly
         if (sacks * sackKg > room) return fail("not_enough_space");
         farm.storeKg = Math.max(0, farm.storeKg - sacks * sackKg);
         v.cargo.sacks += sacks;
-      } else if (what === "crates") {
-        if (farm.crates.length === 0) return fail("nothing_to_do");
-        const { left, movedKg } = moveCrates(farm.crates, v.cargo.crates, Math.min(amount, room), () => `h${farm.nextCrateId++}`);
+      } else if (what.startsWith("crates")) {
+        const wanted = farm.crates.filter((c) => what === "crates" || what === `crates:${c.speciesId}`), others = farm.crates.filter((c) => !wanted.includes(c));
+        if (wanted.length === 0) return fail("nothing_to_do");
+        const { left, movedKg } = moveCrates(wanted, v.cargo.crates, Math.min(amount, room), () => `h${farm.nextCrateId++}`);
         if (movedKg < 0.05) return fail("not_enough_space");
-        farm.crates = left;
+        farm.crates = [...others, ...left];
       } else {
         const have = farm.equipment[what] ?? 0;
         if (gearKg(what) <= city.handCarryKg || have < amount || !Number.isInteger(amount)) return fail("nothing_to_do");
@@ -648,14 +725,15 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const { farm } = state;
       if (!(amount > 0)) return fail("nothing_to_do");
       if (what === "feed") {
-        const fits = Math.floor((farmDef.feed.storeKg - farm.storeKg) / sackKg + 1e-6), sacks = Math.min(Math.floor(amount), cargo.sacks);
+        const fits = Math.floor((feedCapacityKg(state.commerce, state.totalMinutes) - farm.storeKg) / sackKg + 1e-6), sacks = Math.min(Math.floor(amount), cargo.sacks);
         if (sacks < 1) return fail("nothing_to_do");
         if (fits < 1) return fail("not_enough_space");
         farm.storeKg += Math.min(sacks, fits) * sackKg;
         cargo.sacks -= Math.min(sacks, fits);
-      } else if (what === "crates") {
-        if (cargo.crates.length === 0) return fail("nothing_to_do");
-        cargo.crates = moveCrates(cargo.crates, farm.crates, amount, () => `h${farm.nextCrateId++}`).left;
+      } else if (what.startsWith("crates")) {
+        const wanted = cargo.crates.filter((c) => what === "crates" || what === `crates:${c.speciesId}`), others = cargo.crates.filter((c) => !wanted.includes(c));
+        if (wanted.length === 0) return fail("nothing_to_do");
+        cargo.crates = [...others, ...moveCrates(wanted, farm.crates, amount, () => `h${farm.nextCrateId++}`).left];
       } else {
         const have = cargo.gear[what] ?? 0;
         if (have < amount || !Number.isInteger(amount)) return fail("nothing_to_do");
@@ -699,18 +777,82 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (vehicleId === null) return fail("no_vehicle");
       return withVehicle(vehicleId, (v, def) => (kg > roomKg(v, def.cargoKg) ? fail("not_enough_space") : buyItem(itemId, city.gearFactor, () => { v.cargo.gear[itemId] = (v.cargo.gear[itemId] ?? 0) + 1; })));
     },
-    "city.sellFish": ({ from, share }) => {
+    "city.order": ({ upgradeId }) => {
+      const def = upgradeOf(upgradeId);
+      if (def === undefined) return fail("unknown_id");
       if (!cityOpen()) return fail("closed");
-      const goods = cityGoods(from), part = Math.min(1, share);
-      if (goods.length === 0 || !(part > 0)) return fail("nothing_to_do");
-      // Las piezas de la mochila se venden enteras
-      if (from === "pack" && part < 1) return fail("unknown_id");
-      const { cents, markets } = priceCrates(part, goods, "ciudad"), kg = part * goods.reduce((sum, c) => sum + c.kg, 0), v = state.travel.owned[from];
-      state.markets = markets;
-      if (from === "pack") state.catch = [];
-      else if (v) v.cargo.crates = part >= 1 ? [] : v.cargo.crates.map((c) => ({ ...c, kg: c.kg * (1 - part) }));
-      settleSale(cents, kg);
-      if (from === "pack") inventoryChanged();
+      if (state.commerce.upgrades[upgradeId] !== undefined) return fail("already_owned");
+      if (state.moneyCents < def.price * 100) return fail("not_enough_money");
+      changeMoney(-def.price * 100, "farm");
+      state.commerce.upgrades[upgradeId] = state.totalMinutes + def.buildHours * 60;
+      return ok(undefined);
+    },
+    "market.sell": ({ buyerId, from, shares }) => {
+      if (fishing.phase !== "idle") return fail("wrong_state");
+      const offer = offerFor(buyerId, from, shares);
+      if (offer.refused !== null) return fail(offer.refused);
+      state.markets = offer.markets;
+      if (from === "farm") state.farm.crates = offer.left;
+      else if (from === "pack") { const kept = new Set(offer.left.map((c) => c.id)); state.catch = state.catch.filter((c) => kept.has(c.stackId)); inventoryChanged(); }
+      else { const v = state.travel.owned[from]; if (v) v.cargo.crates = offer.left; }
+      settleSale(offer.cents, offer.kg, buyerId);
+      return ok(undefined);
+    },
+    "contract.sign": ({ offerId }) => {
+      const { commerce } = state, offer = commerce.offers.find((o) => o.id === offerId);
+      if (offer === undefined) return fail("unknown_id");
+      if (commerce.contracts.length >= marketDef.contracts.maxActive) return fail("too_many");
+      signOffer(commerce, offer, date().day);
+      return ok(undefined);
+    },
+    "contract.deliver": ({ contractId, vehicleId }) => withVehicle(vehicleId, (v) => {
+      const { commerce } = state, contract = commerce.contracts.find((c) => c.id === contractId), client = contract && clientOf(contract.clientId);
+      if (contract === undefined || client === undefined) return fail("unknown_id");
+      if (!buyerOpen(client.at)) return fail("closed");
+      if (contract.dueDay - date().day > marketDef.contracts.earlyDays) return fail("too_soon");
+      const picked = pickForContract(contract, v.cargo.crates);
+      if (picked === null) return fail("too_little");
+      v.cargo.crates = picked.left;
+      const cents = Math.round(contract.kg * contract.centsPerKg), finished = recordDelivery(commerce, contract);
+      settleSale(cents, contract.kg, "pedidos");
+      bus.emit("contract.delivered", { clientId: client.id, cents, finished });
+      return ok(undefined);
+    }),
+    "stall.rent": () => {
+      if (state.commerce.stall !== null) return fail("already_owned");
+      if (!cityOpen()) return fail("closed");
+      if (state.moneyCents < marketDef.stall.rentPerDay * 100) return fail("not_enough_money");
+      state.commerce.stall = newStall();
+      return ok(undefined);
+    },
+    "stall.quit": () => {
+      const { stall } = state.commerce;
+      if (stall === null) return fail("unknown_id");
+      if (stall.crates.length > 0 || stall.todayCents > 0) return fail("wrong_state");
+      state.commerce.stall = null;
+      return ok(undefined);
+    },
+    "stall.stock": ({ vehicleId, speciesId, kg }) => withVehicle(vehicleId, (v) => {
+      const { stall } = state.commerce, mine = v.cargo.crates.filter((c) => c.speciesId === speciesId && !c.sick), room = marketDef.stall.capacityKg - (stall ? stallKg(stall) : 0);
+      if (stall === null) return fail("unknown_id");
+      if (mine.length === 0 || !(kg > 0)) return fail(v.cargo.crates.some((c) => c.speciesId === speciesId) ? "sick" : "nothing_to_do");
+      if (room < 0.05) return fail("not_enough_space");
+      const { left } = moveCrates(mine, stall.crates, Math.min(kg, room), () => `h${state.farm.nextCrateId++}`);
+      v.cargo.crates = [...v.cargo.crates.filter((c) => !mine.includes(c)), ...left];
+      return ok(undefined);
+    }),
+    "stall.takeBack": ({ vehicleId }) => withVehicle(vehicleId, (v, def) => {
+      const { stall } = state.commerce;
+      if (stall === null || stall.crates.length === 0) return fail("nothing_to_do");
+      const { left, movedKg } = moveCrates(stall.crates, v.cargo.crates, roomKg(v, def.cargoKg), () => `h${state.farm.nextCrateId++}`);
+      if (movedKg < 0.05) return fail("not_enough_space");
+      stall.crates = left;
+      return ok(undefined);
+    }),
+    "stall.setPrice": ({ level }) => {
+      const { stall } = state.commerce;
+      if (stall === null || !(level in marketDef.stall.levels)) return fail("unknown_id");
+      stall.level = level;
       return ok(undefined);
     },
     "travel.bus": ({ to }) => {
@@ -751,8 +893,8 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const wanted = new Set(stackIds);
       return priceCatch(state.catch.filter((c) => wanted.has(c.stackId))).cents;
     },
-    quoteCrates: (share) => priceCrates(Math.min(1, share)).cents,
-    quoteCity: (from, share) => priceCrates(Math.min(1, share), cityGoods(from), "ciudad").cents,
+    quoteSale(buyerId, from, shares): SaleQuote { const { cents, kg, refused } = offerFor(buyerId, from, shares); return { cents, kg, refused }; },
+    market: marketView,
     snapshot() {
       const now = date();
       return {
@@ -761,8 +903,8 @@ export function createSimulation(options: { readonly seed: number } | { readonly
         moneyCents: state.moneyCents, standOpen: standOpen(),
         inventory: { usedKg: usedKg(), capacityKg: capacityKg(), catch: state.catch },
         gear: { rodId: state.rodId, backpackId: state.backpackId, baits: state.baits, activeBait: state.activeBait },
-        fishing: fishingView(), farm: farmView(state.farm, state.totalMinutes), travel: travelView(state.travel, cityOpen(), during(city.fuelHours)), buyerHere: buyerHere(), log: state.log,
-        ledger: { ...state.ledger, today: state.ledger.today.day === now.day ? state.ledger.today : { day: now.day, earnedCents: 0, spentCents: 0 } },
+        fishing: fishingView(), farm: farmView(state.farm, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes)), travel: travelView(state.travel, cityOpen(), during(city.fuelHours)), buyerHere: buyerHere(), commerce: commerceView(), log: state.log,
+        ledger: { ...state.ledger, days: state.accounts, today: state.ledger.today.day === now.day ? state.ledger.today : { day: now.day, earnedCents: 0, spentCents: 0 } },
       };
     },
     on: (type, handler) => bus.on(type, handler),

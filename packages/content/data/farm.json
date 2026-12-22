@@ -11,6 +11,6 @@
   "treatment": { "pricePerM3": 1.8, "hours": 48 },
   "aeratorO2": 2.2,
   "feederKg": 60,
-  "buyer": { "priceFactor": 0.88, "hours": [8, 18], "sickFactor": 0.6 },
+  "sickFactor": 0.6,
   "crateFreshnessHours": 40
 }

@@ -1,4 +1,4 @@
-import { economy, ponds, species, vehicles } from "@aqua/content";
+import { economy, market, ponds, species, vehicles } from "@aqua/content";
 import type { FarmProfile, PondDef, SpeciesDef, VehicleDef } from "@aqua/content";
 import {
   createRng, dissolvedOxygen, idealRationKg, quoteSale, stepCohort, stepMarket, stepPollution, toCalendar, MINUTES_PER_DAY,
@@ -45,6 +45,10 @@ const HOURS_PER_CAST = 0.85;
 const PONDS_PER_HELPER = 4;
 const GATE_PRICE = 0.8;
 const VILLAGE_PRICE = 0.65;
+/** Media de lo que pide y paga un pedido con contrato. */
+const CONTRACT = { kgPerDay: 9, priceFactor: 1.18 };
+/** Lo vendido en el puesto lleva de media un día en hielo. */
+const STALL_FRESHNESS = 0.85;
 const MAX_PONDS = 12;
 const CATCH_ODDS: Readonly<Record<string, number>> = { sunfish: 40, tilapia: 28, carp: 12, catfish: 12, bass: 7, gar: 1 };
 
@@ -57,6 +61,7 @@ function find<T extends { readonly id: string }>(list: readonly T[], id: string)
   if (item === undefined) throw new Error(`No existe "${id}" en los datos`);
   return item;
 }
+const CENTRAL = find(market.buyers, "central");
 
 function rollCatch(rng: Rng): { fish: SpeciesDef; kg: number } {
   let roll = rng.range(0, Object.values(CATCH_ODDS).reduce((a, b) => a + b, 0));
@@ -84,6 +89,8 @@ export function play(profile: PlayerProfile, seed: number, days: number): RunRes
   const wealthByDay: number[] = [];
   let invested = 0;
   let contractKg = 0;
+  /** Kilos que el puesto todavía puede vender de cada especie. */
+  const stallRoom = new Map<string, number>();
   const farm: Pond[] = [];
   const markets = new Map<string, MarketSlot>();
   let cash = economy.startingMoney;
@@ -101,8 +108,8 @@ export function play(profile: PlayerProfile, seed: number, days: number): RunRes
     const tempC = economy.climateC.valley[season] + rng.range(-2, 2);
     const slot = (key: string): MarketSlot => markets.get(key) ?? { backlogKg: 0, trend: 1 };
     const sell = (place: string, s: SpeciesDef, channel: "wholesale" | "retail", kg: number, factor = 1): void => {
-      const key = `${place}:${channel}:${s.id}`;
-      cash += factor * quoteSale(s, channel, kg, slot(key), season, economy.market);
+      const key = `${place}:${channel}:${s.id}`, depth = place === "central" ? CENTRAL.depth : 1;
+      cash += factor * quoteSale({ ...s, demandKgPerDay: s.demandKgPerDay * depth }, channel, kg, slot(key), season, economy.market);
       markets.set(key, { ...slot(key), backlogKg: slot(key).backlogKg + kg });
     };
     let hours = AWAKE_HOURS * profile.diligence;
@@ -110,11 +117,13 @@ export function play(profile: PlayerProfile, seed: number, days: number): RunRes
     // Salarios y mantenimiento
     cash -= helpers * economy.workerDailyWage.helper + farm.reduce((sum, p) => sum + p.def.upkeepPerDay, 0);
 
-    // Contratos: exigen camioneta, y la empresa consigue más a medida que suma estanques
+    // Pedidos: exigen camioneta, y llegan más a medida que se cumplen
     if (milestones.pickup !== undefined) {
-      const active = Math.min(economy.contracts.maxActive, Math.max(1, farm.length - 2));
-      contractKg = Math.min(contractKg + active * economy.contracts.kgPerDay, active * economy.contracts.kgPerDay * 7);
+      const active = Math.min(market.contracts.maxActive, Math.max(1, farm.length - 1));
+      contractKg = Math.min(contractKg + active * CONTRACT.kgPerDay, active * CONTRACT.kgPerDay * 7);
     }
+    // El puesto vende cada día y guarda hasta tres días de mercancía
+    for (const s of farmable) stallRoom.set(s.id, Math.min(3, (stallRoom.get(s.id) ?? 3 * s.demandKgPerDay * market.stall.demandShare) / (s.demandKgPerDay * market.stall.demandShare) + 1) * s.demandKgPerDay * market.stall.demandShare);
 
     // Alimentar
     hours -= Math.max(0, farm.length - helpers * PONDS_PER_HELPER) * 0.4;
@@ -162,10 +171,13 @@ export function play(profile: PlayerProfile, seed: number, days: number): RunRes
           const load = Math.min(kg, vehicle.cargoKg);
           const contracted = Math.min(load, contractKg);
           contractKg -= contracted;
-          cash += contracted * pond.species.price.wholesale * economy.contracts.priceFactor * sizePrice;
-          const stall = Math.min(load - contracted, pond.species.demandKgPerDay * 0.35);
-          sell("city", pond.species, "retail", stall, sizePrice);
-          sell("city", pond.species, "wholesale", load - contracted - stall, sizePrice);
+          cash += contracted * pond.species.price.wholesale * CONTRACT.priceFactor * sizePrice;
+          const free = Math.min(load - contracted, stallRoom.get(pond.species.id) ?? 0), stall = free > 8 ? free : 0;
+          stallRoom.set(pond.species.id, (stallRoom.get(pond.species.id) ?? 0) - stall);
+          cash += stall * pond.species.price.retail * (1 - market.stall.commission) * sizePrice * STALL_FRESHNESS - market.stall.rentPerDay * Math.ceil(stall / (pond.species.demandKgPerDay * market.stall.demandShare));
+          const rest = load - contracted - stall, bulk = rest >= CENTRAL.minKg ? rest * 0.6 : 0;
+          if (bulk > 0) sell("central", pond.species, "wholesale", bulk, CENTRAL.factor * sizePrice);
+          sell("city", pond.species, "wholesale", rest - bulk, sizePrice);
           cash -= tripCost(vehicle);
           hours -= tripHours(vehicle);
           kg -= load;

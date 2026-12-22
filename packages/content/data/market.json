@@ -1,0 +1,42 @@
+{
+  "buyers": [
+    { "id": "granja", "name": "Don Chuy", "channel": "wholesale", "factor": 0.88, "depth": 0.8, "hours": [8, 18], "minKg": 0, "minFresh": 0, "minSize": 0, "takesSick": true },
+    { "id": "ciudad", "name": "Pescadería La Perla", "channel": "wholesale", "factor": 1, "depth": 1, "hours": [8, 19], "minKg": 0, "minFresh": 0, "minSize": 0, "takesSick": true },
+    { "id": "central", "name": "Central de Abastos", "channel": "wholesale", "factor": 0.96, "depth": 4, "hours": [6, 14], "minKg": 80, "minFresh": 0.3, "minSize": 0, "takesSick": false },
+    { "id": "portal", "name": "Restaurante El Portal", "channel": "wholesale", "factor": 1.32, "depth": 0.22, "hours": [11, 21], "minKg": 0, "minFresh": 0.7, "minSize": 0.95, "takesSick": false }
+  ],
+  "trend": { "pull": 0.2, "noise": 0.12, "historyDays": 14 },
+  "stall": {
+    "rentPerDay": 45, "commission": 0.12, "hours": [7, 15], "capacityKg": 150, "demandShare": 0.5, "iceFactor": 1.6,
+    "levels": { "low": { "price": 0.88, "demand": 1.45 }, "fair": { "price": 1, "demand": 1 }, "high": { "price": 1.18, "demand": 0.55 } }
+  },
+  "contracts": { "maxActive": 4, "maxOffers": 4, "offerDays": 4, "offerChance": 0.6, "earlyDays": 2, "penalty": 0.25, "startReputation": 40, "deliverReputation": 5, "doneReputation": 8, "missReputation": 18, "reputationBonus": 0.15 },
+  "clients": [
+    { "id": "portal", "name": "Restaurante El Portal", "at": "portal", "species": ["tilapia", "catfish", "carp"], "kg": [12, 24], "every": [3, 4], "deliveries": [3, 4], "factor": [1.26, 1.4], "minFresh": 0.7, "minSize": 1, "afterDeliveries": 0 },
+    { "id": "perla", "name": "Pescadería La Perla", "at": "ciudad", "species": ["tilapia", "catfish", "carp"], "kg": [30, 65], "every": [5, 6], "deliveries": [3, 4], "factor": [1.12, 1.2], "minFresh": 0.5, "minSize": 0.9, "afterDeliveries": 0 },
+    { "id": "super", "name": "Súper del Valle", "at": "central", "species": ["tilapia", "catfish", "carp"], "kg": [130, 230], "every": [7, 9], "deliveries": [3, 3], "factor": [1.08, 1.16], "minFresh": 0.5, "minSize": 0.9, "afterDeliveries": 4 }
+  ],
+  "rivals": [
+    { "id": "sauces", "name": "Granja Los Sauces", "species": ["tilapia", "catfish"], "every": [10, 15], "kg": [170, 320] },
+    { "id": "esperanza", "name": "Cooperativa La Esperanza", "species": ["carp", "tilapia"], "every": [11, 16], "kg": [150, 280] }
+  ],
+  "rivalry": { "noticeDays": 3, "cityShare": 0.65, "stallDemand": 0.65, "stallDays": 3 },
+  "events": [
+    { "id": "lent", "name": "Cuaresma", "text": "Todo el pueblo come pescado: sube el precio y se vende más.", "season": "spring", "from": 8, "to": 11, "wholesale": 1.2, "retail": 1.15, "demand": 1.6 },
+    { "id": "holidays", "name": "Vacaciones de verano", "text": "Llegan familias de fuera. El mercado y el restaurante venden mucho más.", "season": "summer", "from": 4, "to": 8, "wholesale": 1, "retail": 1.1, "demand": 1.8 },
+    { "id": "feast", "name": "Fiesta de San Jacinto", "text": "Tres días de feria en la plaza. El puesto vende más que nunca.", "season": "autumn", "from": 5, "to": 7, "wholesale": 1.08, "retail": 1.2, "demand": 2.5 },
+    { "id": "christmas", "name": "Posadas y Navidad", "text": "Cenas en todas las casas: el pescado se paga mejor.", "season": "winter", "from": 8, "to": 11, "wholesale": 1.16, "retail": 1.18, "demand": 1.7 }
+  ],
+  "shocks": {
+    "dailyChance": 0.07,
+    "list": [
+      { "id": "norther", "name": "Norte en la costa", "text": "Los barcos no salen y falta pescado.", "factor": 1.25, "days": [2, 4], "species": null },
+      { "id": "sea_glut", "name": "Sobra pescado de mar", "text": "Llegó mucho y barato de la costa.", "factor": 0.8, "days": [2, 4], "species": null },
+      { "id": "ban", "name": "Veda en la presa", "text": "Escasean la lobina y el pejelagarto.", "factor": 1.35, "days": [4, 6], "species": ["bass", "gar"] }
+    ]
+  },
+  "upgrades": [
+    { "id": "silo", "name": "Silo de alimento", "description": "Guarda 900 kg más de alimento, seco y sin ratones.", "price": 1900, "buildHours": 8, "feedKg": 900, "crateKg": 0, "keep": 1, "powerPerDay": 0 },
+    { "id": "coldroom", "name": "Cuarto frío", "description": "Conserva 400 kg de cosecha doce veces más tiempo que el hielo. Con él eliges el día de vender.", "price": 5200, "buildHours": 12, "feedKg": 0, "crateKg": 400, "keep": 12, "powerPerDay": 22 }
+  ]
+}

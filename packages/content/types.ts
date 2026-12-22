@@ -84,8 +84,6 @@ export interface EconomyDef {
   readonly workerDailyWage: { readonly helper: number; readonly technician: number; readonly manager: number };
   readonly market: { readonly saturationK: number; readonly dailyRecovery: number; readonly noise: number; readonly seasonSwing: number };
   readonly regionLicense: number;
-  /** Un contrato compra una cuota fija a precio estable, fuera de la saturación del mercado. */
-  readonly contracts: { readonly kgPerDay: number; readonly priceFactor: number; readonly maxActive: number };
   readonly calendar: { readonly daysPerSeason: number; readonly seasons: readonly Season[]; readonly realSecondsPerGameHour: number };
   readonly climateC: Readonly<Record<RegionId, Readonly<Record<Season, number>>>>;
 }
@@ -137,7 +135,9 @@ export interface FarmDef {
   readonly treatment: { readonly pricePerM3: number; readonly hours: number };
   readonly aeratorO2: number;
   readonly feederKg: number;
-  readonly buyer: { readonly priceFactor: number; readonly hours: Range; readonly sickFactor: number };
+  /** Parte del precio que se paga por pescado enfermo, donde lo aceptan. */
+  readonly sickFactor: number;
+  /** Horas que dura la cosecha en hielo. */
   readonly crateFreshnessHours: number;
 }
 
@@ -150,7 +150,6 @@ export interface CityDef {
   readonly feed: { readonly bulkSacks: number; readonly bulkPrice: number };
   readonly fryFactor: number;
   readonly gearFactor: number;
-  readonly fish: { readonly priceFactor: number };
   readonly bus: { readonly price: number; readonly minutes: number; readonly hours: Range };
   readonly tow: { readonly minutes: number; readonly reserveL: number };
   readonly fryBagKg: number;
@@ -159,4 +158,63 @@ export interface CityDef {
   readonly wear: { readonly offroad: number; readonly loaded: number; readonly weakBelow: number; readonly stallPerKm: number };
   /** Consumo extra con la carga completa. */
   readonly fuelLoaded: number;
+}
+
+/** Quien compra al momento. `factor` va sobre el mayoreo y `depth` dice cuánto aguanta antes de bajar el precio. */
+export interface BuyerDef {
+  readonly id: string;
+  readonly name: string;
+  readonly channel: "wholesale" | "retail";
+  readonly factor: number;
+  readonly depth: number;
+  readonly hours: Range;
+  readonly minKg: number;
+  readonly minFresh: number;
+  /** Parte de la talla de cosecha. */
+  readonly minSize: number;
+  readonly takesSick: boolean;
+}
+export type StallLevel = "low" | "fair" | "high";
+/** Quien pide entregas periódicas a precio fijo. */
+export interface ClientDef {
+  readonly id: string;
+  readonly name: string;
+  /** Comprador en cuyo local se entrega. */
+  readonly at: string;
+  readonly species: readonly string[];
+  readonly kg: Range;
+  readonly every: Range;
+  readonly deliveries: Range;
+  readonly factor: Range;
+  readonly minFresh: number;
+  readonly minSize: number;
+  /** Entregas cumplidas con otros clientes antes de que se fije en ti. */
+  readonly afterDeliveries: number;
+}
+export interface RivalDef { readonly id: string; readonly name: string; readonly species: readonly string[]; readonly every: Range; readonly kg: Range }
+export interface MarketEventDef { readonly id: string; readonly name: string; readonly text: string; readonly season: Season; /** Días de la estación, contando desde 0. */ readonly from: number; readonly to: number; readonly wholesale: number; readonly retail: number; readonly demand: number }
+export interface ShockDef { readonly id: string; readonly name: string; readonly text: string; readonly factor: number; readonly days: Range; /** `null` = todas. */ readonly species: readonly string[] | null }
+/** Obra de almacén en la granja. */
+export interface UpgradeDef { readonly id: string; readonly name: string; readonly description: string; readonly price: number; readonly buildHours: number; readonly feedKg: number; readonly crateKg: number; /** Cuántas veces más dura la cosecha dentro. */ readonly keep: number; readonly powerPerDay: number }
+
+export interface MarketDef {
+  readonly buyers: readonly BuyerDef[];
+  readonly trend: { readonly pull: number; readonly noise: number; readonly historyDays: number };
+  readonly stall: { /** Se paga solo los días que abre con mercancía. */ readonly rentPerDay: number; readonly commission: number; readonly hours: Range; readonly capacityKg: number; /** Parte de la demanda diaria que pasa por el puesto. */ readonly demandShare: number; readonly iceFactor: number; readonly levels: Readonly<Record<StallLevel, { readonly price: number; readonly demand: number }>> };
+  readonly contracts: {
+    readonly maxActive: number; readonly maxOffers: number; readonly offerDays: number; readonly offerChance: number;
+    /** Días antes de la fecha en que ya reciben la entrega. */
+    readonly earlyDays: number;
+    /** Parte del valor de la entrega que se cobra por fallar. */
+    readonly penalty: number;
+    readonly startReputation: number; readonly deliverReputation: number; readonly doneReputation: number; readonly missReputation: number;
+    /** Lo que sube el precio con la confianza al máximo. */
+    readonly reputationBonus: number;
+  };
+  readonly clients: readonly ClientDef[];
+  readonly rivals: readonly RivalDef[];
+  readonly rivalry: { readonly noticeDays: number; readonly cityShare: number; readonly stallDemand: number; readonly stallDays: number };
+  readonly events: readonly MarketEventDef[];
+  readonly shocks: { readonly dailyChance: number; readonly list: readonly ShockDef[] };
+  readonly upgrades: readonly UpgradeDef[];
 }

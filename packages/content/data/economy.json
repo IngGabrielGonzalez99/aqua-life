@@ -6,7 +6,6 @@
   "workerDailyWage": { "helper": 120, "technician": 240, "manager": 450 },
   "market": { "saturationK": 0.55, "dailyRecovery": 0.35, "noise": 0.08, "seasonSwing": 0.15 },
   "regionLicense": 250000,
-  "contracts": { "kgPerDay": 45, "priceFactor": 0.95, "maxActive": 6 },
   "calendar": { "daysPerSeason": 12, "seasons": ["spring", "summer", "autumn", "winter"], "realSecondsPerGameHour": 45 },
   "climateC": { "valley": { "spring": 26, "summer": 30, "autumn": 26, "winter": 22 }, "highlands": { "spring": 14, "summer": 17, "autumn": 13, "winter": 9 } }
 }

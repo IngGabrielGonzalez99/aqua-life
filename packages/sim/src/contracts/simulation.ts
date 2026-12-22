@@ -1,4 +1,4 @@
-import type { Season } from "@aqua/content";
+import type { Season, StallLevel } from "@aqua/content";
 import type { CalendarDate } from "../core/clock.ts";
 import type { DeathCause } from "../aquaculture/farm.ts";
 import type { Stage, WaterState } from "../aquaculture/growth.ts";
@@ -15,10 +15,10 @@ export interface Simulation {
   snapshot(): GameSnapshot;
   /** Dinero que daría vender ahora esas piezas, en centavos. */
   quoteCatch(stackIds: readonly string[]): number;
-  /** Dinero que daría hoy el acopiador por esa parte de las cajas, antes de descontar el crédito. */
-  quoteCrates(share: number): number;
-  /** Lo que pagaría la pescadería de la ciudad por esa parte de la mochila o de la carga de un vehículo. */
-  quoteCity(from: string, share: number): number;
+  /** Lo que pagaría un comprador ahora mismo, antes de descontar el crédito, o por qué no compra. */
+  quoteSale(buyerId: string, from: GoodsPlace, shares: SaleShares): SaleQuote;
+  /** Precios, noticias, pedidos y almacén. Se calcula al pedirlo: es para las pantallas, no para cada cuadro. */
+  market(): MarketView;
   on<K extends keyof GameEvents>(type: K, handler: (event: GameEvents[K]) => void): () => void;
   save(): SaveFile;
 }
@@ -37,7 +37,18 @@ export type CommandError =
   | "nothing_to_do"
   | "no_credit"
   | "no_fuel"
-  | "no_vehicle";
+  | "no_vehicle"
+  | "sick"
+  | "not_fresh"
+  | "too_small"
+  | "too_little"
+  | "too_many";
+
+/** Dónde está la mercancía: "farm" (junto a la bodega), "pack" (mochila) o el identificador de un vehículo. */
+export type GoodsPlace = string;
+/** Parte de cada especie que se vende, de 0 a 1. Lo que no aparece no se vende. */
+export type SaleShares = Readonly<Record<string, number>>;
+export interface SaleQuote { readonly cents: number; readonly kg: number; readonly refused: CommandError | null }
 
 /** Punto del mundo. Lo mide y lo interpreta el cliente; las reglas solo lo guardan. */
 export interface Place { readonly x: number; readonly z: number; readonly yaw: number }
@@ -73,7 +84,6 @@ export interface Commands {
   "farm.fillFeeder": { readonly siteId: string };
   "farm.setFeeder": { readonly siteId: string; readonly hours: readonly number[]; readonly ration: number };
   "farm.harvest": { readonly siteId: string; readonly share: number };
-  "farm.sellCrates": { readonly share: number };
   "vehicle.buy": { readonly vehicleId: string; /** Dónde lo entregan. */ readonly at: Place };
   "vehicle.board": { readonly vehicleId: string };
   "vehicle.leave": { readonly at: Place };
@@ -94,12 +104,22 @@ export interface Commands {
   "city.buyFeed": { readonly sacks: number; readonly vehicleId: string | null };
   "city.buyFry": { readonly speciesId: string; readonly count: number; readonly vehicleId: string | null };
   "city.buy": { readonly itemId: string; readonly vehicleId: string | null };
-  /** `from` es "pack" o el vehículo que trae la cosecha. */
-  "city.sellFish": { readonly from: string; readonly share: number };
+  /** Obra de almacén: la levantan en la granja. */
+  "city.order": { readonly upgradeId: string };
+  "market.sell": { readonly buyerId: string; readonly from: GoodsPlace; readonly shares: SaleShares };
+  "contract.sign": { readonly offerId: string };
+  "contract.deliver": { readonly contractId: string; readonly vehicleId: string };
+  /** Renta un puesto en el mercado. La persona que lo atiende cobra comisión. */
+  "stall.rent": Record<string, never>;
+  /** Solo se deja vacío. */
+  "stall.quit": Record<string, never>;
+  "stall.stock": { readonly vehicleId: string; readonly speciesId: string; readonly kg: number };
+  "stall.takeBack": { readonly vehicleId: string };
+  "stall.setPrice": { readonly level: StallLevel };
   "travel.bus": { readonly to: "city" | "valley" };
   "world.place": { readonly at: Place; readonly inCity: boolean };
 }
-/** "feed", "crates" o el identificador de un equipo de estanque. */
+/** "feed", "crates", "crates:especie" o el identificador de un equipo de estanque. */
 export type CargoKind = string;
 
 export type TimeSpeed = 0 | 1 | 3 | 6;
@@ -124,6 +144,13 @@ export interface GameEvents {
   "farm.fryLost": { readonly count: number };
   "farm.harvested": { readonly siteId: string; readonly speciesId: string; readonly count: number; readonly kg: number; readonly fry: number; readonly costCents: number };
   "farm.creditPaid": { readonly cents: number };
+  "market.shock": { readonly id: string };
+  "market.rivalSold": { readonly rivalId: string; readonly speciesId: string; readonly kg: number };
+  "contract.offered": { readonly clientId: string };
+  "contract.delivered": { readonly clientId: string; readonly cents: number; readonly finished: boolean };
+  "contract.missed": { readonly clientId: string; readonly penaltyCents: number; readonly cancelled: boolean };
+  "stall.closed": { readonly kg: number; readonly netCents: number };
+  "upgrade.ready": { readonly upgradeId: string };
   "vehicle.bought": { readonly vehicleId: string };
   "vehicle.stalled": { readonly vehicleId: string };
   "vehicle.empty": { readonly vehicleId: string };
@@ -131,7 +158,38 @@ export interface GameEvents {
   "inventory.changed": { readonly usedKg: number; readonly capacityKg: number };
 }
 
-export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle";
+export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle" | "stall" | "penalty";
+
+export interface DealView { readonly id: string; readonly clientId: string; readonly client: string; /** Comprador en cuyo local se entrega. */ readonly at: string; readonly speciesId: string; readonly kg: number; readonly every: number; readonly deliveries: number; readonly minG: number; readonly minFresh: number; readonly centsPerKg: number }
+export interface OfferView extends DealView { readonly expiresInDays: number }
+export interface ContractView extends DealView { readonly dueInDays: number; readonly done: number; readonly missed: number; /** Ya reciben la siguiente entrega. */ readonly open: boolean }
+export interface StallView { readonly level: StallLevel; readonly crates: readonly CrateView[]; readonly kg: number; readonly capacityKg: number; readonly todayCents: number; readonly todayKg: number; readonly last: { readonly day: number; readonly kg: number; readonly salesCents: number; readonly feesCents: number } | null }
+export interface UpgradeView { readonly id: string; readonly ready: boolean; readonly progress: number; readonly hoursLeft: number }
+/** Lo del comercio que se ve o se avisa todo el tiempo. */
+export interface CommerceView { readonly contracts: readonly ContractView[]; readonly offers: number; readonly stall: StallView | null; readonly upgrades: readonly UpgradeView[]; readonly coldKg: number }
+export interface MarketNews { readonly kind: "event" | "shock" | "rival"; readonly title: string; readonly text: string; /** 0 = hoy. */ readonly inDays: number; readonly lastDays: number; readonly good: boolean; readonly speciesId: string | null }
+export interface PriceView {
+  readonly speciesId: string;
+  /** Mayoreo de hoy, en pesos por kilo. */
+  readonly today: number;
+  /** Respecto al precio normal de la especie. */
+  readonly level: number;
+  readonly history: readonly number[];
+  /** Lo que paga cada comprador hoy por el siguiente kilo fresco y de talla, con lo que ya compró. */
+  readonly buyers: Readonly<Record<string, number>>;
+  readonly stall: number;
+  /** Kilos que vendería hoy un puesto a precio justo. */
+  readonly stallKg: number;
+}
+export interface MarketView {
+  readonly prices: readonly PriceView[];
+  readonly news: readonly MarketNews[];
+  readonly offers: readonly OfferView[];
+  readonly reputation: Readonly<Record<string, number>>;
+  readonly delivered: number;
+}
+/** Un día de cuentas, en centavos. */
+export interface DayAccount { readonly day: number; readonly sales: Readonly<Record<string, number>>; readonly costs: Readonly<Partial<Record<MoneyReason, number>>>; readonly kg: number }
 
 export type HandsView = { readonly kind: "feed"; readonly kg: number } | { readonly kind: "fry"; readonly speciesId: string; readonly count: number; /** Horas que aguantan sin bajas. */ readonly hoursLeft: number };
 export interface CrateView { readonly id: string; readonly speciesId: string; readonly kg: number; readonly avgG: number; readonly freshness: number; readonly sick: boolean }
@@ -219,6 +277,7 @@ export interface GameSnapshot {
   readonly travel: TravelView;
   /** El acopiador compra en la granja en este momento. */
   readonly buyerHere: boolean;
+  readonly commerce: CommerceView;
   readonly log: Readonly<Record<string, CatchRecord>>;
   readonly ledger: Ledger;
 }
@@ -241,6 +300,8 @@ export interface Ledger {
   readonly spentCents: number;
   readonly soldKg: number;
   readonly today: { readonly day: number; readonly earnedCents: number; readonly spentCents: number };
+  /** Los últimos días con movimiento. */
+  readonly days: readonly DayAccount[];
 }
 
 export type FishingState =

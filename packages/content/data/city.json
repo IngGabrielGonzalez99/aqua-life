@@ -6,7 +6,6 @@
   "feed": { "bulkSacks": 8, "bulkPrice": 150 },
   "fryFactor": 0.85,
   "gearFactor": 0.88,
-  "fish": { "priceFactor": 1 },
   "bus": { "price": 15, "minutes": 50, "hours": [6, 21] },
   "tow": { "minutes": 45, "reserveL": 1.5 },
   "fryBagKg": 8,
