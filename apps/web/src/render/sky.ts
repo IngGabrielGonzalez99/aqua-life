@@ -1,0 +1,145 @@
+import { BackSide, Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from "three";
+import type { Scene } from "three";
+import type { Weather } from "@aqua/sim";
+
+const { lerp, smoothstep, damp } = MathUtils;
+
+interface Mood { readonly sun: string; readonly power: number; readonly skyLow: string; readonly skyMid: string; readonly skyHigh: string; readonly ambient: string; readonly ground: string; readonly fill: number; readonly fog: string }
+/** Claves de luz a lo largo del día. Se interpola entre las dos más cercanas. */
+const MOODS: readonly (readonly [hour: number, mood: Mood])[] = [
+  [0, { sun: "#7f9bd0", power: 0.75, skyLow: "#16253a", skyMid: "#0f1b30", skyHigh: "#070d1c", ambient: "#435c88", ground: "#1d2430", fill: 0.95, fog: "#142235" }],
+  [4.8, { sun: "#7f9bd0", power: 0.6, skyLow: "#2a3550", skyMid: "#18263f", skyHigh: "#0b1428", ambient: "#4a608a", ground: "#22283a", fill: 0.95, fog: "#1f2c42" }],
+  [6, { sun: "#ff9f63", power: 1.7, skyLow: "#f0a878", skyMid: "#a99aa6", skyHigh: "#4d6d92", ambient: "#93a0b8", ground: "#5a4a3c", fill: 1.05, fog: "#c9a48e" }],
+  [7.6, { sun: "#ffd19a", power: 3.7, skyLow: "#e9cfa6", skyMid: "#a5bccb", skyHigh: "#4f81ad", ambient: "#a9c3d6", ground: "#6d5a3a", fill: 1.2, fog: "#cfc3ac" }],
+  [12, { sun: "#fff0d6", power: 4.4, skyLow: "#cfdcdc", skyMid: "#86b3cf", skyHigh: "#3a78b0", ambient: "#b4d0e4", ground: "#73684a", fill: 1.3, fog: "#bccbcd" }],
+  [16.3, { sun: "#ffdba6", power: 4.2, skyLow: "#e6cfa4", skyMid: "#9dbac6", skyHigh: "#447aa6", ambient: "#a9c3d6", ground: "#6d5a3a", fill: 1.25, fog: "#d2c4a6" }],
+  [18.2, { sun: "#ff9e52", power: 3.3, skyLow: "#f5b368", skyMid: "#c39c8b", skyHigh: "#486690", ambient: "#9aa4bc", ground: "#6a4c34", fill: 1.05, fog: "#dcab78" }],
+  [19.3, { sun: "#e8695a", power: 0.9, skyLow: "#c9725a", skyMid: "#6d5a7c", skyHigh: "#23345a", ambient: "#6b7598", ground: "#3d3440", fill: 0.95, fog: "#80606a" }],
+  [20.4, { sun: "#7f9bd0", power: 0.6, skyLow: "#26385a", skyMid: "#16243e", skyHigh: "#0a1226", ambient: "#4a608a", ground: "#20273a", fill: 0.95, fog: "#1d2a42" }],
+  [24, { sun: "#7f9bd0", power: 0.75, skyLow: "#16253a", skyMid: "#0f1b30", skyHigh: "#070d1c", ambient: "#435c88", ground: "#1d2430", fill: 0.95, fog: "#142235" }],
+];
+const COLOR_KEYS = ["sun", "skyLow", "skyMid", "skyHigh", "ambient", "ground", "fog"] as const;
+type MoodColors = Record<(typeof COLOR_KEYS)[number], Color>;
+const PARSED = MOODS.map(([hour, m]) => ({ hour, power: m.power, fill: m.fill, colors: Object.fromEntries(COLOR_KEYS.map((k) => [k, new Color(m[k])])) as MoodColors }));
+
+interface WeatherLook { readonly cover: number; readonly dim: number; readonly fog: number; readonly rain: number; readonly wind: number }
+const LOOKS: Readonly<Record<Weather, WeatherLook>> = {
+  clear: { cover: 0.32, dim: 0, fog: 0.0052, rain: 0, wind: 0.45 },
+  cloudy: { cover: 0.72, dim: 0.5, fog: 0.0072, rain: 0, wind: 0.7 },
+  rain: { cover: 0.92, dim: 0.74, fog: 0.0125, rain: 0.7, wind: 0.95 },
+  storm: { cover: 1, dim: 0.86, fog: 0.0155, rain: 1, wind: 1.6 },
+  fog: { cover: 0.6, dim: 0.55, fog: 0.032, rain: 0, wind: 0.12 },
+};
+const OVERCAST = new Color("#8d989c");
+
+const fragmentShader = /* glsl */ `
+  uniform vec3 uSun, uLow, uMid, uHigh, uSunColor; uniform float uCover, uTime, uNight, uFlash; varying vec3 vDir;
+  float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+  float fbm(vec2 p){ return noise(p)*.5+noise(p*2.03+3.)*.27+noise(p*4.1+7.)*.15+noise(p*8.3)*.08; }
+  void main(){
+    vec3 n=normalize(vDir); float h=max(n.y,0.);
+    vec3 c=mix(uLow,uMid,smoothstep(0.,.2,h)); c=mix(c,uHigh,smoothstep(.12,.75,h));
+    float g=max(dot(n,uSun),0.); float clear=1.-uCover*.8;
+    c+=uSunColor*(pow(g,8.)*.16+pow(g,70.)*.3)*clear*(1.-uNight*.7);
+    c+=uSunColor*smoothstep(mix(.99955,.99975,uNight),.9999,g)*mix(3.5,1.6,uNight)*clear;
+    if(uNight>.01){ vec2 s=vec2(atan(n.z,n.x)*58.,n.y*90.); vec2 i=floor(s); float r=hash(i); float d=length(fract(s)-.5-(vec2(hash(i+3.),hash(i+5.))-.5)*.6);
+      c+=vec3(.85,.9,1.)*step(.955,r)*smoothstep(.13,.02,d)*(.55+.45*sin(uTime*1.7+r*90.))*uNight*clear*smoothstep(.03,.2,h); }
+    if(n.y>.015){ vec2 p=n.xz/(n.y+.16)*1.35+uTime*vec2(.006,.003); float f=fbm(p); float a=smoothstep(1.02-uCover*.78,1.28-uCover*.72,f+.28)*smoothstep(.015,.16,n.y);
+      float lit=clamp((f-fbm(p+uSun.xz*.14))*3.2+.55,0.,1.); vec3 cloud=mix(mix(uMid,uHigh,.35)*.8,mix(uLow,vec3(1.),.35)*1.05,lit); cloud=mix(cloud,cloud*.62,smoothstep(.8,1.,uCover)); c=mix(c,cloud,a*.88); }
+    c+=vec3(.7,.78,1.)*uFlash;
+    gl_FragColor=vec4(c,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+
+export class Sky {
+  readonly fog = new FogExp2("#cfc3ac", 0.0052);
+  readonly sunDirection = new Vector3();
+  readonly sunColor = new Color();
+  readonly ambient = new Color();
+  readonly sun = new DirectionalLight();
+  /** 0 de día, 1 de noche cerrada. */
+  night = 0;
+  rain = 0;
+  wind = 0.45;
+  readonly #hemi = new HemisphereLight();
+  readonly #dome: Mesh<SphereGeometry, ShaderMaterial>;
+  readonly #colors = Object.fromEntries(COLOR_KEYS.map((k) => [k, new Color()])) as MoodColors;
+  #cover = 0.32;
+  #dim = 0;
+  #density = 0.0052;
+  #flash = 0;
+
+  constructor(scene: Scene) {
+    scene.fog = this.fog;
+    this.#dome = new Mesh(new SphereGeometry(700, 32, 20), new ShaderMaterial({
+      side: BackSide, depthWrite: false, fog: false, fragmentShader,
+      vertexShader: "varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      uniforms: { uSun: { value: this.sunDirection }, uLow: { value: this.#colors.skyLow }, uMid: { value: this.#colors.skyMid }, uHigh: { value: this.#colors.skyHigh }, uSunColor: { value: this.#colors.sun }, uCover: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 }, uFlash: { value: 0 } },
+    }));
+    this.#dome.renderOrder = -1;
+    this.#dome.frustumCulled = false;
+    const { sun } = this;
+    sun.castShadow = true;
+    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 190 });
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.045;
+    scene.add(this.#dome, this.#hemi, sun, sun.target);
+  }
+
+  flash(): void { this.#flash = 1; }
+
+  /** Salta al clima actual sin transición, al cargar o despertar. */
+  snap(weather: Weather): void {
+    const look = LOOKS[weather];
+    this.#cover = look.cover; this.#dim = look.dim; this.#density = look.fog; this.rain = look.rain; this.wind = look.wind;
+  }
+
+  update(dt: number, time: number, hour: number, weather: Weather, focus: Vector3, cameraPosition: Vector3): void {
+    const look = LOOKS[weather];
+    this.#cover = damp(this.#cover, look.cover, 0.35, dt);
+    this.#dim = damp(this.#dim, look.dim, 0.35, dt);
+    this.#density = damp(this.#density, look.fog, 0.35, dt);
+    this.rain = damp(this.rain, look.rain, 0.5, dt);
+    this.wind = damp(this.wind, look.wind, 0.5, dt);
+    this.#flash = Math.max(0, this.#flash - dt * 3.5);
+
+    const next = PARSED.findIndex((m) => m.hour > hour), b = PARSED[next] ?? PARSED.at(-1), a = PARSED[next - 1] ?? b;
+    if (a === undefined || b === undefined) return;
+    const t = b.hour === a.hour ? 0 : (hour - a.hour) / (b.hour - a.hour);
+    for (const key of COLOR_KEYS) this.#colors[key].copy(a.colors[key]).lerp(b.colors[key], t);
+    this.night = 1 - smoothstep(hour, 5, 6.6) + smoothstep(hour, 18.9, 20.4);
+
+    // El sol sale por el este (+x) y cruza por el norte del lago; de noche la luna recorre el mismo arco
+    const day = hour >= 5.6 && hour < 19.6;
+    const arc = day ? (hour - 5.6) / 14 : ((hour + 24 - 19.6) % 24) / 10;
+    const angle = arc * Math.PI;
+    this.sunDirection.set(Math.cos(angle), Math.max(0.09, Math.sin(angle) * 0.88), -0.5 + 0.15 * Math.sin(angle)).normalize();
+
+    const greyness = this.#dim * (1 - 0.75 * this.night), dark = lerp(1, 0.72, greyness);
+    for (const key of ["skyLow", "skyMid", "skyHigh", "fog"] as const) this.#colors[key].lerp(OVERCAST, greyness * (key === "skyHigh" ? 0.65 : 0.72)).multiplyScalar(dark);
+    const horizon = smoothstep(Math.abs(hour - 5.6), 0, 0.35) * smoothstep(Math.abs(hour - 19.6), 0, 0.35);
+    const power = lerp(a.power, b.power, t) * (1 - this.#dim * 0.86) * horizon;
+    this.sun.color.copy(this.#colors.sun);
+    this.sun.intensity = power;
+    this.sunColor.copy(this.#colors.sun).multiplyScalar(power * 0.32);
+    this.#hemi.color.copy(this.#colors.ambient);
+    this.#hemi.groundColor.copy(this.#colors.ground);
+    this.#hemi.intensity = lerp(a.fill, b.fill, t) * (1 + 0.25 * greyness) + this.#flash * 3;
+    this.ambient.copy(this.#colors.ambient).multiplyScalar(this.#hemi.intensity * 0.55);
+    this.fog.color.copy(this.#colors.fog);
+    this.fog.density = this.#density;
+
+    // La sombra sigue al jugador en pasos de un texel para que los bordes no tiemblen
+    const texel = 60 / this.sun.shadow.mapSize.x * 8, x = Math.round(focus.x / texel) * texel, z = Math.round(focus.z / texel) * texel;
+    this.sun.target.position.set(x, 0, z);
+    this.sun.position.copy(this.sunDirection).multiplyScalar(90).add(this.sun.target.position);
+    this.#dome.position.copy(cameraPosition);
+    const u = this.#dome.material.uniforms;
+    if (u["uCover"]) u["uCover"].value = this.#cover;
+    if (u["uTime"]) u["uTime"].value = time;
+    if (u["uNight"]) u["uNight"].value = this.night;
+    if (u["uFlash"]) u["uFlash"].value = this.#flash * 0.5;
+  }
+}
