@@ -1,4 +1,4 @@
-import { farm as farmDef, items } from "@aqua/content";
+import { city, farm as farmDef, items, vehicles } from "@aqua/content";
 import type { GameSnapshot } from "@aqua/sim";
 import { money } from "./dom.ts";
 import { isEating } from "./farm-panels.ts";
@@ -9,6 +9,20 @@ const price = (id: string): number => (items.find((item) => item.id === id)?.pri
 
 interface FarmGoal extends Goal { readonly urgent: boolean }
 
+const vehiclePrice = (id: string): number => (vehicles.find((v) => v.id === id)?.price ?? 0) * 100;
+
+/** Lo que pide el vehículo, y después el siguiente que conviene comprar. */
+function travelGoal(s: GameSnapshot): FarmGoal | null {
+  const { travel } = s, riding = travel.vehicles.find((v) => v.id === travel.driving), has = (id: string): boolean => travel.vehicles.some((v) => v.id === id);
+  if (riding && riding.tankL > 0 && riding.fuelL < 0.7) return { title: "Carga combustible", text: riding.fuelL <= 0 ? "Se acabó. Bájate y pide la grúa desde la libreta, en Vehículos." : `Queda ${riding.fuelL.toFixed(1)} L. La gasolinera está a la entrada de ${city.name}.`, urgent: true, progress: null };
+  if (riding && riding.cargo.sacks > 0) return { title: "Lleva la carga a la bodega", text: "Estaciónate junto al cobertizo y presiona C para descargar.", urgent: true, progress: null };
+  if (!travel.visitedCity) return { title: `Conoce ${city.name}`, text: `Toma la bicicleta del patio, o el autobús, y sigue el camino hacia el este. Allá el alimento cuesta menos y pagan más.`, urgent: false, progress: null };
+  const next = has("motorcycle") || has("pickup") ? (has("pickup") ? null : "pickup") : "motorcycle";
+  if (!next) return null;
+  const cost = vehiclePrice(next), enough = s.moneyCents >= cost;
+  return { title: next === "pickup" ? "Ahorra para la camioneta" : "Ahorra para la motocicleta", text: enough ? "Ya te alcanza. La venden en Vehículos Robles, a la entrada de la ciudad." : `${next === "pickup" ? "Carga cosechas enteras y alimento de mayoreo." : "Lleva tres costales y llega en la mitad del tiempo."} Llevas ${money(s.moneyCents)} de ${money(cost)}.`, urgent: false, progress: Math.min(1, s.moneyCents / cost) };
+}
+
 /** El primer lote se guía paso a paso; después solo se avisa de lo que no puede esperar. */
 function farmGoal(s: GameSnapshot): FarmGoal | null {
   const { hands, ponds, storeKg, crates } = s.farm, step = (title: string, text: string, urgent = true, progress: number | null = null): FarmGoal => ({ title, text, urgent, progress });
@@ -17,7 +31,7 @@ function farmGoal(s: GameSnapshot): FarmGoal | null {
     const ready = ponds.find((p) => p.phase === "ready" && !p.lot), building = ponds.find((p) => p.phase === "building");
     return ready ? step("Suelta los alevines", `Llévalos al ${ready.name.toLowerCase()}. Quedan ${Math.floor(hands.hoursLeft)} horas de oxígeno en la bolsa.`) : step("Los alevines necesitan agua", building ? `El estanque estará listo en ${Math.ceil(building.hoursLeft)} horas.` : "No tienes un estanque libre donde soltarlos.");
   }
-  if (crates.length > 0) return step("Vende la cosecha", `Don Chuy compra junto a su camioneta, en el camino, de ${farmDef.buyer.hours[0]}:00 a ${farmDef.buyer.hours[1]}:00.`);
+  if (crates.length > 0) return step("Vende la cosecha", `Don Chuy compra junto a su camioneta, en el camino, de ${farmDef.buyer.hours[0]}:00 a ${farmDef.buyer.hours[1]}:00.${s.travel.vehicles.some((v) => v.capacityKg > 30) ? ` En ${city.name} pagan más.` : ""}`);
   const active = ponds.filter((p) => p.phase === "ready"), lots = active.filter((p) => p.lot), building = ponds.find((p) => p.phase === "building");
   if (active.length === 0 && !building) {
     const old = ponds.find((p) => p.siteId === "site_old"), cost = old?.phase === "wild" ? old.price * 100 : 0;
@@ -42,11 +56,14 @@ export function currentGoal(s: GameSnapshot): Goal {
   if (s.ledger.soldKg === 0) return s.inventory.catch.length === 0
     ? { title: "Junta algo para vender", text: "Guarda lo que pesques en la mochila.", progress: null }
     : { title: "Vende tu pesca", text: "Doña Meche compra en el puesto del camino, de 6:00 a 20:00.", progress: null };
-  const farm = farmGoal(s);
+  const farm = farmGoal(s), travel = travelGoal(s);
+  if (travel?.urgent) return travel;
   if (farm?.urgent) return farm;
   if (s.gear.rodId === "rod_basic" && s.farm.ponds.every((p) => p.phase === "wild")) return saving("rod_fiber", "Estrena una caña de fibra", "Llega más lejos y aguanta más.");
   if (farm) return farm;
+  if (travel && !s.travel.visitedCity) return travel;
   if (s.gear.backpackId === null) return saving("pack_large", "Consigue la mochila con hielera", "El pescado fresco vale más.");
+  if (travel) return travel;
   if (s.gear.rodId === "rod_fiber") return saving("rod_carbon", "Ahorra para la caña de carbono", "La necesitas para los peces grandes.");
   if (s.log["gar"] === undefined) return { title: "Encuentra al pejelagarto", text: "Sale en lo hondo, entre las 17:00 y las 23:00. Prueba con el señuelo.", progress: null };
   if (caught < 6) return { title: "Completa la libreta", text: `Conoces ${caught} de las 6 especies del lago. Cambia de hora, de fondo y de carnada.`, progress: caught / 6 };

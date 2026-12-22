@@ -1,6 +1,7 @@
 import { Box3, DirectionalLight, Group, HemisphereLight, OrthographicCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderTarget } from "three";
 import type { Object3D, WebGLRenderer } from "three";
 import { items, species } from "@aqua/content";
+import { vehicleModel } from "../vehicles/models.ts";
 import { backpackModel } from "../character/character.ts";
 import { Rod } from "../character/rod.ts";
 import { createFish } from "../fishing/fish-model.ts";
@@ -47,7 +48,7 @@ export function renderThumbnails(renderer: WebGLRenderer): ReadonlyMap<string, s
   canvas.width = W;
   canvas.height = H;
   if (context === null) return out;
-  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")]];
+  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")], ...["bicycle", "motorcycle", "pickup"].map((id): [string, Object3D] => { const { root } = vehicleModel(id); root.rotation.set(0.2, 0.95, 0); return [id, new Group().add(root)]; })];
   for (const [id, model] of models) {
     scene.add(model);
     model.updateMatrixWorld(true);

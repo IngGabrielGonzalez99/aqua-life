@@ -1,17 +1,20 @@
 import { economy, fishing, items, species } from "@aqua/content";
 import type { ItemDef } from "@aqua/content";
-import type { CommandError, GameSnapshot, Simulation } from "@aqua/sim";
+import type { CommandError, GameSnapshot, Place, Simulation, VehicleView } from "@aqua/sim";
 import { DEFAULTS } from "../app/settings.ts";
 import type { Settings } from "../app/settings.ts";
 import { h, money, weight } from "./dom.ts";
 import { FarmPanels } from "./farm-panels.ts";
+import type { PanelKit } from "./farm-panels.ts";
+import { TravelPanels } from "./travel-panels.ts";
+import type { ShopId } from "../world/city.ts";
 
 const NAMES = new Map(species.map((s) => [s.id, s.name]));
 const LAKE_SPECIES = species.filter((s) => fishing.bite[s.id] !== undefined);
 const SEASONS = { spring: "Primavera", summer: "Verano", autumn: "Otoño", winter: "Invierno" } as const;
 const freshnessWord = (f: number): string => (f > 0.8 ? "Recién sacado" : f > 0.5 ? "Fresco" : f > 0.2 ? "Pierde frescura" : "Ya casi no sirve");
 const hourRange = ([a, b]: readonly [number, number]): string => `de ${a}:00 a ${b}:00`;
-const ERRORS: Readonly<Partial<Record<CommandError, string>>> = { closed: "El puesto ya cerró. Abre a las 6:00.", not_enough_money: "Todavía no te alcanza.", already_owned: "Ya tienes una igual o mejor.", not_enough_space: "No hay espacio para tanto.", hands_full: "Tienes las manos ocupadas.", too_soon: "Hay que esperar un poco más.", no_credit: "La cooperativa ya no te fía hasta la próxima cosecha." };
+const ERRORS: Readonly<Partial<Record<CommandError, string>>> = { closed: "A esta hora está cerrado.", not_enough_money: "Todavía no te alcanza.", already_owned: "Ya tienes una igual o mejor.", not_enough_space: "No hay espacio para tanto.", hands_full: "Tienes las manos ocupadas.", too_soon: "Hay que esperar un poco más.", no_vehicle: "Pesa demasiado para llevarlo a pie: acerca un vehículo.", no_fuel: "No tiene combustible.", nothing_to_do: "No hay nada que hacer ahí.", no_credit: "La cooperativa ya no te fía hasta la próxima cosecha." };
 
 export interface PanelHost {
   readonly sim: () => Simulation;
@@ -24,16 +27,24 @@ export interface PanelHost {
   toTitle(): void;
   resolveCatch(keep: boolean): void;
   sound(name: "tap" | "paper" | "refuse"): void;
-  farmSound(name: "thud" | "dig" | "bag"): void;
+  farmSound(name: "thud" | "dig" | "bag" | "fuel" | "wrench" | "horn"): void;
   /** Cierra el panel y arroja el alimento. */
   feed(siteId: string, kg: number): void;
   stock(siteId: string): void;
   harvest(siteId: string, share: number): void;
   poured(siteId: string): void;
+  /** Vehículo propio estacionado cerca del jugador, para cargarle lo que compre. */
+  vehicleNear(): VehicleView | null;
+  /** El vehículo está junto a la bodega. */
+  shedNear(vehicleId: string): boolean;
+  playerAt(): Place;
+  /** Lugar libre donde entregan un vehículo nuevo. */
+  delivery(): Place;
+  tow(vehicleId: string): void;
 }
 
-export type PanelName = "shop" | "notebook" | "menu" | "pond" | "buyer";
-export type BookTab = "pack" | "fish" | "ponds" | "accounts" | "calendar";
+export type PanelName = "shop" | "notebook" | "menu" | "pond" | "buyer" | "city" | "cargo";
+export type BookTab = "pack" | "fish" | "ponds" | "vehicles" | "map" | "accounts" | "calendar";
 
 /** Paneles que pausan el juego. Se redibujan completos: son pequeños y así nunca muestran datos viejos. */
 export class Panels {
@@ -43,23 +54,30 @@ export class Panels {
   #shopTab: "sell" | "buy" | "farm" = "sell";
   #bookTab: BookTab = "pack";
   readonly #farm: FarmPanels;
+  readonly #travel: TravelPanels;
   #menuTab: "options" | "controls" = "options";
   readonly #unselected = new Set<string>();
   #message = "";
 
   constructor(host: PanelHost) {
     this.#host = host;
-    this.#farm = new FarmPanels({ host, run: (r) => this.#run(r), redraw: () => { this.#draw(); }, picture: (id, name) => this.#picture(id, name), close: (text) => this.#close(text), itemRow: (id, s) => { const item = items.find((i) => i.id === id); return item ? this.#itemRow(item, s) : h("div"); }, message: () => this.#message });
+    const kit: PanelKit = { host, run: (r) => this.#run(r), redraw: () => { this.#draw(); }, picture: (id, name) => this.#picture(id, name), close: (text) => this.#close(text), itemRow: (id, s) => { const item = items.find((i) => i.id === id); return item ? this.#itemRow(item, s) : h("div"); }, message: () => this.#message };
+    this.#farm = new FarmPanels(kit);
+    this.#travel = new TravelPanels(kit);
   }
 
   /** Hoja de un estanque o terreno. */
   showPond(siteId: string): void { this.#farm.open(siteId); this.show("pond"); }
+
+  showCity(shop: ShopId): void { this.#travel.shop = shop; this.show("city"); }
+  showCargo(vehicleId: string): void { this.#travel.vehicleId = vehicleId; this.show("cargo"); }
 
   show(name: PanelName, bookTab?: BookTab): void {
     this.open = name;
     this.#message = "";
     this.#unselected.clear();
     this.#farm.reset();
+    this.#travel.reset();
     if (bookTab) this.#bookTab = bookTab;
     if (name === "shop") this.#shopTab = this.#host.sim().snapshot().inventory.catch.length > 0 ? "sell" : this.#shopTab === "sell" ? "buy" : this.#shopTab;
     this.#host.sound("paper");
@@ -71,7 +89,7 @@ export class Panels {
   #draw(first = false): void {
     if (this.open === null) return;
     const s = this.#host.sim().snapshot(), focused = document.activeElement?.getAttribute("data-focus"), scroll = this.root.querySelector(".body")?.scrollTop ?? 0;
-    const panel = this.open === "shop" ? this.#shop(s) : this.open === "notebook" ? this.#notebook(s) : this.open === "pond" ? this.#farm.pond(s) : this.open === "buyer" ? this.#farm.buyer(s) : this.#menu();
+    const panel = this.open === "shop" ? this.#shop(s) : this.open === "notebook" ? this.#notebook(s) : this.open === "pond" ? this.#farm.pond(s) : this.open === "buyer" ? this.#farm.buyer(s) : this.open === "city" ? this.#travel.draw(s) : this.open === "cargo" ? this.#travel.cargo(s) : this.#menu();
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
     const layer = h("div", { class: "panel-layer", onclick: (e) => { if (e.target === layer) this.#host.close(); }, onkeydown: (e) => { this.#trapFocus(e as KeyboardEvent, panel); } }, panel);
@@ -146,9 +164,9 @@ export class Panels {
   }
 
   #notebook(s: GameSnapshot): HTMLElement {
-    const body = { pack: () => this.#pack(s), fish: () => this.#species(s), ponds: () => this.#farm.notebook(s), accounts: () => this.#accounts(s), calendar: () => this.#calendar(s) }[this.#bookTab]();
+    const body = { pack: () => this.#pack(s), fish: () => this.#species(s), ponds: () => this.#farm.notebook(s), vehicles: () => this.#travel.vehicles(s), map: () => this.#travel.map(s), accounts: () => this.#accounts(s), calendar: () => this.#calendar(s) }[this.#bookTab]();
     return h("section", { class: "panel paper notebook", "aria-label": "Libreta" },
-      h("header", {}, h("h2", {}, "Libreta"), this.#tabs([["pack", "Mochila"], ["fish", "Peces"], ["ponds", "Estanques"], ["accounts", "Cuentas"], ["calendar", "Calendario"]], this.#bookTab, (tab) => { this.#bookTab = tab; })),
+      h("header", {}, h("h2", {}, "Libreta"), this.#tabs([["pack", "Mochila"], ["fish", "Peces"], ["ponds", "Estanques"], ["vehicles", "Vehículos"], ["map", "Mapa"], ["accounts", "Cuentas"], ["calendar", "Calendario"]], this.#bookTab, (tab) => { this.#bookTab = tab; })),
       h("div", { class: "body" }, ...body), h("footer", {}, h("span", {}, this.#message), this.#close("Cerrar")));
   }
 
@@ -200,7 +218,7 @@ export class Panels {
       h("span", {}, "Calidad gráfica"), h("div", { class: "choice" }, ...([["low", "Ligera"], ["medium", "Media"], ["high", "Alta"]] as const).map(([id, label]) => h("button", { "aria-pressed": String(settings.quality === id), "data-focus": `q-${id}`, onclick: () => { this.#host.sound("tap"); this.#host.changeSettings({ quality: id }); this.#draw(); } }, label))),
       h("span", {}, "Cuadros por segundo"), h("div", { class: "choice" }, ...([[false, "Ocultar"], [true, "Mostrar"]] as const).map(([on, label]) => h("button", { "aria-pressed": String(settings.showFps === on), "data-focus": `fps-${String(on)}`, onclick: () => { this.#host.sound("tap"); this.#host.changeSettings({ showFps: on }); this.#draw(); } }, label)))),
       h("p", { style: "margin-top:1rem" }, h("button", { class: "plain", onclick: () => { this.#host.changeSettings(DEFAULTS); this.#draw(); } }, "Restablecer opciones"))];
-    const controls = (): HTMLElement[] => [h("div", { class: "keys" }, ...([["W A S D", "Caminar"], ["Mayús", "Correr"], ["Ratón", "Mirar. También con las flechas"], ["Rueda", "Acercar o alejar la cámara"], ["Clic o espacio", "Mantén para apuntar y suelta para lanzar. Al picar, clava y recoge"], ["Q", "Recoger la línea, o dejar lo que cargas"], ["E", "Hablar, entrar, revisar un estanque, guardar el pez"], ["F", "Dar la ración recomendada junto a un estanque"], ["I o Tab", "Libreta"], ["1 2 3", "Velocidad del tiempo: normal, ×3 y ×6"], ["Esc", "Menú"]] as const).flatMap(([k, text]) => [h("span", {}, h("kbd", {}, k)), h("span", {}, text)]))];
+    const controls = (): HTMLElement[] => [h("div", { class: "keys" }, ...([["W A S D", "Caminar"], ["Mayús", "Correr"], ["Ratón", "Mirar. También con las flechas"], ["Rueda", "Acercar o alejar la cámara"], ["Clic o espacio", "Mantén para apuntar y suelta para lanzar. Al picar, clava y recoge"], ["Q", "Recoger la línea, o dejar lo que cargas"], ["E", "Hablar, entrar, revisar un estanque, guardar el pez"], ["F", "Dar la ración recomendada junto a un estanque"], ["E en un vehículo", "Subir o bajar"], ["W A S D al manejar", "Acelerar, girar, frenar y dar reversa"], ["Espacio al manejar", "Freno de mano"], ["C", "Ver y mover la carga del vehículo"], ["H", "Claxon o timbre"], ["I o Tab", "Libreta"], ["1 2 3", "Velocidad del tiempo: normal, ×3 y ×6"], ["Esc", "Menú"]] as const).flatMap(([k, text]) => [h("span", {}, h("kbd", {}, k)), h("span", {}, text)]))];
     return h("section", { class: "panel paper", "aria-label": "Menú" },
       h("header", {}, h("h2", {}, "En pausa"), this.#tabs([["options", "Opciones"], ["controls", "Controles"]], this.#menuTab, (tab) => { this.#menuTab = tab; })),
       h("div", { class: "body" }, ...(this.#menuTab === "options" ? options() : controls())),

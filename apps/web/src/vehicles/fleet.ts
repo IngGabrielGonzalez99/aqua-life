@@ -31,7 +31,7 @@ export class Fleet {
   readonly #colliders: Colliders;
   readonly #display: Readonly<Record<string, Place>>;
   readonly #dust: Dust;
-  readonly #beam = new SpotLight("#ffe6b4", 0, 46, 0.5, 0.65, 1.1);
+  readonly #beam = new SpotLight("#ffe6b4", 0, 60, 0.46, 0.7, 1.25);
   #puffClock = 0;
   #shudder = 0;
   #time = 0;
@@ -179,8 +179,8 @@ export class Fleet {
       u.model.tail.emissiveIntensity = driven && u.drive.braking ? 2.4 : on * 0.9;
     }
     const u = this.#driving === null ? undefined : this.#units.get(this.#driving);
-    this.#beam.intensity = MathUtils.damp(this.#beam.intensity, u ? dark * (u.id === "bicycle" ? 30 : u.id === "motorcycle" ? 90 : 130) : 0, 8, dt);
-    if (u) { this.#beam.position.copy(u.model.root.localToWorld(u.model.headlight.clone())); this.#beam.target.position.copy(u.model.root.localToWorld(new Vector3(0, -0.6, 14))); }
+    this.#beam.intensity = MathUtils.damp(this.#beam.intensity, u ? dark * (u.id === "bicycle" ? 110 : u.id === "motorcycle" ? 320 : 480) : 0, 8, dt);
+    if (u) { this.#beam.position.copy(u.model.root.localToWorld(u.model.headlight.clone())); this.#beam.target.position.copy(u.model.root.localToWorld(new Vector3(0, -0.2, 16))); }
     this.#dust.update(dt);
   }
 }

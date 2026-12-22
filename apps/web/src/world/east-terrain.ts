@@ -1,5 +1,5 @@
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, MathUtils, Mesh, MeshStandardMaterial, ShaderMaterial, Vector3 } from "three";
-import type { Object3D } from "three";
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, MathUtils, Mesh, MeshStandardMaterial, ShaderMaterial, Vector3 } from "three";
+import type { Object3D , Group} from "three";
 import { rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import type { WaterLight } from "../render/water.ts";

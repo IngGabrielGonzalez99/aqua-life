@@ -1,4 +1,5 @@
-import { BufferAttribute, BufferGeometry, CanvasTexture, Matrix4, Mesh, MeshStandardMaterial, SRGBColorSpace } from "three";
+import type { Matrix4} from "three";
+import { BufferAttribute, BufferGeometry, CanvasTexture, Mesh, MeshStandardMaterial, SRGBColorSpace } from "three";
 
 export interface SignSpec {
   readonly text: string;

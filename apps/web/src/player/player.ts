@@ -1,13 +1,14 @@
 import { MathUtils, Vector3 } from "three";
 import type { Character } from "../character/character.ts";
 import type { Colliders } from "../world/colliders.ts";
+import { surfaceAt } from "../world/surfaces.ts";
 
 const WALK = 1.9, RUN = 4.5;
 const { damp } = MathUtils;
 
 export const angleDelta = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-export type Surface = "grass" | "wood" | "water" | "sand";
+export type Surface = "stone" | "grass" | "wood" | "water" | "sand";
 
 /** Mueve al personaje por el mundo. No sabe nada de cámara ni de teclado. */
 export class Player {
@@ -53,9 +54,10 @@ export class Player {
 
   surface(): Surface {
     const { x, y, z } = this.position;
+    if (x > 100 && surfaceAt(x, z) === "paved") return "stone";
     if (this.#colliders.platformAt(x, z) !== undefined) return "wood";
     return y < 0.02 ? "water" : y < 0.45 ? "sand" : "grass";
   }
 
-  #sync(): void { this.#character.root.position.copy(this.position); this.#character.root.rotation.y = this.facing; }
+  #sync(): void { this.#character.root.position.copy(this.position); this.#character.root.rotation.set(0, this.facing, 0); }
 }

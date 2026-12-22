@@ -1,7 +1,7 @@
-import { Color, MathUtils, PointLight, Vector3 } from "three";
-import { items, species } from "@aqua/content";
+import { Color, Group, MathUtils, PointLight, Vector3 } from "three";
+import { city, items, species } from "@aqua/content";
 import { createSimulation } from "@aqua/sim";
-import type { CommandError, DeathCause, GameSnapshot, SaveFile, Simulation, TimeSpeed } from "@aqua/sim";
+import type { CommandError, DeathCause, GameSnapshot, Place, SaveFile, Simulation, TimeSpeed, VehicleView } from "@aqua/sim";
 import { GameAudio } from "../audio/audio.ts";
 import { Character } from "../character/character.ts";
 import { FishingView } from "../fishing/fishing-view.ts";
@@ -28,11 +28,15 @@ import { createBuildings, glassMaterial } from "../world/buildings.ts";
 import type { Buildings } from "../world/buildings.ts";
 import { Colliders } from "../world/colliders.ts";
 import { fryBagModel, sackGeometry } from "../world/farm-models.ts";
-import { EastWorld } from "../world/east.ts";
+import { defOf, Fleet } from "../vehicles/fleet.ts";
+import { EastWorld, VALLEY_STOP } from "../world/east.ts";
 import { FarmScene } from "../world/farm-view.ts";
-import { groundHeight, lakeShape } from "../world/heightfield.ts";
+import { groundHeight, lakeShape, SHED } from "../world/heightfield.ts";
 import { Lamps } from "../world/lamps.ts";
 import { Life } from "../world/life.ts";
+import { People } from "../world/people.ts";
+import { inCity, KM_PER_METER, zoneAt } from "../world/route.ts";
+import type { ShopId } from "../world/city.ts";
 import { createTerrain } from "../world/terrain.ts";
 import { createVegetation } from "../world/vegetation.ts";
 import type { Vegetation } from "../world/vegetation.ts";
@@ -49,6 +53,11 @@ const { clamp, smoothstep } = MathUtils;
 const CAUSES: Readonly<Record<DeathCause, string>> = { hunger: "de hambre", oxygen: "por falta de oxígeno", temperature: "por la temperatura del agua", dirty: "por el agua sucia", disease: "por la enfermedad", natural: "de forma natural" };
 /** Cada puñado tarda esto en salir de la mano. */
 const TOSS_SECONDS = 0.95, TOSS_RELEASE = 0.55, HANDFULS = 2;
+
+/** Tramo de viaje que se reporta de una vez a las reglas, en kilómetros. */
+const LEG_KM = 0.03, STALL_SECONDS = 2.2, LAKE_IN_SIGHT = 115, VALLEY_IN_SIGHT = 310;
+
+const SHOP_HINT: Readonly<Record<ShopId, string>> = { feed: "Comprar en la forrajera", gear: "Comprar en la ferretería", fish: "Vender en la pescadería", fuel: "Cargar gasolina", dealer: "Entrar a Vehículos Robles" };
 
 type Mode = "title" | "play" | "panel" | "catch" | "sleep";
 
@@ -68,6 +77,16 @@ export class Game {
   readonly #colliders = new Colliders();
   readonly #life: Life;
   readonly #east: EastWorld;
+  readonly #valley = new Group();
+  readonly #fleet: Fleet;
+  readonly #people: People;
+  #riding: string | null = null;
+  #stalled = 0;
+  #bumpClock = 0;
+  #skidClock = 0;
+  /** Tienda abierta: decide qué vehículo de afuera cuenta. */
+  #shop: ShopId | null = null;
+  #zone: "valley" | "road" | "city" = "valley";
   readonly #lamps: Lamps;
   /** Vidrios de todas las ventanas y faroles: se encienden juntos. */
   readonly #glow = glassMaterial();
@@ -96,6 +115,8 @@ export class Game {
   #calmAfterCatch = 0;
   #handsKey = "";
   #toss: { siteId: string; kg: number; time: number; thrown: number } | null = null;
+  #dark = 0;
+  get spots(): EastWorld["spots"] { return this.#east.spots; }
   /** Lo que pasó en la granja mientras se dormía: se lee al despertar. */
   #news: Map<string, number> | null = null;
   #frames = 0;
@@ -106,13 +127,18 @@ export class Game {
     const { scene, camera, renderer } = this.stage;
     this.#sky = new Sky(scene);
     this.#lamps = new Lamps(scene);
-    const terrain = createTerrain(scene);
-    this.#vegetation = createVegetation(scene, terrain.far, this.#colliders);
-    this.#buildings = createBuildings(scene, this.#colliders, this.#lamps, this.#glow);
+    const valley = this.#valley, terrain = createTerrain(valley);
+    scene.add(valley);
+    // El cerro lejano se ve también desde la carretera
+    scene.add(terrain.far);
+    this.#vegetation = createVegetation(valley, terrain.far, this.#colliders);
+    this.#buildings = createBuildings(valley, this.#colliders, this.#lamps, this.#glow);
     this.#water = new Water(scene);
     this.#drops = new Droplets(scene);
-    this.#farm = new FarmScene(scene, terrain, this.#vegetation, this.#colliders, this.#drops);
+    this.#farm = new FarmScene(valley, terrain, this.#vegetation, this.#colliders, this.#drops);
     this.#east = new EastWorld(scene, this.#colliders, this.#lamps, this.#glow);
+    this.#fleet = new Fleet(scene, this.#colliders, this.#east.spots.display);
+    this.#people = new People(scene, this.#colliders, this.#east.spots);
     this.#life = new Life(scene, this.#water, this.#drops, this.#buildings.boat);
     this.#hero = new Character({ shirt: PAL.shirt, trousers: PAL.jean, boots: PAL.leather, skin: PAL.skin, hair: PAL.hair, hat: PAL.straw, apron: null, bun: false, build: 1 }, true);
     this.#merchant = new Character({ shirt: PAL.teal, trousers: PAL.trunk, boots: PAL.leather, skin: new Color("#9c6644"), hair: new Color("#4a423d"), hat: null, apron: PAL.cream, bun: true, build: 1.14 }, false);
@@ -139,6 +165,9 @@ export class Game {
       stock: (siteId) => { this.#stock(siteId); },
       harvest: (siteId, share) => { this.#closePanel(); this.#do(this.sim.dispatch("farm.harvest", { siteId, share })); },
       poured: (siteId) => { this.#closePanel(); this.#audio.pour(); this.#farm.pour(siteId); },
+      vehicleNear: () => this.#vehicleNear(), shedNear: (id) => { const p = this.#fleet.position(id); return p !== null && Math.hypot(p.x - SHED.x, p.z - SHED.z) < 14; },
+      playerAt: () => this.#here(), delivery: () => { this.#fleet.sync(this.sim.snapshot().travel); const d = this.#east.spots.delivery; return this.#fleet.nearest(d.x, d.z, 1.2) === null ? d : { ...d, x: d.x - 4.4 }; },
+      tow: (id) => { void this.#tow(id); },
     };
     this.#panels = new Panels(this.#host);
     ui.append(this.#hud.root, this.#card, this.#panels.root, this.#cover, this.#veil);
@@ -181,14 +210,31 @@ export class Game {
 
   #begin(fresh: boolean): void {
     if (fresh) { this.sim = createSimulation({ seed: crypto.getRandomValues(new Uint32Array(1))[0] ?? 1 }); this.#subscribe(); this.#sky.snap(this.sim.snapshot().weather); }
-    this.#respawn();
+    this.#restore();
     this.#cover.replaceChildren();
     this.#hud.root.hidden = false;
     this.#setMode("play");
     void this.#save();
   }
 
+  #here(): Place { return { x: this.player.position.x, z: this.player.position.z, yaw: this.player.facing }; }
+
+  /** Vuelve a donde quedó la partida, a pie o manejando. */
+  #restore(): void {
+    const { travel } = this.sim.snapshot();
+    this.#respawn();
+    this.#fleet.sync(travel);
+    if (travel.driving !== null) { this.#mount(travel.driving, travel.place); return; }
+    if (travel.place) this.#stand(travel.place);
+  }
+  #stand({ x, z, yaw }: Place): void {
+    this.player.place(x, z, yaw);
+    this.rig.yaw = yaw;
+    this.rig.snap(this.player.position, 1.45);
+  }
+
   #respawn(): void {
+    this.#riding = null;
     this.fishing.reset();
     this.player.place(SPAWN.x, SPAWN.z, SPAWN.facing);
     this.rig.yaw = SPAWN.facing;
@@ -206,6 +252,7 @@ export class Game {
 
   async #save(): Promise<boolean> {
     this.#autosave = 0;
+    if (this.mode !== "title") this.sim.dispatch("world.place", { at: this.#here(), inCity: inCity(this.player.position.x, this.player.position.z) });
     const save = this.sim.save();
     try { await this.#storage.write(SLOT, save); this.#saved = save; return this.#storage.persistent; } catch (error) { console.warn("No se pudo guardar", error); return false; }
   }
@@ -249,6 +296,10 @@ export class Game {
       if (fry > 0) this.#hud.queue(`En la red salieron ${fry} crías: puedes sembrarlas otra vez`);
       void this.#save();
     });
+    sim.on("vehicle.stalled", () => { this.#stalled = STALL_SECONDS; audio.stall(); this.#hud.notify("Se apagó el motor. Necesita servicio en el taller", 2.6); });
+    sim.on("vehicle.empty", ({ vehicleId }) => { audio.stall(); this.#hud.notify(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} se quedó sin combustible`, 3.4); });
+    sim.on("vehicle.worn", ({ vehicleId }) => { this.#hud.queue(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} ya falla: llévala al taller de San Jacinto`); });
+    sim.on("vehicle.bought", ({ vehicleId }) => { this.#hud.queue(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} ya es tuya. Te espera frente a la agencia`); void this.#save(); });
     sim.on("weather.changed", ({ weather }) => { if (this.mode === "play") this.#hud.notify({ clear: "Se despeja el cielo", cloudy: "Se nubla", rain: "Empieza a llover", storm: "Viene tormenta", fog: "Baja la niebla" }[weather]); });
   }
 
@@ -311,7 +362,118 @@ export class Game {
     this.#panels.show(name, tab);
   }
 
+  #openShop(shop: ShopId): void { this.#shop = shop; this.#setMode("panel"); this.#panels.showCity(shop); }
+  #openCargo(vehicleId: string): void { this.#shop = null; this.#setMode("panel"); this.#panels.showCargo(vehicleId); }
+
   #closePanel(): void { this.#panels.hide(); this.#audio.paper(); this.#setMode("play"); }
+
+  // ---------- Vehículos ----------
+
+  #vehicle(id: string | null): VehicleView | null { return this.sim.snapshot().travel.vehicles.find((v) => v.id === id) ?? null; }
+
+  /** En las tiendas cuenta el que más carga; en la gasolinera y el taller, el que tiene motor. */
+  #vehicleNear(): VehicleView | null {
+    if (this.#riding !== null) return this.#vehicle(this.#riding);
+    const { x, z } = this.player.position, motor = this.#shop === "fuel" || this.#shop === "dealer", reach = this.#shop === "dealer" ? 26 : 16;
+    const near = this.sim.snapshot().travel.vehicles.filter((v) => { const p = this.#fleet.position(v.id); return p !== null && Math.hypot(p.x - x, p.z - z) < reach; });
+    return near.sort((a, b) => (motor ? Number(b.tankL > 0) - Number(a.tankL > 0) || Math.hypot((this.#fleet.position(a.id)?.x ?? 0) - x, (this.#fleet.position(a.id)?.z ?? 0) - z) - Math.hypot((this.#fleet.position(b.id)?.x ?? 0) - x, (this.#fleet.position(b.id)?.z ?? 0) - z) : b.capacityKg - a.capacityKg))[0] ?? null;
+  }
+
+  #board(id: string): void {
+    const result = this.sim.dispatch("vehicle.board", { vehicleId: id });
+    if (!result.ok) { this.#audio.refuse(); this.#hud.notify(result.error === "hands_full" ? "Deja primero lo que cargas" : "Ahora no se puede"); return; }
+    this.#mount(id, null);
+    this.#audio.door();
+    if (id !== "bicycle" && (this.#vehicle(id)?.fuelL ?? 0) > 0) this.#audio.ignition(id === "motorcycle");
+    if ((this.#vehicle(id)?.tankL ?? 0) > 0 && (this.#vehicle(id)?.fuelL ?? 0) <= 0) this.#hud.notify("No tiene combustible. Pide la grúa en la libreta, en Vehículos", 3.4);
+  }
+  /** `at` lo coloca ahí, al reanudar una partida guardada a medio camino. */
+  #mount(id: string, at: Place | null): void {
+    const drive = this.#fleet.board(id);
+    if (!drive) return;
+    if (at) { drive.place(at.x, at.z, at.yaw); this.rig.yaw = at.yaw; }
+    this.#riding = id;
+    this.#stalled = 0;
+    this.player.carry(drive.x, drive.y, drive.z, drive.yaw);
+    if (at) this.rig.snap(this.player.position, 1.6, 6);
+  }
+  #leave(): void {
+    const id = this.#riding, drive = id === null ? null : this.#fleet.drive(id);
+    if (id === null || !drive) return;
+    if (Math.abs(drive.speed) > 1.6) { this.#hud.notify("Detente para bajar"); return; }
+    this.#reportTravel(true);
+    if (!this.#do(this.sim.dispatch("vehicle.leave", { at: { x: drive.x, z: drive.z, yaw: drive.yaw } }))) return;
+    const spot = this.#fleet.exit(id);
+    this.#riding = null;
+    this.#fleet.sync(this.sim.snapshot().travel);
+    this.player.place(spot.x, spot.z, drive.yaw);
+    this.#audio.door();
+    void this.#save();
+  }
+
+  #reportTravel(all = false): void {
+    const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding);
+    if (!drive) return;
+    const km = drive.travelled * KM_PER_METER;
+    if (km < (all ? 0.0005 : LEG_KM)) return;
+    this.sim.dispatch("vehicle.drive", { km: Math.min(5, km), offroad: drive.offroad > drive.travelled * 0.5 });
+    drive.travelled = drive.offroad = 0;
+  }
+
+  #drive(dt: number): void {
+    const view = this.#vehicle(this.#riding), playing = this.mode === "play" && dt > 0;
+    if (!view) return;
+    const { forward, right } = this.#input.move(), motor = view.tankL > 0, engine = motor && (view.fuelL <= 0 || this.#stalled > 0) ? "off" : "running", input = playing ? { throttle: forward, steer: -right, handbrake: this.#input.handbrake } : { throttle: 0, steer: 0, handbrake: true };
+    if (this.#stalled > 0 && playing) { this.#stalled -= dt; if (this.#stalled <= 0 && view.fuelL > 0) this.#audio.ignition(view.id === "motorcycle"); }
+    const drive = this.#fleet.step(playing ? dt : 0, view, input, engine);
+    if (!drive) return;
+    this.player.carry(drive.x, drive.y, drive.z, drive.yaw);
+    this.#bumpClock -= dt; this.#skidClock -= dt;
+    if (drive.impact > 2.2 && this.#bumpClock <= 0) {
+      this.#bumpClock = 0.5;
+      this.#audio.crash(Math.min(1, drive.impact / 14));
+      this.sim.dispatch("vehicle.bump", { speedKmh: drive.impact * 3.6 });
+    }
+    if (this.#skidClock <= 0 && drive.surface === "paved" && Math.abs(drive.speed) > 7 && (input.handbrake || (Math.abs(drive.steer) > 0.92 && Math.abs(drive.speed) > drive.topSpeed * 0.75)) && playing && view.id !== "bicycle") { this.#skidClock = 0.17; this.#audio.skid(); }
+    this.#reportTravel();
+    this.#audio.drive(dt, playing ? { id: view.id, speed: drive.speed, top: drive.topSpeed, throttle: Math.abs(input.throttle), running: engine === "running", rough: Math.max(0, 0.35 - view.condition) / 0.35, loose: drive.surface !== "paved" } : null);
+  }
+
+  /** Oscurece, hace algo y vuelve: autobús, grúa. */
+  async #fade(act: () => void, text: string): Promise<void> {
+    this.#setMode("sleep");
+    this.#veil.replaceChildren(h("div", {}, text));
+    this.#veil.classList.add("on");
+    await new Promise((r) => setTimeout(r, 750));
+    act();
+    await new Promise((r) => setTimeout(r, 900));
+    this.#veil.classList.remove("on");
+    this.#setMode("play");
+    void this.#save();
+  }
+
+  #bus(to: "city" | "valley"): void {
+    const { moneyCents, date } = this.sim.snapshot(), [from, until] = city.bus.hours;
+    if (date.hour < from || date.hour >= until) { this.#audio.refuse(); this.#hud.notify(`El autobús pasa de ${from}:00 a ${until}:00`); return; }
+    if (moneyCents < city.bus.price * 100) { this.#audio.refuse(); this.#hud.notify("No te alcanza para el pasaje"); return; }
+    void this.#fade(() => {
+      if (!this.#do(this.sim.dispatch("travel.bus", { to }))) return;
+      const { bus } = this.#east.spots;
+      this.#stand(to === "city" ? { x: bus.x + 2.6, z: bus.z + 1.5, yaw: 1.4 } : { x: VALLEY_STOP.x, z: VALLEY_STOP.z - 1.6, yaw: -Math.PI / 2 });
+      this.#sky.snap(this.sim.snapshot().weather);
+    }, to === "city" ? `Camino a ${city.name}` : "De vuelta al valle");
+  }
+
+  async #tow(id: string): Promise<void> {
+    this.#panels.hide();
+    const riding = this.#riding === id;
+    this.#reportTravel(true);
+    await this.#fade(() => {
+      if (!this.#do(this.sim.dispatch("vehicle.tow", { vehicleId: id }))) return;
+      if (riding) { this.#riding = null; this.#respawn(); }
+      this.#fleet.sync(this.sim.snapshot().travel);
+    }, "La grúa va en camino");
+  }
 
   // ---------- Granja ----------
 
@@ -366,6 +528,7 @@ export class Game {
   #onPrimary(down: boolean): void {
     if (this.mode !== "play") return;
     this.#audio.unlock();
+    if (this.#riding !== null) return;
     this.#primary = down;
     const { phase } = this.sim.snapshot().fishing;
     if (phase === "idle") {
@@ -383,20 +546,37 @@ export class Game {
     switch (action) {
       case "menu": this.#openPanel("menu"); break;
       case "notebook": this.#openPanel("notebook"); break;
-      case "feed": this.#quickFeed(s); break;
+      case "feed": if (this.#riding === null) this.#quickFeed(s); else if (this.#atPump()) this.#openShop("fuel"); break;
+      case "horn": if (this.#riding !== null) this.#audio.horn(this.#riding); break;
+      case "cargo": { const id = this.#riding ?? this.#reachVehicle(2.4); if (id !== null) this.#openCargo(id); break; }
       case "cancel": if (s.farm.hands) this.#dropHands(s); else if (this.fishing.busy && !this.fishing.casting) { this.sim.dispatch("fishing.cancel", {}); this.fishing.reset(); } break;
       case "interact": this.#interact(s); break;
       case "speed1": case "speed2": case "speed3": {
         const speed: TimeSpeed = action === "speed1" ? 1 : action === "speed2" ? 3 : 6;
-        if (!this.sim.dispatch("time.setSpeed", { speed }).ok) this.#hud.notify("Recoge la línea para acelerar el tiempo");
+        if (!this.sim.dispatch("time.setSpeed", { speed }).ok) this.#hud.notify(this.#riding === null ? "Recoge la línea para acelerar el tiempo" : "Al manejar, el tiempo va a su paso normal");
         break;
       }
       case "release": break;
     }
   }
 
+  #atPump(): boolean { const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding); return drive !== null && Math.abs(drive.speed) < 1 && this.#near(this.#east.spots.shops.fuel, this.#east.spots.shops.fuel.reach + 2.6); }
+  #reachVehicle(reach: number): string | null { return this.#fleet.nearest(this.player.position.x, this.player.position.z, reach); }
+  #shopNear(): ShopId | null { return this.player.position.x < 600 ? null : (Object.keys(this.#east.spots.shops) as ShopId[]).find((id) => this.#near(this.#east.spots.shops[id], this.#east.spots.shops[id].reach)) ?? null; }
+
   #interact(s: GameSnapshot): void {
     if (this.fishing.busy || this.#toss) return;
+    if (this.#riding !== null) { this.#leave(); return; }
+    const beside = this.#reachVehicle(1.2), shop = this.#shopNear();
+    if (beside !== null && (shop === null || shop === "fuel")) {
+      if (!s.farm.hands) this.#board(beside);
+      else if (this.sim.dispatch("cargo.stow", { vehicleId: beside }).ok) { this.#audio.thud(); this.#hud.notify("Subiste la carga"); void this.#save(); }
+      else { this.#audio.refuse(); this.#hud.notify("No cabe: ya va llena"); }
+      return;
+    }
+    if (shop !== null) { this.#openShop(shop); return; }
+    if (this.#near(this.#east.spots.bus, 3)) { this.#bus("valley"); return; }
+    if (this.#near(VALLEY_STOP, 2.3)) { this.#bus("city"); return; }
     if (this.#near(this.#buildings.counterPoint, 2.1)) { if (s.standOpen) this.#openPanel("shop"); else { this.#audio.refuse(); this.#hud.notify("Doña Meche abre a las 6:00"); } }
     else if (this.#near(this.#buildings.doorPoint, 1.7)) void this.#sleep();
     else if (this.#near(this.#farm.shedPoint, 1.9)) this.#useShed(s);
@@ -465,11 +645,14 @@ export class Game {
       if (this.#autosave > AUTOSAVE_SECONDS && !this.fishing.busy) void this.#save();
     }
     const s = this.sim.snapshot();
+    this.#fleet.sync(s.travel);
     this.#updateToss(this.mode === "play" ? dt : 0);
     this.#syncGear(s);
     this.#updatePlayer(dt, s);
     this.#updateWorld(dt, s);
     if (this.mode === "title") return;
+    const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding);
+    this.#hud.drive(drive ? this.#vehicle(this.#riding) : null, drive?.kmh ?? 0);
     this.#hud.update(s, currentGoal(s), this.mode === "play" ? this.#hints(s) : [], this.fishing.aiming ? this.fishing.charge : null);
   }
 
@@ -499,13 +682,17 @@ export class Game {
     const { forward, right } = this.#input.move();
     if (playing && !fishing.busy && !this.#toss && (forward !== 0 || right !== 0)) heading = this.rig.yaw + Math.atan2(-right, forward);
     const { hands } = s.farm;
-    this.#farm.pushOut(player.position);
-    player.update(dt, heading, this.#input.running && hands?.kind !== "feed", hands?.kind === "feed" ? 0.92 : hands ? 0.8 : 1);
+    if (this.#riding !== null) this.#drive(dt);
+    else this.#audio.drive(dt, null);
+    if (this.#riding === null) this.#farm.pushOut(player.position);
+    if (this.#riding === null) player.update(dt, heading, this.#input.running && hands?.kind !== "feed", hands?.kind === "feed" ? 0.92 : hands ? 0.8 : 1);
     if (fishing.busy && this.mode !== "catch") player.turnTo(fishing.aiming ? this.rig.yaw : fishing.aimYaw, dt, 9);
+    if (this.#riding !== null) this.#fleet.update(0, this.stage.camera.position, this.#dark);
+    const ride = this.#riding === null ? null : this.#fleet.ridePose(this.#riding, this.#hero.root);
     const pulling = this.#primary && s.fishing.phase === "reeling";
     fishing.update(dt, s.fishing, this.#castMetres(s.gear.rodId), this.rig.yaw, pulling);
     const onLine = fishing.stance(s.fishing), stance = this.#toss ? "toss" : hands ? "carry" : onLine.stance, effort = this.#toss ? (this.#toss.time / TOSS_SECONDS) % 1 : onLine.effort, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y);
-    this.#hero.update(dt, { speed: player.speed, stance, effort, pulling, lineDirection: fishing.lineDirection(), floorAt });
+    this.#hero.update(dt, { speed: player.speed, stance, effort, pulling, lineDirection: fishing.lineDirection(), floorAt, ride });
     this.#merchant.root.visible = s.standOpen;
     if (s.standOpen) this.#merchant.update(dt, { speed: 0, stance: "counter", effort: 0, pulling: false, lineDirection: null, floorAt });
     this.#buyer.root.visible = s.buyerHere;
@@ -523,6 +710,11 @@ export class Game {
   }
 
   #framing(s: GameSnapshot): Framing {
+    const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding);
+    if (drive) {
+      const large = this.#riding === "pickup", v = Math.abs(drive.speed), back = drive.speed < -0.6;
+      return { target: this.player.position, interest: null, distance: (large ? 7.2 : 5.2) + v * 0.05, height: large ? 1.9 : 1.5, fov: 51 + Math.min(15, v * 0.75), shoulder: 0, forced: null, follow: { yaw: drive.yaw, pitch: 0.17 - drive.pitch * 0.55, rate: back ? 0 : Math.min(3.4, 0.4 + v * 0.35) } };
+    }
     const target = this.player.position, onLine = s.fishing.phase !== "idle" || this.fishing.casting;
     if (this.mode === "catch") return { target, interest: null, distance: 2.1 + Math.min(1, this.fishing.catchLength), height: 1.08, fov: 42, shoulder: 0.72, forced: { yaw: this.player.facing + Math.PI - 0.12, pitch: 0.05 } };
     if (this.fishing.aiming) return { target, interest: null, distance: 3.4, height: 1.65, fov: 52, shoulder: 0.6, forced: null };
@@ -545,12 +737,20 @@ export class Game {
     const lit = clamp(smoothstep(hour, 17.7, 18.8) + 1 - smoothstep(hour, 6, 7) + (s.weather === "storm" || s.weather === "rain" ? 0.4 : 0), 0, 1);
     this.#glow.emissiveIntensity = lit * 1.7;
     this.#lamps.update(dt, position, lit);
+    this.#dark = lit;
+    this.#fleet.update(this.mode === "play" ? dt : 0, camera.position, lit);
+    const riding = this.#riding === null ? null : this.#fleet.drive(this.#riding);
+    this.#people.update(dt, position, camera.position, Math.abs(riding?.speed ?? 0), s.travel.cityOpen, s.travel.fuelOpen, sky.night);
+    this.#valley.visible = camera.position.x < VALLEY_IN_SIGHT;
+    this.#water.mirrors = camera.position.x < LAKE_IN_SIGHT;
+    const zone = zoneAt(position.x);
+    if (zone !== this.#zone) { const arrived = zone === "city" || (zone === "valley" && this.#zone === "road"); this.#zone = zone; if (zone === "city") this.sim.dispatch("world.place", { at: this.#here(), inCity: true }); if (arrived && this.mode === "play") this.#hud.notify(zone === "city" ? city.name : "El Valle", 2.6, true); }
     if (s.weather === "storm") {
       this.#thunder -= dt;
       if (this.#thunder < 0) { this.#thunder = 9 + Math.random() * 16; sky.flash(); this.#audio.thunder(0.5 + Math.random() * 2); }
     }
     const nearWater = 1 - smoothstep(lakeShape(position.x, position.z), 0.95, 1.7);
-    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, motor: this.#farm.hum(s.farm, position) });
+    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, motor: this.#farm.hum(s.farm, position), city: s.travel.cityOpen ? smoothstep(position.x, 590, 650) : smoothstep(position.x, 590, 650) * 0.35 });
   }
 
   #hints(s: GameSnapshot): Hint[] {
@@ -560,7 +760,16 @@ export class Game {
     if (fishing.phase === "reeling") return [{ key: "Clic", text: "Mantén para recoger, suelta si se tensa" }];
     if (this.fishing.busy) return this.fishing.aiming ? [{ key: "Q", text: "Cancelar" }] : [];
     if (this.#toss) return [];
-    const { hands } = s.farm;
+    if (this.#riding !== null) {
+      const v = this.#vehicle(this.#riding), drive = this.#fleet.drive(this.#riding), still = Math.abs(drive?.speed ?? 0) < 1.6;
+      if (this.#atPump() && v && v.tankL > 0) return [{ key: "F", text: s.travel.fuelOpen ? "Cargar gasolina" : `La gasolinera abre a las ${city.fuelHours[0]}:00` }, { key: "E", text: "Bajar" }];
+      return still ? [{ key: "W", text: "Avanzar" }, { key: "E", text: "Bajar" }, { key: "C", text: "Carga" }] : [];
+    }
+    const { hands } = s.farm, shop = this.#shopNear(), beside = this.#reachVehicle(1.2);
+    if (beside !== null && (shop === null || shop === "fuel")) { const name = defOf(beside)?.name.toLowerCase() ?? ""; return hands ? [{ key: "E", text: `Subir a la ${name} lo que cargas` }, { key: "C", text: "Ver la carga" }] : [{ key: "E", text: beside === "bicycle" ? "Montar la bicicleta" : `Manejar la ${name}` }, { key: "C", text: "Ver la carga" }]; }
+    if (shop !== null) return [{ key: "E", text: SHOP_HINT[shop] }];
+    if (this.#near(this.#east.spots.bus, 3)) return [{ key: "E", text: `Autobús al valle, $${city.bus.price}` }];
+    if (this.#near(VALLEY_STOP, 2.3)) return [{ key: "E", text: `Autobús a ${city.name}, $${city.bus.price}` }];
     if (hands && this.#near(this.#buildings.counterPoint, 2.1) && !s.standOpen) return [];
     if (this.#near(this.#buildings.counterPoint, 2.1)) return [{ key: "E", text: s.standOpen ? "Hablar con doña Meche" : "El puesto abre a las 6:00" }];
     if (this.#near(this.#buildings.doorPoint, 1.7)) return [{ key: "E", text: "Dormir hasta las 6:00" }];

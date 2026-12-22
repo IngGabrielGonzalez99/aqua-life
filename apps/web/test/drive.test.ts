@@ -54,12 +54,11 @@ describe("manejo", () => {
     const run = (share: number): { reach: number; stop: number } => {
       const { def, drive } = setup("pickup"), perf = performanceOf(def, share, 1);
       drive.place(640, -30, Math.PI / 2);
-      let reach = 0, stop = 0;
+      let reach = 0;
       while (drive.kmh < 40 && reach < 30) { drive.update(1 / 60, { throttle: 1, steer: 0, handbrake: false }, perf, "running"); reach += 1 / 60; }
       const from = drive.x;
       while (drive.speed > 0.2) drive.update(1 / 60, { throttle: -1, steer: 0, handbrake: false }, perf, "running");
-      stop = drive.x - from;
-      return { reach, stop };
+      return { reach, stop: drive.x - from };
     };
     const empty = run(0), full = run(1);
     expect(full.reach).toBeGreaterThan(empty.reach * 1.5);

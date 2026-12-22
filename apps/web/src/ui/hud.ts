@@ -1,4 +1,4 @@
-import type { FishingState, GameSnapshot } from "@aqua/sim";
+import type { FishingState, GameSnapshot, VehicleView } from "@aqua/sim";
 import { clock, h, icon, ICONS, money } from "./dom.ts";
 import type { Goal } from "./goals.ts";
 
@@ -35,6 +35,10 @@ export class Hud {
   readonly #word = document.createElementNS(SVG, "text");
   readonly #far = document.createElementNS(SVG, "text");
   readonly #fps = h("div", { class: "fps num", hidden: true });
+  readonly #speed = h("span", { class: "speed" });
+  readonly #ride = h("strong");
+  readonly #meters = (["Combustible", "Estado", "Carga"] as const).map((label) => { const fill = h("i"), bar = h("span", { class: "bar" }, fill), value = h("span", { class: "num" }); return { label, fill, bar, value, root: h("div", { class: "meter" }, h("span", {}, label), bar, value) }; });
+  readonly #dash = h("div", { class: "dash paper", hidden: true }, this.#speed, h("div", {}, this.#ride, h("div", { class: "unit" }, "km/h")), ...this.#meters.map((m) => m.root));
   readonly #last = new Map<string, string>();
   #noticeTimer = 0;
 
@@ -44,7 +48,7 @@ export class Hud {
       h("div", { class: "tag tag-time paper" }, this.#time, h("div", {}, this.#date, this.#weather), this.#weatherIcon),
       h("div", { class: "tag tag-money paper" }, this.#money), packTag,
       h("div", { class: "goal paper" }, this.#goalTitle, this.#goalText, this.#goalBar),
-      this.#fps, this.#notice, this.#charge, this.#gauge, this.#prompt,
+      this.#fps, this.#dash, this.#notice, this.#charge, this.#gauge, this.#prompt,
     );
     this.#buildGauge();
   }
@@ -94,6 +98,22 @@ export class Hud {
     this.#text(this.#word, "word", f.tension < 0.085 ? "Floja" : f.tension < 0.69 ? (f.running ? "Aguanta" : "Recoge") : f.tension < 0.88 ? "Cuidado" : "¡Suelta!");
     this.#text(this.#far, "far", `a ${Math.max(1, f.distanceM).toFixed(0)} m`);
     this.#gauge.classList.toggle("danger", f.tension >= 0.88);
+  }
+
+  /** Tablero del vehículo que se maneja. */
+  drive(v: VehicleView | null, kmh: number): void {
+    this.#dash.hidden = v === null;
+    if (v === null) return;
+    this.#text(this.#speed, "speed", String(Math.round(kmh)));
+    this.#text(this.#ride, "ride", v.name);
+    const values = [v.tankL > 0 ? [v.fuelL / v.tankL, `${v.fuelL.toFixed(1)} L`, v.fuelL / v.tankL < 0.15] as const : null, v.tankL > 0 ? [v.condition, `${Math.round(v.condition * 100)}%`, v.condition < 0.35] as const : null, [v.cargoKg / v.capacityKg, `${Math.round(v.cargoKg)} kg`, v.cargoKg > v.capacityKg * 0.92] as const];
+    this.#meters.forEach((m, i) => {
+      const value = values[i];
+      m.root.hidden = !value;
+      if (!value) return;
+      this.#text(m.value, `m${i}`, value[1]);
+      this.#set(`b${i}`, `${value[0].toFixed(2)}${String(value[2])}`, () => { m.fill.style.transform = `scaleX(${Math.min(1, value[0]).toFixed(3)})`; m.bar.classList.toggle("full", value[2]); });
+    });
   }
 
   /** `null` lo oculta. */

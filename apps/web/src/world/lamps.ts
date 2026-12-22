@@ -1,7 +1,7 @@
 import { MathUtils, PointLight } from "three";
 import type { Object3D, Vector3 } from "three";
 
-interface Spot { readonly at: Vector3; readonly reach: number; readonly color: string }
+interface Spot { readonly at: Vector3; readonly reach: number; readonly color: string; /** Interiores: alumbran también de día, con esta parte de su fuerza. */ readonly day: number }
 
 /**
  * Faroles de todo el mundo con unas cuantas luces reales. Las luces saltan a los faroles más cercanos al jugador
@@ -16,7 +16,7 @@ export class Lamps {
     scene.add(...this.#lights.map((l) => l.light));
   }
 
-  add(at: Vector3, reach = 11, color = "#ffb060"): void { this.#spots.push({ at, reach, color }); }
+  add(at: Vector3, reach = 11, color = "#ffb060", day = 0): void { this.#spots.push({ at, reach, color, day }); }
 
   update(dt: number, focus: Vector3, level: number): void {
     const near = [...this.#spots].sort((a, b) => a.at.distanceToSquared(focus) - b.at.distanceToSquared(focus)).slice(0, this.#lights.length);
@@ -26,7 +26,7 @@ export class Lamps {
         l.spot = near.find((s) => !this.#lights.some((o) => o.spot === s)) ?? null;
         if (l.spot) { l.light.position.copy(l.spot.at); l.light.distance = l.spot.reach; l.light.color.set(l.spot.color); }
       }
-      l.light.intensity = MathUtils.damp(l.light.intensity, l.spot !== null && near.includes(l.spot) ? level * 9 : 0, stays ? 6 : 12, dt);
+      l.light.intensity = MathUtils.damp(l.light.intensity, l.spot !== null && near.includes(l.spot) ? Math.max(level, l.spot.day) * 9 : 0, stays ? 6 : 12, dt);
     }
   }
 }

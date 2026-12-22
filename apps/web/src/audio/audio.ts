@@ -1,6 +1,6 @@
 import type { Surface } from "../player/player.ts";
 
-export interface Ambience { readonly night: number; readonly rain: number; readonly wind: number; readonly nearWater: number; readonly hour: number; /** Aireadores cercanos, de 0 a 1. */ readonly motor?: number }
+export interface Ambience { readonly night: number; readonly rain: number; readonly wind: number; readonly nearWater: number; readonly hour: number; /** Aireadores cercanos, de 0 a 1. */ readonly motor?: number; /** Ajetreo de la ciudad, de 0 a 1. */ readonly city?: number }
 export interface Volumes { readonly master: number; readonly effects: number; readonly ambient: number; readonly music: number }
 
 const PENTATONIC = [146.83, 164.81, 196, 220, 246.94, 293.66, 329.63, 392, 440, 493.88];
@@ -19,6 +19,11 @@ export class GameAudio {
   readonly #plucks = new Map<number, AudioBuffer>();
   #volumes: Volumes = { master: 0.8, effects: 1, ambient: 0.8, music: 0.5 };
   #nextBird = 1;
+  #nextBell = 4;
+  #bellHour = -1;
+  #engine: { oscillators: OscillatorNode[]; filter: BiquadFilterNode; gain: GainNode; pulse: OscillatorNode } | null = null;
+  #rpm = 0;
+  #chain = 0;
   #nextNote = 3;
   #bar = 0;
   #reelClock = 0;
@@ -41,7 +46,7 @@ export class GameAudio {
     const noise = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.#noise = noise;
-    for (const [name, type, frequency, q, lfo, depth] of [["water", "bandpass", 480, 0.7, 0.23, 0.35], ["deep", "lowpass", 210, 0.4, 0.11, 0.3], ["wind", "bandpass", 340, 0.8, 0.13, 0.4], ["leaves", "highpass", 3100, 0.3, 0.19, 0.5], ["rain", "highpass", 1300, 0.2, 0.05, 0.08], ["roof", "bandpass", 900, 0.4, 0.31, 0.12], ["motor", "bandpass", 820, 0.5, 5.2, 0.45]] as const) {
+    for (const [name, type, frequency, q, lfo, depth] of [["water", "bandpass", 480, 0.7, 0.23, 0.35], ["deep", "lowpass", 210, 0.4, 0.11, 0.3], ["wind", "bandpass", 340, 0.8, 0.13, 0.4], ["leaves", "highpass", 3100, 0.3, 0.19, 0.5], ["rain", "highpass", 1300, 0.2, 0.05, 0.08], ["roof", "bandpass", 900, 0.4, 0.31, 0.12], ["motor", "bandpass", 820, 0.5, 5.2, 0.45], ["crowd", "bandpass", 540, 1.1, 0.37, 0.5], ["tyres", "bandpass", 620, 0.5, 0.9, 0.15], ["rush", "highpass", 1500, 0.3, 0.4, 0.2]] as const) {
       const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain(), swell = c.createGain(), osc = c.createOscillator(), amount = c.createGain();
       source.buffer = noise; source.loop = true; source.playbackRate.value = 0.85 + Math.random() * 0.3;
       filter.type = type; filter.frequency.value = frequency; filter.Q.value = q;
@@ -110,9 +115,13 @@ export class GameAudio {
     osc.start(t); osc.stop(t + seconds + 0.02);
   }
 
+  /** El chirrido del freno de mano y de las curvas muy cerradas. */
+  skid(): void { this.#burst({ type: "bandpass", from: 1250, to: 980, q: 7, seconds: 0.22, level: 0.13, attack: 0.03 }); }
+
   footstep(surface: Surface, running: boolean): void {
     const k = running ? 1.35 : 1, v = 0.85 + Math.random() * 0.3;
-    if (surface === "wood") { this.#tone(125 * v, 72, 0.11, 0.2 * k, { type: "triangle" }); this.#burst({ type: "bandpass", from: 620 * v, to: 260, seconds: 0.07, level: 0.12 * k }); }
+    if (surface === "stone") { this.#burst({ type: "bandpass", from: 1900 * v, to: 1100, q: 1.2, seconds: 0.045, level: 0.13 * k }); this.#tone(190 * v, 120, 0.05, 0.07 * k, { type: "triangle" }); }
+    else if (surface === "wood") { this.#tone(125 * v, 72, 0.11, 0.2 * k, { type: "triangle" }); this.#burst({ type: "bandpass", from: 620 * v, to: 260, seconds: 0.07, level: 0.12 * k }); }
     else if (surface === "water") this.#burst({ type: "bandpass", from: 900 * v, to: 420, q: 1.4, seconds: 0.24, level: 0.24 * k, attack: 0.02 });
     else if (surface === "sand") this.#burst({ type: "bandpass", from: 1500 * v, to: 700, seconds: 0.12, level: 0.09 * k, attack: 0.015 });
     else this.#burst({ type: "bandpass", from: 2300 * v, to: 900, q: 0.6, seconds: 0.13, level: 0.075 * k, attack: 0.02 });
@@ -138,6 +147,58 @@ export class GameAudio {
   bag(): void { this.#burst({ type: "bandpass", from: 900, to: 380, seconds: 0.2, level: 0.2, attack: 0.03 }); this.#tone(110, 70, 0.12, 0.16, { delay: 0.06 }); }
   thunder(delay: number): void { this.#burst({ type: "lowpass", from: 420, to: 60, seconds: 3.4, level: 0.85, attack: 0.12, delay, bus: this.#ambient }); this.#burst({ type: "lowpass", from: 160, to: 45, seconds: 4.6, level: 0.8, attack: 0.7, delay: delay + 0.35, bus: this.#ambient }); }
   distantSplash(distance: number, pan: number): void { const k = Math.max(0, 1 - distance / 45); if (k > 0) this.#burst({ type: "bandpass", from: 1100, to: 420, seconds: 0.3, level: 0.16 * k, pan, bus: this.#ambient }); }
+
+  /** Las horas en la torre de la iglesia. */
+  #bell(times: number, level: number): void { for (let i = 0; i < times; i++) for (const [k, g] of [[1, 0.09], [2.02, 0.05], [2.41, 0.045], [3.01, 0.025], [4.2, 0.015]] as const) this.#tone(262 * k, 261 * k, 2.6 / Math.sqrt(k), g * level, { delay: i * 1.35, attack: 0.004, bus: this.#ambient }); }
+  /** Ruidos sueltos de la calle: un perro, un pregón de silbato, una cortina de metal. */
+  #street(): void {
+    const pan = Math.random() * 1.4 - 0.7, bus = this.#ambient, roll = Math.random();
+    if (roll < 0.4) for (let i = 0; i < 2 + Math.floor(Math.random() * 2); i++) { this.#tone(420, 250, 0.09, 0.05, { type: "sawtooth", delay: i * 0.3, pan, bus }); this.#burst({ type: "bandpass", from: 900, to: 500, seconds: 0.09, level: 0.06, delay: i * 0.3, pan, bus }); }
+    else if (roll < 0.75) [660, 784, 880, 784, 660, 587].forEach((f, i) => { this.#tone(f * 2, f * 2, 0.13, 0.014, { delay: i * 0.13, attack: 0.02, pan, bus }); });
+    else for (let i = 0; i < 7; i++) this.#burst({ type: "bandpass", from: 1400, to: 900, q: 3, seconds: 0.05, level: 0.05, delay: i * 0.075, pan, bus });
+  }
+
+  horn(vehicle = "pickup"): void {
+    if (vehicle === "bicycle") { for (const d of [0, 0.14]) { this.#tone(2350, 2340, 0.5, 0.09, { delay: d }); this.#tone(3920, 3900, 0.35, 0.04, { delay: d }); } return; }
+    const moto = vehicle === "motorcycle";
+    for (const f of moto ? [466, 588] : [349, 440]) this.#tone(f, f * 0.995, moto ? 0.28 : 0.45, 0.075, { type: "square", attack: 0.012 });
+  }
+  fuel(): void { this.#burst({ type: "bandpass", from: 500, to: 1300, q: 1.2, seconds: 2.2, level: 0.12, attack: 0.2 }); this.#tone(95, 100, 2.2, 0.07, { type: "sawtooth", attack: 0.2 }); this.#tone(1900, 1890, 0.3, 0.08, { delay: 2.2 }); }
+  wrench(): void { for (let i = 0; i < 7; i++) this.#burst({ type: "bandpass", from: 3400, to: 2600, q: 6, seconds: 0.03, level: 0.16, delay: i * 0.09 }); this.#tone(720, 700, 0.3, 0.1, { type: "triangle", delay: 0.8 }); this.thud(); }
+  crash(power: number): void { this.#tone(80, 42, 0.26, 0.2 + power * 0.3); this.#burst({ type: "bandpass", from: 1500, to: 300, q: 0.7, seconds: 0.22 + power * 0.2, level: 0.18 + power * 0.32 }); this.#burst({ type: "highpass", from: 3800, to: 2400, seconds: 0.16, level: 0.1 * power, delay: 0.03 }); }
+  door(): void { this.#burst({ type: "lowpass", from: 900, to: 260, seconds: 0.13, level: 0.3 }); this.#tone(120, 70, 0.12, 0.22); }
+  ignition(moto: boolean): void { for (let i = 0; i < (moto ? 2 : 5); i++) this.#burst({ type: "bandpass", from: 300, to: 520, q: 2.4, seconds: 0.1, level: 0.26, delay: i * 0.13 }); this.#tone(moto ? 60 : 40, moto ? 130 : 95, 0.45, 0.16, { type: "sawtooth", delay: moto ? 0.2 : 0.62, attack: 0.05 }); }
+  stall(): void { for (let i = 0; i < 4; i++) this.#tone(75 - i * 10, 40, 0.12, 0.2, { type: "sawtooth", delay: i * 0.15 }); this.#burst({ type: "lowpass", from: 500, to: 120, seconds: 0.6, level: 0.2, delay: 0.4 }); }
+
+  /** Motor, llantas y viento de quien maneja. `null` lo apaga. */
+  drive(dt: number, d: { readonly id: string; readonly speed: number; readonly top: number; readonly throttle: number; readonly running: boolean; readonly rough: number; readonly loose: boolean } | null): void {
+    const c = this.#context;
+    if (!c || c.state !== "running" || !this.#effects) return;
+    const now = c.currentTime, bed = (name: string, level: number, pitch?: number): void => { const b = this.#beds.get(name); b?.gain.gain.setTargetAtTime(level, now, 0.1); if (pitch !== undefined) b?.filter.frequency.setTargetAtTime(pitch, now, 0.1); };
+    const v = d ? Math.abs(d.speed) : 0;
+    bed("tyres", Math.min(0.2, v * (d?.loose ? 0.02 : 0.0085)), d?.loose ? 420 + v * 24 : 520 + v * 38);
+    bed("rush", Math.min(0.09, (v / 24) ** 2 * 0.1));
+    if (d?.id === "bicycle" && v > 0.6) { this.#chain -= dt * v; if (this.#chain < 0) { this.#chain = 0.62; if (d.throttle <= 0) this.#burst({ type: "bandpass", from: 4600, to: 3900, q: 7, seconds: 0.014, level: 0.05 }); else this.#burst({ type: "bandpass", from: 1500, to: 1200, q: 3, seconds: 0.03, level: 0.02 }); } }
+    const on = d !== null && d.running && d.id !== "bicycle";
+    if (!this.#engine) {
+      if (!on) return;
+      const gain = c.createGain(), filter = c.createBiquadFilter(), shaper = c.createGain(), pulse = c.createOscillator(), depth = c.createGain(), oscillators = [1, 0.5, 1.51].map((k, i) => { const o = c.createOscillator(), g = c.createGain(); o.type = i === 1 ? "square" : "sawtooth"; o.frequency.value = 40 * k; g.gain.value = [0.5, 0.42, 0.14][i] ?? 0; o.connect(g).connect(shaper); o.start(); return o; });
+      gain.gain.value = 0; filter.type = "lowpass"; filter.frequency.value = 400; filter.Q.value = 1.4; shaper.gain.value = 0.75; pulse.type = "sine"; pulse.frequency.value = 20; depth.gain.value = 0.3;
+      pulse.connect(depth).connect(shaper.gain); pulse.start();
+      shaper.connect(filter).connect(gain).connect(this.#effects);
+      this.#engine = { oscillators, filter, gain, pulse };
+    }
+    const e = this.#engine, moto = d?.id === "motorcycle";
+    if (!on) { e.gain.gain.setTargetAtTime(0, now, 0.12); this.#rpm = 0; return; }
+    // Cuatro marchas: el tono sube y cae en cada cambio
+    const share = Math.min(1, v / d.top), gears = [0, 0.18, 0.4, 0.68, 1.01], gear = Math.max(0, gears.findIndex((g) => share < g) - 1), low = gears[gear] ?? 0, high = gears[gear + 1] ?? 1, goal = 0.16 + (gear === 0 ? 0.62 : 0.4 + 0.4 * ((share - low) / (high - low))) * (gear === 0 ? share / high : 1) + d.throttle * 0.1;
+    this.#rpm += (goal - this.#rpm) * Math.min(1, dt * 7);
+    const f = (moto ? 46 : 30) + this.#rpm * (moto ? 128 : 74), wobble = d.rough > 0 ? 1 + (Math.random() - 0.5) * 0.16 * d.rough : 1;
+    e.oscillators.forEach((o, i) => { o.frequency.setTargetAtTime(f * ([1, 0.5, 1.51][i] ?? 1) * wobble, now, 0.03); });
+    e.pulse.frequency.setTargetAtTime(f * 0.25, now, 0.05);
+    e.filter.frequency.setTargetAtTime((moto ? 520 : 300) + this.#rpm * (moto ? 1500 : 900) + d.throttle * 300, now, 0.06);
+    e.gain.gain.setTargetAtTime((0.07 + this.#rpm * 0.07 + d.throttle * 0.035) * (moto ? 0.85 : 1.15), now, 0.08);
+  }
 
   #pluck(frequency: number, level: number, delay: number, bus: GainNode | null): void {
     const c = this.#context;
@@ -181,7 +242,11 @@ export class GameAudio {
     if (!c || c.state !== "running") return;
     const bed = (name: string, level: number): void => { this.#beds.get(name)?.gain.gain.setTargetAtTime(level, c.currentTime, 0.4); };
     bed("water", 0.035 + 0.16 * a.nearWater); bed("deep", 0.05 + 0.1 * a.nearWater); bed("wind", 0.03 + 0.13 * a.wind); bed("leaves", 0.008 + 0.028 * a.wind);
-    bed("rain", 0.19 * a.rain); bed("roof", 0.12 * a.rain); bed("motor", 0.055 * (a.motor ?? 0)); bed("crickets", 0.32 * a.night * (1 - a.rain));
+    bed("rain", 0.19 * a.rain); bed("roof", 0.12 * a.rain); bed("motor", 0.055 * (a.motor ?? 0)); bed("crickets", 0.32 * a.night * (1 - a.rain) * (1 - 0.7 * (a.city ?? 0))); bed("crowd", 0.1 * (a.city ?? 0) * (1 - a.night * 0.8));
+    this.#nextBell -= dt;
+    const hour = Math.floor(a.hour);
+    if (hour !== this.#bellHour) { if (this.#bellHour >= 0 && (a.city ?? 0) > 0.05 && hour >= 7 && hour <= 20) this.#bell(hour > 12 ? hour - 12 : hour, a.city ?? 0); this.#bellHour = hour; }
+    if (this.#nextBell < 0) { this.#nextBell = 5 + Math.random() * 9; if ((a.city ?? 0) > 0.4 && a.night < 0.5) this.#street(); }
 
     this.#nextBird -= dt;
     if (this.#nextBird < 0) {

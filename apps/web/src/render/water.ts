@@ -56,6 +56,8 @@ export class Water {
   readonly #mirror = new PerspectiveCamera();
   readonly #clip = [new Plane(new Vector3(0, 1, 0), -WATER_LEVEL + 0.03)];
   readonly #ripples = Array.from({ length: MAX_RIPPLES }, () => new Vector4(0, 0, -99, 0));
+  /** Lejos del lago no hace falta dibujar el reflejo. */
+  mirrors = true;
   #nextRipple = 0;
   #scale = 0.5;
 
@@ -105,6 +107,7 @@ export class Water {
 
   /** Dibuja la escena vista desde debajo del agua. La imagen conserva la x en pantalla e invierte la y. */
   renderReflection(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void {
+    if (!this.mirrors) return;
     const size = renderer.getDrawingBufferSize(this.#uniform("uResolution").value as Vector2);
     const w = Math.max(2, Math.round(size.x * this.#scale)), h = Math.max(2, Math.round(size.y * this.#scale));
     if (this.#target.width !== w || this.#target.height !== h) this.#target.setSize(w, h);

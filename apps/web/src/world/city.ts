@@ -1,5 +1,5 @@
-import { BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial, SphereGeometry, Vector3 } from "three";
-import type { Object3D } from "three";
+import { BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, MathUtils, Matrix4, Mesh, SphereGeometry, Vector3 } from "three";
+import type { Object3D , Group, MeshStandardMaterial} from "three";
 import { beam, box, cylinder, jitter, merge, paint, rand, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
@@ -318,13 +318,23 @@ function workshop(c: CityBuilder): void {
   p.push(slab([0.7, 0.9, 0.45], [9, 0.45, -1.2], PAL.red), ...[0, 1, 2, 3].map((i) => slab([0.6, 0.15, 0.02], [9, 0.2 + i * 0.2, -0.97], PAL.red.clone().multiplyScalar(0.8))));
   // Agencia: escritorio y banderines
   p.push(...counter(2.4, -4.6, hex("#2f5470")).map((g) => g.translate(-9, 0, 0)));
+  // Muro encalado con guardapolvo, repisa de aceites y cascos, llantas y calendario
+  p.push(slab([13.3, h - 1.1, 0.05], [-4.2, 1.1 + (h - 1.1) / 2, -5.93], PAL.cream, 0.05), slab([13.3, 1.1, 0.07], [-4.2, 0.55, -5.92], hex("#2f5470")), slab([13.3, 0.08, 0.1], [-4.2, 1.12, -5.9], PAL.woodPale), slab([0.05, h - 1.1, 5.7], [-w / 2 + 0.16, 1.1 + (h - 1.1) / 2, -3], PAL.cream, 0.05), slab([0.07, 1.1, 5.7], [-w / 2 + 0.17, 0.55, -3], hex("#2f5470")));
+  for (const y of [1.75, 2.35]) p.push(slab([3.6, 0.06, 0.34], [-4.6, y, -5.72], PAL.wood), ...[-1.6, 0, 1.6].map((x) => slab([0.05, 0.22, 0.28], [-4.6 + x, y - 0.13, -5.74], IRON)));
+  for (let i = 0; i < 11; i++) p.push(slab([0.17, 0.27, 0.12], [-6.2 + i * 0.32, 1.92, -5.7], [PAL.red, PAL.straw, PAL.teal, PAL.metal][i % 4] as Color), slab([0.06, 0.07, 0.06], [-6.2 + i * 0.32, 2.09, -5.7], DARK));
+  for (const [i, color] of [PAL.red, PAL.cream, PAL.teal, PAL.straw].entries()) p.push(paint(new IcosahedronGeometry(0.17, 1).translate(-6 + i * 0.9, 2.54, -5.7), color), slab([0.26, 0.09, 0.05], [-6 + i * 0.9, 2.53, -5.54], DARK));
+  for (let i = 0; i < 4; i++) p.push(...tyre(1.6, 0.12 + i * 0.21, -5.2), ...(i < 3 ? tyre(0.7, 0.12 + i * 0.21, -5.3, 0.3) : []));
+  p.push(slab([0.9, 0.9, 0.8], [-1, 0.45, -5.3], PAL.wood), slab([0.7, 0.02, 0.5], [-1, 0.92, -5.3], PAL.cream));
+  for (const x of [-9, -4.2, 0.6]) { p.push(cylinder(0.015, 0.015, 0.7, 5, [x, h - 0.35, -3.6], DARK), cylinder(0.12, 0.34, 0.2, 10, [x, h - 0.78, -3.6], PAL.teal)); c.glass(at, [new IcosahedronGeometry(0.13, 1).translate(x, h - 0.9, -3.6)]); }
   for (let i = 0; i < 26; i++) p.push(paint(new BufferGeometry().setAttribute("position", new Float32BufferAttribute([-w / 2 + i * 0.52, 3.9 - Math.sin((i / 26) * Math.PI) * 0.5, 0.3, -w / 2 + i * 0.52 + 0.4, 3.9 - Math.sin((i / 26) * Math.PI) * 0.5, 0.3, -w / 2 + i * 0.52 + 0.2, 3.5 - Math.sin((i / 26) * Math.PI) * 0.5, 0.3, -w / 2 + i * 0.52 + 0.4, 3.9 - Math.sin((i / 26) * Math.PI) * 0.5, 0.3, -w / 2 + i * 0.52, 3.9 - Math.sin((i / 26) * Math.PI) * 0.5, 0.3, -w / 2 + i * 0.52 + 0.2, 3.5 - Math.sin((i / 26) * Math.PI) * 0.5, 0.3], 3)), [PAL.red, PAL.straw, PAL.teal, PAL.cream][i % 4] as Color));
   c.add(at, p);
   c.sign(at, -4.2, h + 0.05, 0.17, { text: "Vehículos Robles", width: 6.2, height: 0.6, background: "#2f5470", ink: "#f6ead0" });
+  c.sign(at, -9, 2.45, -5.85, { text: "Robles", small: "VENTA Y SERVICIO", width: 2.4, height: 0.9, background: "#b8402e", ink: "#f6ead0", border: "#f6ead0" });
+  c.sign(at, 0.2, 2.35, -5.85, { text: "28 km", small: "POR LITRO EN MOTO", width: 1.7, height: 1.2, background: "#e0b84a", ink: "#3a2a1c", border: "#3a2a1c" });
   c.sign(at, 6.8, h + 0.05, 0.17, { text: "Taller mecánico", width: 5.4, height: 0.6, background: "#2f5470", ink: "#f0c65a" });
   c.block(at, 0, -open - 0.1, w / 2, 0.2, h); for (const x of [-w / 2, 2.6, w / 2]) c.block(at, x, -open / 2, 0.2, open / 2 + 0.2, h);
-  c.block(at, 6.4, -5.4, 2.3, 0.45); c.block(at, 10, -4.6, 0.5, 0.9); c.block(at, 3.7, -5.3, 0.7, 0.35); c.block(at, 9, -1.2, 0.4, 0.3); c.block(at, -9, -4.6, 1.3, 0.35);
-  c.lamps.add(V(626, FLOOR + 3.7, -55), 14); c.lamps.add(V(636, FLOOR + 3.7, -55), 14);
+  c.block(at, 6.4, -5.4, 2.3, 0.45); c.block(at, 10, -4.6, 0.5, 0.9); c.block(at, 3.7, -5.3, 0.7, 0.35); c.block(at, 9, -1.2, 0.4, 0.3); c.block(at, -9, -4.6, 1.3, 0.35); c.block(at, 1.1, -5.2, 0.9, 0.5); c.block(at, -1, -5.3, 0.45, 0.4);
+  c.lamps.add(V(621, FLOOR + 3.3, -56.4), 14, "#ffd9a0", 1.6); c.lamps.add(V(628, FLOOR + 3.3, -56.4), 14, "#ffd9a0", 1.6); c.lamps.add(V(637, FLOOR + 3.6, -56), 14, "#ffd9a0", 1.6);
 }
 
 /** Papel picado de lado a lado de la calle. */
