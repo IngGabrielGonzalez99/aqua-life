@@ -1,5 +1,5 @@
 import { BoxGeometry, Group, InstancedMesh, MathUtils, Object3D, Vector3 } from "three";
-import type { Mesh, Scene } from "three";
+import type { Mesh, Object3D as Root } from "three";
 import { species } from "@aqua/content";
 import type { FarmView as FarmState, PondView } from "@aqua/sim";
 import type { Droplets } from "../render/droplets.ts";
@@ -51,7 +51,7 @@ class PondScene {
   #pour = 0;
   #flooded = false;
 
-  constructor(scene: Scene, site: Site, drops: Droplets) {
+  constructor(scene: Root, site: Site, drops: Droplets) {
     this.site = site; this.#drops = drops;
     this.level = pondLevel(site);
     this.water = new PondWater(site);
@@ -155,7 +155,7 @@ export class FarmScene {
   readonly #served = new Map<string, number>();
   readonly #dummy = new Object3D();
 
-  constructor(scene: Scene, terrain: Terrain, vegetation: Vegetation, colliders: Colliders, drops: Droplets) {
+  constructor(scene: Root, terrain: Terrain, vegetation: Vegetation, colliders: Colliders, drops: Droplets) {
     this.#terrain = terrain; this.#vegetation = vegetation; this.#colliders = colliders;
     this.#ponds = SITES.map((site) => new PondScene(scene, site, drops));
     for (const pond of this.#ponds) {

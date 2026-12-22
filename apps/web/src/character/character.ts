@@ -11,7 +11,7 @@ const { damp, lerp, smoothstep } = MathUtils;
 const ARM = [0.281, 0.25] as const, LEG = [0.42, 0.4] as const;
 const ANKLE = 0.09;
 
-export type Stance = "free" | "aim" | "cast" | "wait" | "reel" | "show" | "counter" | "carry" | "toss";
+export type Stance = "ride" | "free" | "aim" | "cast" | "wait" | "reel" | "show" | "counter" | "carry" | "toss";
 
 export interface MotionInput {
   readonly speed: number;
@@ -22,7 +22,11 @@ export interface MotionInput {
   /** Dirección de la línea en el mundo, si está en el agua. */
   readonly lineDirection: Vector3 | null;
   readonly floorAt: (x: number, z: number, y: number) => number;
+  /** Montado: manda sobre todo lo demás. */
+  readonly ride?: RidePose | null;
 }
+/** Dónde va sentado y de qué se agarra. `hips` es local a la raíz; manos y pies, puntos del mundo. */
+export interface RidePose { readonly hips: Vector3; readonly lean: number; readonly turn: number; readonly hands: readonly [Vector3, Vector3]; readonly feet: readonly [Vector3, Vector3] }
 
 const q = new Quaternion(), e = new Euler(), target = new Vector3(), pole = new Vector3(), tmp = new Vector3();
 
@@ -84,6 +88,7 @@ export class Character {
   #rotate(bone: Object3D, x: number, y: number, z: number): void { bone.quaternion.copy(q.setFromEuler(e.set(x, y, z, "YXZ"))); }
 
   update(dt: number, input: MotionInput): void {
+    if (input.ride) { this.#rideOn(dt, input.ride); return; }
     const { bones, mesh } = this.#body, { stance, speed, effort } = input;
     this.#time += dt;
     const t = this.#time, breathe = Math.sin(t * 1.7);
@@ -150,12 +155,35 @@ export class Character {
     mesh.updateMatrixWorld(true);
   }
 
+  #rideOn(dt: number, ride: RidePose): void {
+    const { bones, mesh } = this.#body, breathe = Math.sin((this.#time += dt) * 1.7);
+    this.#move = this.#run = 0;
+    bones.hips.position.copy(ride.hips);
+    this.#rotate(bones.hips, ride.lean * 0.5 - 0.1, 0, 0);
+    this.#rotate(bones.spine, ride.lean * 0.6 + 0.06, ride.turn * 0.1, 0);
+    this.#rotate(bones.chest, ride.lean * 0.4 + 0.05 + breathe * 0.008, ride.turn * 0.12, 0);
+    this.#rotate(bones.neck, -ride.lean * 0.6, ride.turn * 0.25, 0);
+    this.#rotate(bones.head, -ride.lean * 0.7, ride.turn * 0.35, 0);
+    if (this.rod) this.rod.group.visible = false;
+    this.root.updateMatrixWorld(true);
+    for (const [i, side] of (["L", "R"] as const).entries()) {
+      const s = side === "L" ? 1 : -1, foot = bones[`foot${side}`], hand = ride.hands[i], at = ride.feet[i];
+      if (!hand || !at) continue;
+      solveTwoBone(bones[`thigh${side}`], bones[`shin${side}`], target.copy(at).add(tmp.set(0, ANKLE, -0.05).applyQuaternion(this.root.quaternion)), pole.set(s * 0.22, 0.5, 1).applyQuaternion(this.root.quaternion).normalize(), 1, ...LEG);
+      foot.parent?.getWorldQuaternion(foot.quaternion);
+      foot.quaternion.invert().multiply(q.setFromEuler(e.set(0.08, s * 0.1, 0, "YXZ")).premultiply(this.root.quaternion));
+      this.#arm(side, hand, new Vector3(s * 0.75, -0.45, -0.5));
+      this.#rotate(bones[`hand${side}`], -0.55, 0, 0);
+    }
+    mesh.updateMatrixWorld(true);
+  }
+
   #poseRod(dt: number, { stance, effort, pulling, lineDirection }: MotionInput, swing: number, run: number): void {
     const rod = this.rod;
     if (rod === null) return;
     const jerk = Math.sin(this.#time * 31) * 0.012 * effort;
     const pose = {
-      free: [-0.29, 0.86 + run * 0.12, 0.13 + swing * 0.09, 0.92 + swing * 0.06, -0.12], aim: [-0.2, 1.24 + 0.12 * effort, 0.02 - 0.12 * effort, 1.25 + 1.15 * effort, -0.18], cast: [-0.1, 1.22, 0.42, 0.22, 0.02],
+      ride: [-0.29, 0.86, 0.13, 1.1, -0.12], free: [-0.29, 0.86 + run * 0.12, 0.13 + swing * 0.09, 0.92 + swing * 0.06, -0.12], aim: [-0.2, 1.24 + 0.12 * effort, 0.02 - 0.12 * effort, 1.25 + 1.15 * effort, -0.18], cast: [-0.1, 1.22, 0.42, 0.22, 0.02],
       wait: [-0.06, 0.98 + Math.sin(this.#time * 1.7) * 0.004, 0.26, 0.6, 0.03], carry: [-0.29, 0.86, 0.13, 1.1, -0.12], toss: [-0.29, 0.86, 0.13, 1.1, -0.12], reel: [-0.05, 1.0 + (pulling ? 0.1 : 0) + jerk, 0.26 - (pulling ? 0.06 : 0), (pulling ? 1.05 : 0.62) + jerk * 2, 0.02], show: [-0.3, 0.84, 0.16, 1.1, -0.2], counter: [-0.29, 0.86, 0.13, 1.1, -0.12],
     }[stance];
     const speed = stance === "cast" ? 19 : stance === "reel" ? 9 : 7, [x = 0, y = 0, z = 0, pitch = 0, yaw = 0] = pose;

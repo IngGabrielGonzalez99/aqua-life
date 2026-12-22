@@ -133,7 +133,7 @@ export class Sky {
 
     // La sombra sigue al jugador en pasos de un texel para que los bordes no tiemblen
     const texel = 60 / this.sun.shadow.mapSize.x * 8, x = Math.round(focus.x / texel) * texel, z = Math.round(focus.z / texel) * texel;
-    this.sun.target.position.set(x, 0, z);
+    this.sun.target.position.set(x, Math.round(Math.max(0, focus.y - 2) / 2) * 2, z);
     this.sun.position.copy(this.sunDirection).multiplyScalar(90).add(this.sun.target.position);
     this.#dome.position.copy(cameraPosition);
     const u = this.#dome.material.uniforms;

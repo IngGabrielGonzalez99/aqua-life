@@ -1,9 +1,10 @@
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, PointLight, Quaternion, Vector3 } from "three";
-import type { Scene } from "three";
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from "three";
+import type { Object3D as Root } from "three";
 import { beam, box, cylinder, jitter, paint, rand, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import type { Colliders } from "./colliders.ts";
+import type { Lamps } from "./lamps.ts";
 import { groundHeight, HOUSE, lakeShape, nearestSite, pathCenterZ, STAND } from "./heightfield.ts";
 
 export const DOCK = { x: 8.4, z: 1.2, yaw: 0.16, top: 0.8, length: 11 } as const;
@@ -16,21 +17,19 @@ export function fromLocal(base: { x: number; z: number; yaw: number }, lx: numbe
 }
 
 export interface Buildings {
-  /** 0 = de día, 1 = luces encendidas. */
-  setLamps(level: number): void;
   readonly boat: Group;
   readonly doorPoint: { x: number; z: number };
   readonly counterPoint: { x: number; z: number };
   readonly merchantSpot: { x: number; y: number; z: number; yaw: number };
 }
 
-function lantern(): Group {
+export function lantern(): Group {
   const group = new Group();
   group.add(solid([box([0.2, 0.03, 0.2], [0, 0.15, 0], PAL.trunk), box([0.2, 0.03, 0.2], [0, -0.13, 0], PAL.trunk), ...[-1, 1].flatMap((a) => [-1, 1].map((b) => box([0.018, 0.28, 0.018], [a * 0.085, 0, b * 0.085], PAL.trunk)))]));
   return group;
 }
 
-function dock(scene: Scene, colliders: Colliders): void {
+function dock(scene: Root, colliders: Colliders): void {
   const parts: BufferGeometry[] = [], L = DOCK.length;
   for (let i = 0; i < 31; i++) parts.push(box([0.33, 0.07, 1.9 + rand(-0.1, 0.1)], [0.25 - i * 0.37, rand(-0.012, 0.012), 0], PAL.wood.clone().lerp(PAL.woodPale, rand()), [0, rand(-0.02, 0.02), 0]));
   for (const z of [-0.72, 0.72]) {
@@ -83,9 +82,9 @@ function rowboat(): Group {
   return group;
 }
 
-const glassMaterial = (): MeshStandardMaterial => new MeshStandardMaterial({ color: "#8fa3a5", emissive: "#ff9d3d", emissiveIntensity: 0, roughness: 0.25 });
+export const glassMaterial = (): MeshStandardMaterial => new MeshStandardMaterial({ color: "#8fa3a5", emissive: "#ff9d3d", emissiveIntensity: 0, roughness: 0.25 });
 
-function house(scene: Scene, colliders: Colliders, glow: MeshStandardMaterial): PointLight {
+function house(scene: Root, colliders: Colliders, glow: MeshStandardMaterial): Vector3 {
   const p: BufferGeometry[] = [], w = 6.2, d = 4.6, h = 2.7, front = d / 2;
   p.push(box([w + 0.3, 0.6, d + 0.3], [0, 0, 0], PAL.rock));
   for (let i = 0; i < 12; i++) p.push(box([w, h / 12 - 0.014, d], [0, 0.3 + (i + 0.5) * (h / 12), 0], PAL.wall.clone().multiplyScalar(rand(0.9, 1.03))));
@@ -122,24 +121,24 @@ function house(scene: Scene, colliders: Colliders, glow: MeshStandardMaterial): 
   };
   for (const x of [-2.1, 1.6]) pane(0.92, 0.82, 0.05, x, 1.75, front + 0.06);
   pane(0.05, 0.82, 0.96, -w / 2 - 0.06, 1.75, 0.2);
-  const lamp = new PointLight("#ffb060", 0, 11, 1.6);
-  lamp.position.set(0.3, 2.3, front + 1.2);
+  const lamp = V(0.3, 2.3, front + 1.2);
   const lampMesh = lantern();
-  lampMesh.position.copy(lamp.position);
+  lampMesh.position.copy(lamp);
   const bulb = new Mesh(new BoxGeometry(0.1, 0.16, 0.1), glow);
-  bulb.position.copy(lamp.position);
-  mesh.add(lamp, lampMesh, bulb);
+  bulb.position.copy(lamp);
+  mesh.add(lampMesh, bulb);
   scene.add(mesh);
   colliders.addBlock({ ...HOUSE, halfX: w / 2 + 0.12, halfZ: d / 2 + 0.05, viewHeight: 6.6 });
   colliders.addPlatform({ ...fromLocal(HOUSE, 0, front + 1), yaw: HOUSE.yaw, halfX: w / 2, halfZ: 1, top: y + 0.37 });
   colliders.addPlatform({ ...fromLocal(HOUSE, -0.4, front + 2.2), yaw: HOUSE.yaw, halfX: 0.75, halfZ: 0.24, top: y + 0.2 });
   for (const [a, b] of [[-2.9, -1.4], [1, 2.9]] as const) colliders.addBlock({ ...fromLocal(HOUSE, (a + b) / 2, front + 1.8), yaw: HOUSE.yaw, halfX: (b - a) / 2, halfZ: 0.06 });
   colliders.addBlock({ ...fromLocal(HOUSE, 1.9, front + 0.4), yaw: HOUSE.yaw, halfX: 0.7, halfZ: 0.2 });
-  return lamp;
+  mesh.updateMatrixWorld();
+  return mesh.localToWorld(lamp);
 }
 
 /** Puesto de doña Meche: mostrador de tablas, toldo a rayas, hielo, báscula y pizarra. */
-function stand(scene: Scene, colliders: Colliders, glow: MeshStandardMaterial): PointLight {
+function stand(scene: Root, colliders: Colliders, glow: MeshStandardMaterial): Vector3 {
   const p: BufferGeometry[] = [];
   for (const [x, z, h] of [[-1.7, 0.75, 2.35], [1.7, 0.75, 2.35], [-1.7, -1.15, 2.75], [1.7, -1.15, 2.75]] as const) p.push(box([0.12, h, 0.12], [x, h / 2, z], PAL.wood));
   for (let i = 0; i < 9; i++) {
@@ -165,27 +164,27 @@ function stand(scene: Scene, colliders: Colliders, glow: MeshStandardMaterial): 
   const mesh = solid(p), y = groundHeight(STAND.x, STAND.z) - 0.04;
   mesh.position.set(STAND.x, y, STAND.z);
   mesh.rotation.y = STAND.yaw;
-  const lamp = new PointLight("#ffb765", 0, 9, 1.6);
-  lamp.position.set(0, 2.05, 0.5);
+  const lamp = V(0, 2.05, 0.5);
   const cage = lantern(), bulb = new Mesh(new BoxGeometry(0.1, 0.16, 0.1), glow);
-  cage.position.copy(lamp.position);
-  bulb.position.copy(lamp.position);
-  mesh.add(lamp, cage, bulb);
+  cage.position.copy(lamp);
+  bulb.position.copy(lamp);
+  mesh.add(cage, bulb);
   scene.add(mesh);
   colliders.addBlock({ ...fromLocal(STAND, 0, 0.45), yaw: STAND.yaw, halfX: 1.9, halfZ: 0.45 });
   colliders.addBlock({ ...fromLocal(STAND, 2.38, -0.2), yaw: STAND.yaw, halfX: 0.42, halfZ: 0.3 });
   colliders.addBlock({ ...fromLocal(STAND, -1.25, -0.8), yaw: STAND.yaw, halfX: 0.38, halfZ: 0.28 });
   colliders.addCircle(fromLocal(STAND, -2.35, 0.9).x, fromLocal(STAND, -2.35, 0.9).z, 0.35);
-  return lamp;
+  mesh.updateMatrixWorld();
+  return mesh.localToWorld(lamp);
 }
 
-function fence(scene: Scene, colliders: Colliders): void {
+function fence(scene: Root, colliders: Colliders): void {
   const parts: BufferGeometry[] = [];
   let prev: Vector3 | null = null;
   for (let i = 0; i < 16; i++) {
     const x = 11 + i * 2.1;
     // Paso abierto hacia la casa y el puesto
-    if (i === 3 || i === 4 || i === 9) { prev = null; continue; }
+    if ((i >= 3 && i <= 6) || i === 9) { prev = null; continue; }
     const z = pathCenterZ(x) - 2.3, y = groundHeight(x, z);
     if (nearestSite(x, z).shape < 1.45) { prev = null; continue; }
     if (lakeShape(x, z) < 1.12) continue;
@@ -203,20 +202,18 @@ function fence(scene: Scene, colliders: Colliders): void {
   scene.add(solid(parts));
 }
 
-export function createBuildings(scene: Scene, colliders: Colliders): Buildings {
-  const glow = glassMaterial();
+export function createBuildings(scene: Root, colliders: Colliders, lamps: Lamps, glow: MeshStandardMaterial): Buildings {
   dock(scene, colliders);
   const boat = rowboat();
   scene.add(boat);
-  const lamps = [house(scene, colliders, glow), stand(scene, colliders, glow)];
+  for (const at of [house(scene, colliders, glow), stand(scene, colliders, glow)]) lamps.add(at);
   // Farol del muelle
-  const dockLamp = new PointLight("#ffb060", 0, 10, 1.6), at = fromLocal(DOCK, -10.6, -0.95);
-  dockLamp.position.set(at.x, DOCK.top + 1.22, at.z);
+  const at = fromLocal(DOCK, -10.6, -0.95), dockLamp = V(at.x, DOCK.top + 1.22, at.z);
   const cage = lantern(), bulb = new Mesh(new BoxGeometry(0.1, 0.16, 0.1), glow);
-  cage.position.copy(dockLamp.position);
-  bulb.position.copy(dockLamp.position);
-  scene.add(dockLamp, cage, bulb);
-  lamps.push(dockLamp);
+  cage.position.copy(dockLamp);
+  bulb.position.copy(dockLamp);
+  scene.add(cage, bulb);
+  lamps.add(dockLamp);
   fence(scene, colliders);
   const behind = fromLocal(STAND, 0, -0.45);
   return {
@@ -224,10 +221,5 @@ export function createBuildings(scene: Scene, colliders: Colliders): Buildings {
     doorPoint: fromLocal(HOUSE, -0.4, 2.9),
     counterPoint: fromLocal(STAND, 0, 1.5),
     merchantSpot: { ...behind, y: groundHeight(behind.x, behind.z), yaw: STAND.yaw },
-    setLamps(level) {
-      glow.emissiveIntensity = level * 1.7;
-      // Siempre visibles: apagar una luz obligaría a recompilar los materiales y daría un tirón
-      for (const lamp of lamps) lamp.intensity = level * 9;
-    },
   };
 }

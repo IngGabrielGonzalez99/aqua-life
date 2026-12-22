@@ -97,25 +97,27 @@ export function shedModel(): Mesh {
   return solid(p);
 }
 
+/** Silueta lateral de una carrocería, con los arcos de las ruedas recortados abajo. */
+export function profile(points: readonly (readonly [number, number])[], arches: readonly number[], arch = 0.44, sill = 0.42): Shape {
+  const s = new Shape();
+  s.moveTo(points[0]?.[0] ?? 0, points[0]?.[1] ?? 0);
+  for (const [x, y] of points.slice(1)) s.lineTo(x, y);
+  for (const x of arches) { s.lineTo(x + arch, sill); s.absarc(x, sill, arch, 0, Math.PI, false); }
+  s.closePath();
+  return s;
+}
+export const extrude = (s: Shape, width: number, bevel = 0.05): BufferGeometry => new ExtrudeGeometry(s, { depth: width - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 9 }).translate(0, 0, -width / 2 + bevel);
+
 /** Camioneta vieja del acopiador. El costado se recorta de una silueta para que tenga salpicaderas y cofre de verdad. */
 export function truckModel(): Group {
   const paintwork = PAL.roof.clone().lerp(PAL.canvasCloth, 0.5), half = 0.86;
-  const side = (points: readonly (readonly [number, number])[], arches: readonly number[]): Shape => {
-    const s = new Shape();
-    s.moveTo(points[0]?.[0] ?? 0, points[0]?.[1] ?? 0);
-    for (const [x, y] of points.slice(1)) s.lineTo(x, y);
-    for (const x of arches) { s.lineTo(x + 0.44, 0.42); s.absarc(x, 0.42, 0.44, 0, Math.PI, false); }
-    s.closePath();
-    return s;
-  };
-  const extrude = (s: Shape, width: number, bevel = 0.05): BufferGeometry => new ExtrudeGeometry(s, { depth: width - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 9 }).translate(0, 0, -width / 2 + bevel);
   const front = 1.42, rear = -1.4, p: BufferGeometry[] = [];
   // Cofre y cabina baja
-  p.push(paint(extrude(side([[0.0, 0.42], [0.0, 1.02], [0.72, 1.04], [0.95, 1.02], [2.1, 0.93], [2.22, 0.8], [2.22, 0.42]], [front]), half * 2), paintwork, 0.05));
+  p.push(paint(extrude(profile([[0.0, 0.42], [0.0, 1.02], [0.72, 1.04], [0.95, 1.02], [2.1, 0.93], [2.22, 0.8], [2.22, 0.42]], [front]), half * 2), paintwork, 0.05));
   // Cabina: techo y postes
-  p.push(paint(extrude(side([[0.0, 1.0], [0.06, 1.62], [0.2, 1.7], [0.62, 1.7], [0.95, 1.0]], []), half * 2 - 0.16, 0.06), paintwork.clone().multiplyScalar(0.92), 0.05));
+  p.push(paint(extrude(profile([[0.0, 1.0], [0.06, 1.62], [0.2, 1.7], [0.62, 1.7], [0.95, 1.0]], []), half * 2 - 0.16, 0.06), paintwork.clone().multiplyScalar(0.92), 0.05));
   // Caja abierta
-  for (const z of [-half + 0.04, half - 0.04]) p.push(paint(extrude(side([[-2.2, 0.48], [-2.2, 0.98], [-0.04, 0.98], [-0.04, 0.42]], [rear]), 0.08, 0.015).translate(0, 0, z), paintwork, 0.05));
+  for (const z of [-half + 0.04, half - 0.04]) p.push(paint(extrude(profile([[-2.2, 0.48], [-2.2, 0.98], [-0.04, 0.98], [-0.04, 0.42]], [rear]), 0.08, 0.015).translate(0, 0, z), paintwork, 0.05));
   p.push(box([2.16, 0.05, half * 2 - 0.12], [-1.12, 0.62, 0], PAL.trunk), box([0.06, 0.5, half * 2 - 0.1], [-2.2, 0.73, 0], paintwork), box([0.06, 0.52, half * 2 - 0.1], [-0.05, 0.76, 0], paintwork));
   for (const x of [front, rear]) for (const z of [-1, 1]) p.push(box([0.9, 0.36, 0.05], [x, 0.62, z * (half - 0.34)], PAL.trunk));
   // Defensas, parrilla y faros
@@ -131,7 +133,7 @@ export function truckModel(): Group {
   }
   const group = new Group().add(solid(p)), glass = new MeshStandardMaterial({ color: "#46585c", roughness: 0.12, metalness: 0.2 });
   const pane = (g: BufferGeometry): void => { const m = new Mesh(g, glass); m.castShadow = true; group.add(m); };
-  for (const z of [-1, 1]) pane(extrude(side([[0.14, 1.08], [0.16, 1.58], [0.6, 1.58], [0.8, 1.08]], []), 0.03, 0.005).translate(0, 0, z * (half - 0.075)));
+  for (const z of [-1, 1]) pane(extrude(profile([[0.14, 1.08], [0.16, 1.58], [0.6, 1.58], [0.8, 1.08]], []), 0.03, 0.005).translate(0, 0, z * (half - 0.075)));
   const slant = Math.atan2(0.33, 0.7);
   pane(new CylinderGeometry(0.62 / Math.SQRT2 * 2, 0.68 / Math.SQRT2 * 2, 0.6, 4, 1).rotateY(Math.PI / 4).scale(0.02, 1, 1).rotateZ(slant).translate(0.835, 1.36, 0));
   return group;

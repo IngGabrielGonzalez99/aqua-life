@@ -1,9 +1,11 @@
 import { BufferAttribute, BufferGeometry, ConeGeometry, CylinderGeometry, DoubleSide, IcosahedronGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, Raycaster, Vector3 } from "three";
-import type { Color, Mesh, Scene } from "three";
+import type { Color, Mesh } from "three";
 import { cylinder, jitter, matteMaterial, merge, paint, rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
-import { fbm, groundHeight, HOUSE, lakeShape, nearestSite, pathDistance, SHED, SITES, siteShape, STAND, TRUCK } from "./heightfield.ts";
+import { fbm, groundHeight, HOUSE, lakeShape, nearestSite, pathDistance, SHED, SITES, siteShape, STAND, TRUCK, YARD } from "./heightfield.ts";
 import type { Site } from "./heightfield.ts";
+import { coveredByFine } from "./east-terrain.ts";
+import { roadAt } from "./route.ts";
 import type { Colliders } from "./colliders.ts";
 
 /** Capa que el reflejo del lago omite: detalle pequeño que no se distingue en el agua. */
@@ -70,7 +72,7 @@ function flower(color: Color): BufferGeometry {
 
 export interface Vegetation { readonly wind: { value: number }; readonly windStrength: { value: number }; setGrassDensity(share: number): void; /** Quita o devuelve el pasto de un terreno. */ clearSite(siteId: string, cleared: boolean): void }
 
-export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders): Vegetation {
+export function createVegetation(scene: Object3D, far: Mesh, colliders: Colliders): Vegetation {
   const wind = { value: 0 }, windStrength = { value: 1 };
   const dummy = new Object3D();
   const grassMeshes: { mesh: InstancedMesh; full: number }[] = [];
@@ -124,11 +126,11 @@ export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders):
     return out;
   }
   const clearOfPlaces = (x: number, z: number, margin: number): boolean =>
-    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && nearestSite(x, z).shape > (margin < 0 ? 0 : 1.4) && siteShape(SITES[0] as Site, x, z) > 1.3 && Math.hypot(x - SHED.x, z - SHED.z) > 2.6 + margin && Math.hypot(x - TRUCK.x, z - TRUCK.z) > 2.6 + margin && !(x > 1 && pathDistance(x, z) < 1.3 + margin);
+    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && nearestSite(x, z).shape > (margin < 0 ? 0 : 1.4) && siteShape(SITES[0] as Site, x, z) > 1.3 && Math.hypot(x - SHED.x, z - SHED.z) > 2.6 + margin && Math.hypot(x - TRUCK.x, z - TRUCK.z) > 2.6 + margin && !(x > 1 && x < 48 && pathDistance(x, z) < 1.3 + margin) && roadAt(x, z).d > 3.4 + margin && Math.hypot((x - YARD.x) / 1.4, z - YARD.z) > 3.4 + margin;
   const forTrees = (x: number, z: number): boolean => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 1.6) && Math.hypot(x - 24, (z + 5) * 1.2) > 15 && Math.hypot(x - 10, z - 1) > 7;
 
   const pines = pick(190, [-54, 58, -60, 50], (x, z) => forTrees(x, z) && (z < -16 || z > 24 || x < -34 || x > 44) && fbm(x * 0.06, z * 0.06) > 0.4, 0.8, 1.25, 1.8);
-  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [27, -17.5, 1.2], [46.5, 1.5, 1.1], [18.6, 10.5, 1]] satisfies Spot[];
+  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [27, -17.5, 1.2], [46.5, 8.5, 1.1], [18.6, 10.5, 1]] satisfies Spot[];
   scatter(Array.from({ length: 5 }, pine), pines);
   scatter([PAL.leafA, PAL.leafB, PAL.leafA, PAL.leafWarm].map(broadleaf), leafy);
   for (const [x, z, k] of pines) colliders.addCircle(x, z, 0.35 * k, 1.6 * k);
@@ -136,7 +138,7 @@ export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders):
 
   const ray = new Raycaster(), down = new Vector3(0, -1, 0);
   const onFar = pick(1100, [-200, 200, -215, 150], (x, z) => (Math.abs(x - 2) > 56 || Math.abs(z + 4) > 56) && fbm(x * 0.03, z * 0.03) > 0.42, 0.8, 1.5)
-    .flatMap(([x, z, k]): Spot[] => { ray.set(new Vector3(x, 200, z), down); const hit = ray.intersectObject(far)[0]; return hit ? [[x, z, k, hit.point.y - 0.2]] : []; });
+    .flatMap(([x, z, k]): Spot[] => { ray.set(new Vector3(x, 200, z), down); const hit = ray.intersectObject(far)[0]; return hit && !coveredByFine(x, z) ? [[x, z, k, hit.point.y - 0.2]] : []; });
   scatter([farPine(), farPine(), farPine()], onFar, { shadow: false });
 
   const shoreRocks = pick(80, [-40, 34, -34, 22], (x, z) => { const d = lakeShape(x, z); return d > 0.93 && d < 1.07 && Math.hypot(x - 8, z - 1.5) > 4; }, 0.18, 0.75);

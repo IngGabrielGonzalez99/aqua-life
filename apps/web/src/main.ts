@@ -10,6 +10,8 @@ const canvas = document.querySelector<HTMLCanvasElement>("#view"), ui = document
 if (canvas === null || ui === null) throw new Error("Falta el lienzo del juego");
 
 try {
+  // Los letreros del pueblo se pintan con estas letras: tienen que estar listas antes
+  await Promise.all(['800 40px Alegreya', '700 40px "Alegreya Sans"'].map((font) => document.fonts.load(font))).catch(() => undefined);
   const game = new Game(canvas, ui);
   // Las pruebas automáticas avanzan los cuadros a mano; el juego normal no expone nada
   const manual = new URLSearchParams(location.search).has("prueba");

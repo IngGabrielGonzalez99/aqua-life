@@ -1,9 +1,11 @@
 import { BufferAttribute, Color, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3 } from "three";
-import type { BufferGeometry, Scene } from "three";
+import type { BufferGeometry, Object3D } from "three";
 import type { Site } from "./heightfield.ts";
+import { coveredByFine } from "./east-terrain.ts";
 import { rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
-import { dugShare, fbm, groundHeight, lakeShape, nearestSite, pathDistance, STAND } from "./heightfield.ts";
+import { dugShare, fbm, groundHeight, lakeShape, nearestSite, pathDistance, STAND, YARD } from "./heightfield.ts";
+import { roadAt } from "./route.ts";
 import { MathUtils } from "three";
 
 const { smoothstep } = MathUtils;
@@ -31,7 +33,9 @@ function shadeNear(x: number, y: number, z: number, normalY: number, c: Color): 
   c.lerp(PAL.sand, 1 - smoothstep(y, 0.12, 0.75));
   if (y < 0) c.lerp(PAL.soil, smoothstep(-y, 0, 1.2));
   c.lerp(PAL.rock, smoothstep(0.86 - normalY, 0, 0.14) * smoothstep(y, 1, 6));
-  if (lakeShape(x, z) > 1.12) c.lerp(PAL.soil, (1 - smoothstep(pathDistance(x, z), 0.75, 1.5)) * smoothstep(x, 1, 5) * 0.85);
+  if (lakeShape(x, z) > 1.12) c.lerp(PAL.soil, (1 - smoothstep(pathDistance(x, z), 0.75, 1.5)) * smoothstep(x, 1, 5) * (1 - smoothstep(x, 44, 50)) * 0.85);
+  if (x > 36) c.lerp(PAL.soil, 0.85 * (1 - smoothstep(roadAt(x, z).d + (fbm(x * 0.8, z * 0.8) - 0.5) * 0.9, 1.6, 3.2)));
+  c.lerp(PAL.soil, 0.6 * (1 - smoothstep(Math.hypot((x - YARD.x) / 1.4, z - YARD.z) + (fbm(x * 0.7, z * 0.7) - 0.5) * 1.6, 2.2, 3.8)));
   c.lerp(PAL.soil, 0.7 * (1 - smoothstep(Math.hypot(x - STAND.x, z - STAND.z), 2, 3.6)));
   // Senda de la casa al muelle
   const t = MathUtils.clamp(((x - 9) * 9 + (z - 1.2) * -11.8) / (9 * 9 + 11.8 * 11.8), 0, 1);
@@ -63,7 +67,7 @@ function reshape(mesh: Mesh, site: Site, tint: Float32Array): void {
 
 export interface Terrain { readonly far: Mesh; reshape(site: Site): void }
 
-export function createTerrain(scene: Scene): Terrain {
+export function createTerrain(scene: Object3D): Terrain {
   const seg = 150, step = NEAR_SIZE / seg;
   const near = new PlaneGeometry(NEAR_SIZE, NEAR_SIZE, seg, seg).rotateX(-Math.PI / 2);
   const p = near.getAttribute("position");
@@ -84,7 +88,7 @@ export function createTerrain(scene: Scene): Terrain {
   for (let i = 0; i < q.count; i++) {
     const x = q.getX(i) + rand(-1.5, 1.5), z = q.getZ(i) + rand(-1.5, 1.5);
     const inside = Math.abs(x - CENTER.x) < NEAR_SIZE / 2 - 5.5 && Math.abs(z - CENTER.z) < NEAR_SIZE / 2 - 5.5;
-    q.setXYZ(i, x, inside ? -9 : groundHeight(x, z) - 0.3, z);
+    q.setXYZ(i, x, inside ? -9 : groundHeight(x, z) - (coveredByFine(x, z) ? 14 : 0.3), z);
   }
   const far = new Mesh(facet(ring, (_x, y, _z, ny, c) => {
     c.copy(PAL.pine).lerp(PAL.grassB, rand(0, 0.5)).lerp(PAL.rock, smoothstep(0.9 - ny, 0, 0.12) * smoothstep(y, 14, 34)).multiplyScalar(rand(0.92, 1.08));

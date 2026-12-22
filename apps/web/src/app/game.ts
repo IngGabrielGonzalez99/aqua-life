@@ -24,12 +24,14 @@ import type { Hint } from "../ui/hud.ts";
 import { grams, plural } from "../ui/farm-panels.ts";
 import { Panels } from "../ui/panels.ts";
 import type { BookTab, PanelHost, PanelName } from "../ui/panels.ts";
-import { createBuildings } from "../world/buildings.ts";
+import { createBuildings, glassMaterial } from "../world/buildings.ts";
 import type { Buildings } from "../world/buildings.ts";
 import { Colliders } from "../world/colliders.ts";
 import { fryBagModel, sackGeometry } from "../world/farm-models.ts";
+import { EastWorld } from "../world/east.ts";
 import { FarmScene } from "../world/farm-view.ts";
 import { groundHeight, lakeShape } from "../world/heightfield.ts";
+import { Lamps } from "../world/lamps.ts";
 import { Life } from "../world/life.ts";
 import { createTerrain } from "../world/terrain.ts";
 import { createVegetation } from "../world/vegetation.ts";
@@ -65,6 +67,10 @@ export class Game {
   readonly #buildings: Buildings;
   readonly #colliders = new Colliders();
   readonly #life: Life;
+  readonly #east: EastWorld;
+  readonly #lamps: Lamps;
+  /** Vidrios de todas las ventanas y faroles: se encienden juntos. */
+  readonly #glow = glassMaterial();
   readonly #drops: Droplets;
   readonly #hero: Character;
   readonly #merchant: Character;
@@ -99,12 +105,14 @@ export class Game {
     this.stage = new Stage(canvas);
     const { scene, camera, renderer } = this.stage;
     this.#sky = new Sky(scene);
+    this.#lamps = new Lamps(scene);
     const terrain = createTerrain(scene);
     this.#vegetation = createVegetation(scene, terrain.far, this.#colliders);
-    this.#buildings = createBuildings(scene, this.#colliders);
+    this.#buildings = createBuildings(scene, this.#colliders, this.#lamps, this.#glow);
     this.#water = new Water(scene);
     this.#drops = new Droplets(scene);
     this.#farm = new FarmScene(scene, terrain, this.#vegetation, this.#colliders, this.#drops);
+    this.#east = new EastWorld(scene, this.#colliders, this.#lamps, this.#glow);
     this.#life = new Life(scene, this.#water, this.#drops, this.#buildings.boat);
     this.#hero = new Character({ shirt: PAL.shirt, trousers: PAL.jean, boots: PAL.leather, skin: PAL.skin, hair: PAL.hair, hat: PAL.straw, apron: null, bun: false, build: 1 }, true);
     this.#merchant = new Character({ shirt: PAL.teal, trousers: PAL.trunk, boots: PAL.leather, skin: new Color("#9c6644"), hair: new Color("#4a423d"), hat: null, apron: PAL.cream, bun: true, build: 1.14 }, false);
@@ -529,11 +537,14 @@ export class Game {
     this.#vegetation.windStrength.value = sky.wind * 1.6;
     this.#water.update(time, sky, sky.wind, sky.rain);
     this.#farm.update(dt, time, s.farm, sky, position);
+    this.#east.update(time, sky, camera.position);
     this.#drops.update(dt, sky.ambient);
     this.#fill.position.copy(camera.position).setY(camera.position.y + 0.5);
     this.#fill.intensity = MathUtils.damp(this.#fill.intensity, this.mode === "catch" ? 5 : 0, 5, dt);
     this.#life.update(dt, time, sky, camera.position, this.stage.renderer.getPixelRatio());
-    this.#buildings.setLamps(clamp(smoothstep(hour, 17.7, 18.8) + 1 - smoothstep(hour, 6, 7) + (s.weather === "storm" || s.weather === "rain" ? 0.4 : 0), 0, 1));
+    const lit = clamp(smoothstep(hour, 17.7, 18.8) + 1 - smoothstep(hour, 6, 7) + (s.weather === "storm" || s.weather === "rain" ? 0.4 : 0), 0, 1);
+    this.#glow.emissiveIntensity = lit * 1.7;
+    this.#lamps.update(dt, position, lit);
     if (s.weather === "storm") {
       this.#thunder -= dt;
       if (this.#thunder < 0) { this.#thunder = 9 + Math.random() * 16; sky.flash(); this.#audio.thunder(0.5 + Math.random() * 2); }

@@ -26,6 +26,9 @@ export class Player {
     this.#sync();
   }
 
+  /** Va montado: el vehículo decide dónde está. */
+  carry(x: number, y: number, z: number, facing: number): void { this.position.set(x, y, z); this.facing = facing; this.speed = 0; }
+
   /** `heading` es la dirección deseada en el mundo; `null` para detenerse. `load` reduce el paso al cargar algo. */
   update(dt: number, heading: number | null, running: boolean, load = 1): void {
     const { position } = this, wading = (position.y < -0.05 ? 0.6 : 1) * load;

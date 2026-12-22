@@ -1,4 +1,5 @@
 import { MathUtils } from "three";
+import { eastHeight } from "./route.ts";
 
 const { lerp, smoothstep } = MathUtils;
 const hash = (x: number, y: number): number => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
@@ -26,6 +27,8 @@ export const STAND = { x: 24.5, z: 3.9, yaw: 0.1 } as const;
 /** Bodega de la granja y camioneta del acopiador. */
 export const SHED = { x: 26, z: -11.9, yaw: -0.2 } as const;
 export const TRUCK = { x: 30.6, z: 3.1, yaw: 0.06 } as const;
+/** Patio frente a la casa donde se guardan los vehículos. */
+export const YARD = { x: 21, z: -5.6 } as const;
 export const WATER_LEVEL = 0;
 
 /** Menor que 1 dentro del lago, mayor fuera. */
@@ -59,6 +62,8 @@ export function groundHeight(x: number, z: number): number {
   h += Math.pow(far, 1.1) * 0.2 * (0.35 + fbm(x * 0.022 + 9, z * 0.022)) * (z < 10 ? 1 : 1 - 0.5 * smoothstep(z, 10, 40));
   const farm = smoothstep(26 - Math.hypot(x - 27, (z + 6) * 1.3), 0, 9);
   h = lerp(h, 1.75, farm * smoothstep(d, 1.1, 1.7));
+  if (x > 44) h = eastHeight(h, x, z, fbm);
+  if (x > 56) return h;
   for (const site of SITES) {
     if (Math.abs(x - site.x) > site.rx * 1.6 || Math.abs(z - site.z) > site.rz * 1.6) continue;
     const share = dugShare(site.id), depth = site.id === "site_old" ? lerp(MUD_DEPTH, DUG_DEPTH, share) : DUG_DEPTH * share, flat = site.id === "site_old" ? 1 : smoothstep(share, 0, 0.12);

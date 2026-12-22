@@ -16,6 +16,8 @@ export interface Framing {
   readonly shoulder: number;
   /** Giro que la escena impone, como al mostrar un pez. */
   readonly forced: { readonly yaw: number; readonly pitch: number } | null;
+  /** Al manejar, la cámara vuelve sola detrás del vehículo si no se mueve el ratón. */
+  readonly follow?: { readonly yaw: number; readonly pitch: number; readonly rate: number };
 }
 
 /** Cámara en tercera persona que orbita al jugador y evita terreno y construcciones. */
@@ -33,21 +35,28 @@ export class CameraRig {
 
   constructor(camera: PerspectiveCamera, colliders: Colliders) { this.#camera = camera; this.#colliders = colliders; }
 
+  /** Segundos desde que el jugador movió la vista. */
+  #idle = 9;
+
   look(x: number, y: number, wheel: number): void {
+    if (Math.abs(x) + Math.abs(y) > 1.5) this.#idle = 0;
     this.yaw -= x * RADIANS_PER_PIXEL * this.sensitivity;
     this.pitch = clamp(this.pitch + y * RADIANS_PER_PIXEL * this.sensitivity, -0.35, 1.15);
     this.zoom = clamp(this.zoom + wheel * 0.09, 0.6, 1.5);
   }
 
   /** Coloca la cámara sin transición. */
-  snap(target: Vector3, height: number): void { this.#focus.copy(target).setY(target.y + height); this.#distance = 4.2; }
+  snap(target: Vector3, height: number, distance = 4.2): void { this.#focus.copy(target).setY(target.y + height); this.#distance = distance; }
 
   update(dt: number, f: Framing): void {
     if (f.forced) { this.yaw += angleDelta(this.yaw, f.forced.yaw) * (1 - Math.exp(-4 * dt)); this.pitch = damp(this.pitch, f.forced.pitch, 4, dt); }
+    this.#idle += dt;
+    if (f.follow && this.#idle > 1.1) { const k = 1 - Math.exp(-f.follow.rate * Math.min(1, (this.#idle - 1.1) * 1.4) * dt); this.yaw += angleDelta(this.yaw, f.follow.yaw) * k; this.pitch += (f.follow.pitch - this.pitch) * k; }
+    const quick = f.follow ? 22 : 12;
     const goal = new Vector3(f.target.x, f.target.y + f.height, f.target.z);
     if (f.interest) { const pull = new Vector3().subVectors(f.interest, f.target).setY(0); goal.addScaledVector(pull, Math.min(0.24, 2.6 / Math.max(1, pull.length()))); }
     // En vertical va más lento para absorber los escalones
-    this.#focus.set(damp(this.#focus.x, goal.x, 12, dt), damp(this.#focus.y, goal.y, 7, dt), damp(this.#focus.z, goal.z, 12, dt));
+    this.#focus.set(damp(this.#focus.x, goal.x, quick, dt), damp(this.#focus.y, goal.y, f.follow ? 12 : 7, dt), damp(this.#focus.z, goal.z, quick, dt));
     this.#fov = damp(this.#fov, f.fov, 5, dt);
     this.#shoulder = damp(this.#shoulder, f.shoulder, 5, dt);
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
