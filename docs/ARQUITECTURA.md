@@ -22,7 +22,7 @@ El simulador decide qué ocurre; el cliente lo muestra. Un cliente solo puede ha
 | Fishing | `sim/src/fishing` | Comandos, estados y eventos en el contrato; Fase 1 |
 | Aquaculture | `sim/src/aquaculture` | Crecimiento, oxígeno y contaminación implementados; integración en Fase 2 |
 | NPC and Worker | `sim/src/workers` | Fase 5 |
-| Vehicle | Reglas en `sim/src/vehicles`; física en el cliente | Datos definidos; Fase 3 |
+| Vehicle | Reglas en `sim/src/vehicles`; física en el cliente | Implementado en la Fase 3. `apps/web/src/vehicles/drive.ts` mueve sin depender de Three.js |
 | World and Environment | Clima en `sim/src/world`; terreno en el cliente | Fase 1 |
 | Rendering | `apps/web/src/render` | Fase 1 |
 | UI | `apps/web/src/ui` | Fase 1 |

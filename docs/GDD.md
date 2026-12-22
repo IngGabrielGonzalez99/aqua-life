@@ -71,9 +71,9 @@ Una hora de juego dura 45 segundos. Dormir salta la noche, así que un día acti
 
 | Vehículo | Precio ($) | Carga (kg) | Velocidad (km/h) | Rendimiento (km/L) | Qué desbloquea |
 | --- | --- | --- | --- | --- | --- |
-| Bicicleta | Inicial | 25 | 16 | Sin combustible | Un costal por viaje |
-| Motocicleta | 4,200 | 75 | 65 | 32 | Compra de alimento y primeras entregas |
-| Camioneta | 26,000 | 700 | 85 | 9 | Contratos comerciales |
+| Bicicleta | Inicial | 25 | 25 | Sin combustible | Un costal por viaje |
+| Motocicleta | 3,600 | 75 | 65 | 28 | Compra de alimento y primeras entregas |
+| Camioneta | 14,500 | 700 | 85 | 8 | Contratos comerciales |
 | Camión de carga | 95,000 | 3,500 | 70 | 4.5 | Mayoreo y licencia regional |
 | Camión refrigerado | 165,000 | 3,000 | 70 | 4 | Frescura en rutas largas |
 | Camión de peces vivos | 210,000 | 2,200 | 65 | 3.8 | Venta en vivo y traslado entre granjas |

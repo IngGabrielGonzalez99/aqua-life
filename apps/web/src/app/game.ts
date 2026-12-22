@@ -297,7 +297,7 @@ export class Game {
       void this.#save();
     });
     sim.on("vehicle.stalled", () => { this.#stalled = STALL_SECONDS; audio.stall(); this.#hud.notify("Se apagó el motor. Necesita servicio en el taller", 2.6); });
-    sim.on("vehicle.empty", ({ vehicleId }) => { audio.stall(); this.#hud.notify(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} se quedó sin combustible`, 3.4); });
+    sim.on("vehicle.empty", ({ vehicleId }) => { audio.stall(); this.#hud.notify(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} se quedó sin combustible. Empújala despacio o pide la grúa en la libreta`, 4); });
     sim.on("vehicle.worn", ({ vehicleId }) => { this.#hud.queue(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} ya falla: llévala al taller de San Jacinto`); });
     sim.on("vehicle.bought", ({ vehicleId }) => { this.#hud.queue(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} ya es tuya. Te espera frente a la agencia`); void this.#save(); });
     sim.on("weather.changed", ({ weather }) => { if (this.mode === "play") this.#hud.notify({ clear: "Se despeja el cielo", cloudy: "Se nubla", rain: "Empieza a llover", storm: "Viene tormenta", fog: "Baja la niebla" }[weather]); });

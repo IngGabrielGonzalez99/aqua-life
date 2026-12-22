@@ -1,6 +1,31 @@
 # Progreso
 
-## Fase 2: acuicultura (terminada, pendiente de validación)
+## Fase 3: ciudad y transporte (terminada, pendiente de validación)
+
+1. **Desarrollado:** carretera de montaña de 9 km de juego (terracería, asfalto, puente, mirador); la ciudad de San Jacinto con plaza, iglesia, gente, forrajera, ferretería, pescadería, gasolinera y agencia con taller; bicicleta, motocicleta y camioneta que se manejan en 3D; combustible, desgaste, servicio, fallas de motor y grúa; carga visible y con límite de peso; autobús; mapa y hoja de vehículos en la libreta; tablero al manejar; sonido de motores, llantas, claxon y ciudad.
+2. **Operativo:** ir, comprar, cargar, volver, descargar, vender la cosecha en la ciudad, cargar gasolina, dar servicio, guardar a medio camino y retomar al volante. Las partidas de las Fases 1 y 2 se abren y reciben la bicicleta.
+3. **Pruebas:** 94 automáticas y tres recorridos en Chrome con la interfaz real: pesca, un lote completo y los viajes (cinco tramos conducidos con el teclado, incluido quedarse sin gasolina), sin avisos de consola.
+4. **Errores encontrados y corregidos:** dos vehículos comprados seguidos se entregaban encimados; la agencia estaba a oscuras; los faros no alumbraban el camino; el equipo pesado atravesaba la caja de la camioneta; el autobús dejaba al jugador detrás de un poste; la zona para cargar gasolina era muy corta.
+5. **Pendiente:**
+   - Medir cuadros por segundo en la computadora de Gabriel, en la ciudad y en la carretera.
+   - Confirmar con una persona que manejar se siente bien. El conductor de las pruebas solo comprueba que se puede.
+   - El sonido se comprobó por código, no de oído.
+   - No hay tráfico: solo circula el jugador.
+   - Los camiones grandes están en los datos; llegan con la comercialización y la expansión.
+6. **Criterio de aceptación:** «El viaje de ida y vuelta se disfruta y la carga limita de verdad». La carga limita (un costal en bicicleta, tres en moto, 28 en camioneta) y cambia arranque, frenado y consumo. Que se disfrute lo decide la prueba de Gabriel.
+7. **Siguiente:** ajustes de esa prueba y, con su visto bueno, Fase 4: economía y comercialización.
+
+| Viaje de ida | Bicicleta | Motocicleta | Camioneta |
+| --- | --- | --- | --- |
+| Tiempo real | 90 s | 37 s | 40 s |
+| Costales que caben | 1 | 3 | 28 |
+
+| Presupuesto | Límite | Valle | Carretera | Ciudad |
+| --- | --- | --- | --- | --- |
+| Triángulos dibujados, con sombras y reflejo | 600,000 visibles | 852,000 (unos 450,000 visibles) | 322,000 | 435,000 |
+| Llamadas de dibujo | 200 | 159 | 84 | 106 |
+
+## Fase 2: acuicultura (validada por Gabriel el 2026-12-22)
 
 1. **Desarrollado:** cuatro terrenos que se excavan en el mundo; alevines de tilapia, bagre y carpa; alimento que se compra, se carga o se manda llevar, se guarda y se sirve; agua con temperatura, oxígeno y limpieza; hambre, estrés, enfermedad y muertes; crecimiento por etapas; aireador, comedero automático y estuche de medición; cosecha total o parcial; venta al acopiador; crédito de la cooperativa. Además, el equipo de pesca cuesta entre 12 y 29 % menos.
 2. **Operativo:** el ciclo completo de restaurar, sembrar, criar, cosechar, vender y volver a sembrar, con guardado. Las partidas de la Fase 1 se abren.

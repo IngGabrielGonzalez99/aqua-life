@@ -1,12 +1,12 @@
 // El viaje completo con la interfaz real y al volante: ir a San Jacinto en bicicleta, comprar, volver cargado, estrenar moto y camioneta, vender la cosecha y retomar la partida a medio camino.
-// Uso: CHROME_PATH=/usr/bin/google-chrome node tools/playtest/city.mjs [carpeta de capturas] [bici|moto|camioneta|ciudad]
-// Los cuatro tramos no dependen entre sí: se pueden correr al mismo tiempo, cada uno con su nombre.
+// Uso: CHROME_PATH=/usr/bin/google-chrome node tools/playtest/city.mjs [carpeta de capturas] [bici|moto|camioneta|ciudad|apuros]
+// Los cinco tramos no dependen entre sí: se pueden correr al mismo tiempo, cada uno con su nombre.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { build } from "esbuild";
 import { openGame } from "./browser.mjs";
 
-const [, , out, only] = process.argv, PARTS = ["bici", "moto", "camioneta", "ciudad"], runs = (part) => !only || only === part;
+const [, , out, only] = process.argv, PARTS = ["bici", "moto", "camioneta", "ciudad", "apuros"], runs = (part) => !only || only === part;
 if (out) await mkdir(out, { recursive: true });
 // El camino es el mismo del juego: se compila su módulo para que el conductor lo siga
 const bundled = await build({ stdin: { contents: 'export { ROAD, ROAD_LENGTH, alongRoad } from "./apps/web/src/world/route.ts";', resolveDir: process.cwd() }, bundle: true, format: "esm", write: false });
@@ -21,11 +21,11 @@ const press = async (key) => { await page.keyboard.press(key); await step(0.15);
 const click = async (focus) => { await page.click(`[data-focus="${focus}"]`, { timeout: 5000 }); };
 
 /** Maneja con las teclas por los puntos dados y se detiene en el último. Devuelve lo que tardó y el peor golpe. */
-const drive = (points, stop = true) => page.evaluate(([path, brake]) => {
+const drive = (points, stop = true, limit = 400) => page.evaluate(([path, brake, most]) => {
   const { aqua } = window, held = new Set(), key = (code, down) => { if (held.has(code) === down) return; if (down) held.add(code); else held.delete(code); window.dispatchEvent(new window.KeyboardEvent(down ? "keydown" : "keyup", { code })); };
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   let at = 0, seconds = 0, last = aqua.player.position.clone(), speed = 0, top = 0, still = 0;
-  for (; seconds < 400; seconds += 1 / 30) {
+  for (; seconds < most; seconds += 1 / 30) {
     const { x, z } = aqua.player.position, ahead = 4 + speed * 0.5;
     while (at < path.length - 1 && Math.hypot(path[at][0] - x, path[at][1] - z) < ahead) at++;
     const [gx, gz] = path[at], turn = wrap(Math.atan2(gx - x, gz - z) - aqua.player.facing), end = path.at(-1), left = Math.hypot(end[0] - x, end[1] - z);
@@ -41,7 +41,7 @@ const drive = (points, stop = true) => page.evaluate(([path, brake]) => {
   }
   if (brake) for (const code of [...held]) key(code, false);
   return { seconds: Math.round(seconds), top: Math.round(top * 3.6), x: +aqua.player.position.x.toFixed(1), z: +aqua.player.position.z.toFixed(1), left: Math.round(Math.hypot(path.at(-1)[0] - aqua.player.position.x, path.at(-1)[1] - aqua.player.position.z)), held: [...held] };
-}, [points, stop]);
+}, [points, stop, limit]);
 const arrived = (trip, where) => { console.log(where, JSON.stringify(trip)); assert.ok(trip.left < 4, `No llegó: ${where}`); };
 const CRATES = "[{ id: 'crate-9', speciesId: 'tilapia', kg: 110, avgG: 520, freshness: 1, sick: false }]", PICKUP = "s.moneyCents = 500000; s.travel.owned.pickup = { fuelL: 4, condition: 0.8, km: 120, at: null, cargo: { sacks: 0, gear: {}, crates: [], fry: null } }";
 /** Prepara la partida guardada y la continúa. */
@@ -205,6 +205,51 @@ try {
   await drive([[670, -33], [640, -31.6], [622, -30], ...lane(false).slice(0, 40)], false);
   await shot("23-noche-carretera");
   await drive(lane(false).slice(40, 44));
+  }
+  // Lo que sale mal: motor gastado, tanque vacío, grúa, taller y equipo pesado
+  if (runs("apuros")) {
+  await edit(`${PICKUP}; Object.assign(s.travel.owned.pickup, { fuelL: 0.35, condition: 0.2 }); s.travel.visitedCity = true;`);
+  await page.evaluate(() => { window.stalls = 0; window.aqua.sim.on("vehicle.stalled", () => { window.stalls++; }); });
+  await board("pickup");
+  const trip = await drive([...YARD_OUT, ...lane(true)], true, 60);
+  console.log("sin gasolina", JSON.stringify(trip), "apagones", await page.evaluate(() => window.stalls));
+  assert.equal((await vehicle("pickup")).fuelL, 0, "No se acabó el combustible");
+  assert.ok(trip.left > 250, "Sin combustible solo se puede empujar despacio");
+  await shot("30-sin-gasolina");
+  await page.keyboard.press("KeyI");
+  await page.click("text=Vehículos");
+  await click("tow-pickup");
+  await page.waitForFunction(() => window.aqua.mode === "play", null, { timeout: 15_000 });
+  await step(0.4);
+  const towed = await snapshot();
+  assert.equal(towed.travel.driving, null);
+  assert.equal(towed.moneyCents, 500_000 - 22_000, "La grúa no cobró");
+  assert.ok((await vehicle("pickup")).fuelL >= 1.5 && (await vehicle("pickup")).at === null, "La grúa no la trajo");
+  await shot("31-de-vuelta");
+  await edit("s.travel.owned.pickup.at = { x: 627, z: -46, yaw: 3.1 }; s.moneyCents = 900000;");
+  await page.evaluate(() => { const { sim } = window.aqua; while (sim.snapshot().date.hour < 9) sim.advance(5); });
+  await place(621, -57, Math.PI);
+  await step(0.4);
+  await press("KeyE");
+  await shot("32-taller");
+  await click("service");
+  assert.equal((await vehicle("pickup")).condition, 1, "El servicio no la reparó");
+  await page.keyboard.press("Escape");
+  await edit("s.travel.owned.pickup.at = { x: 670, z: -27.8, yaw: 1.57 };");
+  const gear = await page.evaluate(() => { const d = window.aqua.spots.shops.gear; return [d.x, d.z]; });
+  await place(gear[0], gear[1], 0);
+  await step(0.4);
+  await shot("33-ferreteria");
+  await press("KeyE");
+  await shot("34-comprar-equipo");
+  const heavy = page.locator("[data-focus=buy-aerator_paddle], .row.item:has-text(\"Aireador\") button").first();
+  await heavy.click();
+  assert.ok((await vehicle("pickup")).cargoKg > 0, "El equipo pesado no subió a la camioneta");
+  await page.keyboard.press("Escape");
+  await step(0.3);
+  await place(668, -26, 2.6);
+  await step(0.4);
+  await shot("35-equipo-cargado");
   }
   assert.deepEqual(game.problems, [], "Hubo avisos en la consola");
   console.log("Viajes completos");

@@ -27,3 +27,11 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 23. **El acopiador llega a la granja y paga 88 % del mayoreo.** Deja un motivo para la ciudad de la Fase 3. Tiene su propia saturación, aparte de la del puesto.
 24. **Alimento más barato: $200 en el pueblo y $170 en la ciudad; ciclos de 9 a 13 días en agua ideal.** Con los valores anteriores el bagre perdía dinero y la carpa apenas empataba al jugarlos con la simulación completa.
 25. **Guardado versión 2.** Las partidas de la Fase 1 se abren y reciben una granja vacía.
+26. **La distancia está comprimida.** El camino mide unos 710 metros y cuenta como 9 km para combustible y desgaste. A escala real el viaje sería aburrido; más corto, la carga no importaría.
+27. **El cliente mueve, las reglas cobran.** `Drive` calcula el movimiento sin Three.js y reporta kilómetros; el simulador decide combustible, desgaste y fallas. Migrar de motor solo reemplaza el movimiento.
+28. **Nadie se queda varado.** La grúa trae el vehículo a casa y cobra lo que haya; el autobús pasa por los dos lados; sin gasolina se puede empujar despacio.
+29. **Motocicleta a $3,600 y camioneta a $14,500.** Gabriel sintió lentas las mejoras. En la simulación, quien cumple a diario compra la camioneta hacia el día 57.
+30. **La ciudad paga y vende mejor.** Alimento a $170 ($150 desde ocho costales), equipo con 12 % menos y cosecha al mayoreo completo. El valle sigue sirviendo: ahorra el viaje.
+31. **Cuatro luces reales para todos los faroles.** Saltan a los más cercanos cuando están apagadas. El número de luces no cambia, así que los materiales no se recompilan.
+32. **Guardado versión 3.** Recuerda dónde quedó el jugador y si iba manejando. Las versiones 1 y 2 se abren.
+33. **El valle no se dibuja desde la ciudad ni el lago refleja desde la carretera.** Es lo que mantiene la ciudad por debajo de 110 llamadas.

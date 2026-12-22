@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector3 } from "three";
+import { Box3, BoxGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector3 } from "three";
 import type { BufferGeometry } from "three";
 import type { VehicleView } from "@aqua/sim";
 import { beam, box, cylinder, paint, solid } from "../render/geometry.ts";
@@ -203,8 +203,11 @@ export function cargoMesh(vehicleId: string, cargo: VehicleView["cargo"]): Mesh 
   }
   let gear = 0;
   for (const [id, n] of Object.entries(cargo.gear)) for (let i = 0; i < n && gear < 3; i++, gear++) {
-    const models = id === "aerator" ? flat(aeratorModel().group) : id === "feeder" ? flat(feederModel().group) : [box([0.5, 0.35, 0.4], [0, 0.18, 0], PAL.teal)], k = pickup ? 1 : 0.62;
-    parts.push(...models.map((g) => g.scale(k, k, k).rotateY(pickup ? 0.2 : 0).translate(pickup ? -0.4 + (gear % 2) * 0.8 : 0, top + 0.08, pickup ? 0.35 - Math.floor(gear / 2) * 0.9 : 0)));
+    const models = id === "aerator" ? flat(aeratorModel().group) : id === "feeder" ? flat(feederModel().group) : [box([0.5, 0.35, 0.4], [0, 0.18, 0], PAL.teal)], size = new Box3();
+    for (const g of models) { g.computeBoundingBox(); if (g.boundingBox) size.union(g.boundingBox); }
+    // A lo largo de la caja, y sin asomar por los costados
+    const long = size.max.x - size.min.x > size.max.z - size.min.z, across = long ? size.max.z - size.min.z : size.max.x - size.min.x, k = Math.min(1, (pickup ? 0.74 : 0.5) / across), lift = -size.min.y;
+    parts.push(...models.map((g) => g.translate(-(size.min.x + size.max.x) / 2, lift, -(size.min.z + size.max.z) / 2).scale(k, k, k).rotateY(long === pickup ? Math.PI / 2 : 0).translate(pickup ? -0.4 + (gear % 2) * 0.8 : 0, top + 0.08, pickup ? 0.35 - Math.floor(gear / 2) * 0.9 : 0)));
     if (!pickup) top += 0.4;
   }
   if (cargo.fry) parts.push(paint(new SphereGeometry(0.17, 12, 8).scale(1, 1.05, 1).translate(pickup ? 0.62 : 0, top + 0.18, pickup ? 0.7 : 0), hex("#9fcac8"), 0.04), cylinder(0.05, 0.03, 0.09, 8, [pickup ? 0.62 : 0, top + 0.38, pickup ? 0.7 : 0], PAL.cream), cylinder(0.036, 0.036, 0.03, 8, [pickup ? 0.62 : 0, top + 0.35, pickup ? 0.7 : 0], PAL.red));
