@@ -193,3 +193,42 @@ export function deckModel(): Mesh {
   p.push(beam(V(-1.15, 0.12, -1.4), V(-1.15, 0.12, 0.55), 0.06, 0.06, PAL.metal, 9), beam(V(-1.15, 0.12, 0.52), V(-1.15, -0.1, 0.72), 0.06, 0.06, PAL.metal, 9), cylinder(0.085, 0.085, 0.06, 9, [-1.15, 0.12, -0.35], PAL.rockDark, [Math.PI / 2, 0, 0]), beam(V(-1.15, 0.12, -0.35), V(-1.15, 0.34, -0.35), 0.018, 0.018, PAL.rockDark, 6), cylinder(0.1, 0.1, 0.025, 10, [-1.15, 0.35, -0.35], PAL.red));
   return solid(p);
 }
+
+/** Cuarto frío de paneles blancos, con la puerta corrida, cortina de tiras y su compresor. */
+export function coldRoomModel(): Mesh {
+  const p: BufferGeometry[] = [], w = 3.6, d = 2.7, h = 2.55, panel = PAL.cream.clone().lerp(PAL.metal, 0.3), frame = PAL.teal;
+  p.push(box([w + 0.5, 0.18, d + 0.9], [0, 0.05, 0.2], PAL.rockDark), box([w - 0.2, 0.04, d - 0.2], [0, 0.16, 0], PAL.metal));
+  // Paneles con sus juntas: fondo, costados y frente con el vano de la puerta
+  for (let i = 0; i < 4; i++) p.push(box([w / 4 - 0.02, h, 0.12], [-w / 2 + (i + 0.5) * (w / 4), h / 2 + 0.14, -d / 2], panel));
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) p.push(box([0.12, h, d / 3 - 0.02], [s * (w / 2 - 0.06), h / 2 + 0.14, -d / 2 + (i + 0.5) * (d / 3)], panel));
+  for (const s of [-1, 1]) p.push(box([0.72, h, 0.12], [s * (w / 2 - 0.36), h / 2 + 0.14, d / 2], panel), box([0.09, 2.12, 0.18], [s * 1.06, 1.2, d / 2], frame));
+  p.push(box([2.2, h - 2.1, 0.12], [0, h - (h - 2.1) / 2 + 0.14, d / 2], panel), box([2.24, 0.09, 0.18], [0, 2.28, d / 2], frame));
+  // Techo volado, riel y puerta corrida
+  p.push(box([w + 0.5, 0.12, d + 0.9], [0, h + 0.22, 0.2], frame), box([w + 0.3, 0.05, d + 0.7], [0, h + 0.3, 0.2], PAL.metal), box([3.5, 0.07, 0.07], [-0.65, 2.42, d / 2 + 0.13], PAL.rockDark));
+  p.push(box([1.12, 2.1, 0.1], [-1.42, 1.24, d / 2 + 0.15], panel.clone().multiplyScalar(1.06)), box([1.14, 0.1, 0.12], [-1.42, 1.9, d / 2 + 0.15], frame), box([1.14, 0.1, 0.12], [-1.42, 0.55, d / 2 + 0.15], frame), box([0.05, 0.42, 0.07], [-0.98, 1.25, d / 2 + 0.24], PAL.rockDark));
+  for (let i = 0; i < 4; i++) p.push(box([0.14, 2.0, 0.015], [0.5 + i * 0.13, 1.24, d / 2 - 0.02 - (i % 2) * 0.03], PAL.cream.clone().lerp(PAL.teal, 0.25), [0, 0.12 * (i % 3), 0]));
+  // Lámpara, termómetro y rótulo de hielo
+  p.push(cylinder(0.1, 0.14, 0.12, 8, [0, h + 0.08, d / 2 + 0.36], PAL.rockDark), box([0.2, 0.3, 0.06], [1.42, 1.5, d / 2 + 0.09], PAL.rockDark), box([0.13, 0.12, 0.02], [1.42, 1.56, d / 2 + 0.13], PAL.straw));
+  for (let i = 0; i < 3; i++) p.push(box([0.5, 0.05, 0.02], [1.42, 2.0, d / 2 + 0.08], PAL.teal, [0, 0, (i * Math.PI) / 3]));
+  // Compresor sobre su base, con aspas y tubería
+  const cx = w / 2 + 0.52;
+  p.push(box([0.72, 0.12, 1], [cx, 0.1, -0.35], PAL.rockDark), box([0.6, 0.75, 0.86], [cx, 0.55, -0.35], PAL.metal), cylinder(0.3, 0.3, 0.04, 14, [cx, 0.95, -0.35], PAL.rockDark), cylinder(0.05, 0.05, 0.07, 8, [cx, 0.97, -0.35], PAL.metal));
+  for (let i = 0; i < 4; i++) p.push(box([0.24, 0.015, 0.09], [cx + Math.cos((i * Math.PI) / 2) * 0.14, 0.98, -0.35 + Math.sin((i * Math.PI) / 2) * 0.14], PAL.cream, [0.3, (-i * Math.PI) / 2, 0]));
+  for (let i = 0; i < 6; i++) p.push(box([0.02, 0.05, 0.74], [cx + 0.31, 0.3 + i * 0.1, -0.35], PAL.rockDark));
+  p.push(beam(V(cx - 0.28, 0.8, 0), V(w / 2 - 0.05, 1.5, 0), 0.03, 0.03, PAL.straw, 6), beam(V(cx - 0.28, 0.7, -0.15), V(w / 2 - 0.05, 1.4, -0.15), 0.02, 0.02, PAL.rockDark, 6));
+  return solid(p);
+}
+
+/** Silo de lámina para alimento a granel: cilindro con anillos, tolva, patas y escalera. */
+export function siloModel(): Mesh {
+  const p: BufferGeometry[] = [], r = 1.05, skirt = 1.45, top = 4.3;
+  for (let i = 0; i < 8; i++) p.push(cylinder(r + (i % 2) * 0.015, r + (i % 2) * 0.015, (top - skirt) / 8 + 0.005, 20, [0, skirt + (i + 0.5) * ((top - skirt) / 8), 0], PAL.metal.clone().multiplyScalar(i % 2 ? 0.94 : 1.05)));
+  for (let i = 0; i <= 4; i++) p.push(cylinder(r + 0.035, r + 0.035, 0.05, 20, [0, skirt + (i * (top - skirt)) / 4, 0], PAL.metal.clone().multiplyScalar(0.8)));
+  p.push(cylinder(0.14, r + 0.06, 0.62, 20, [0, top + 0.31, 0], PAL.roof), cylinder(0.17, 0.17, 0.14, 12, [0, top + 0.66, 0], PAL.metal), cylinder(r, 0.2, 0.85, 20, [0, skirt - 0.42, 0], PAL.metal.clone().multiplyScalar(0.88)), cylinder(0.16, 0.13, 0.28, 10, [0, 0.5, 0], PAL.rockDark), box([0.34, 0.05, 0.08], [0.16, 0.47, 0.14], PAL.red));
+  for (let i = 0; i < 4; i++) { const a = (i + 0.5) * (Math.PI / 2), b = a + Math.PI / 2, at = (angle: number, y: number, k = 1): Vector3 => V(Math.cos(angle) * r * k, y, Math.sin(angle) * r * k); p.push(beam(at(a, 0, 1.08), at(a, 1.75, 1.0), 0.055, 0.055, PAL.trunk, 5), beam(at(a, 0.25, 1.06), at(b, 1.2, 1.02), 0.018, 0.018, PAL.trunk, 4), cylinder(0.15, 0.17, 0.08, 8, [Math.cos(a) * r * 1.08, 0.03, Math.sin(a) * r * 1.08], PAL.rockDark)); }
+  for (const x of [-0.17, 0.17]) p.push(beam(V(x, 0.1, r + 0.17), V(x, top + 0.2, r + 0.17), 0.016, 0.016, PAL.trunk, 4));
+  for (let i = 0; i < 14; i++) p.push(beam(V(-0.17, 0.35 + i * 0.29, r + 0.17), V(0.17, 0.35 + i * 0.29, r + 0.17), 0.012, 0.012, PAL.trunk, 4));
+  // Franja pintada con el pez de la granja
+  p.push(cylinder(r + 0.022, r + 0.022, 0.42, 20, [0, 3.2, 0], PAL.teal), fishGeometry("tilapia").clone().scale(0.75, 0.75, 0.2).rotateY(0).translate(0, 3.2, r + 0.05));
+  return solid(p);
+}

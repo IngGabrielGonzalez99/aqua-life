@@ -1,15 +1,15 @@
 import { BoxGeometry, Group, InstancedMesh, MathUtils, Object3D, Vector3 } from "three";
 import type { Mesh, Object3D as Root } from "three";
 import { species } from "@aqua/content";
-import type { FarmView as FarmState, PondView } from "@aqua/sim";
+import type { CommerceView, FarmView as FarmState, PondView } from "@aqua/sim";
 import type { Droplets } from "../render/droplets.ts";
 import { matteMaterial, paint } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import type { Sky } from "../render/sky.ts";
 import { fromLocal } from "./buildings.ts";
 import type { Colliders } from "./colliders.ts";
-import { aeratorModel, crateGeometry, deckModel, feederModel, sackGeometry, shedModel, shoreModel, stakesModel, truckModel, worksModel } from "./farm-models.ts";
-import { groundHeight, nearestSite, pondLevel, setDug, SHED, SITES, siteShape, TRUCK } from "./heightfield.ts";
+import { aeratorModel, coldRoomModel, crateGeometry, deckModel, feederModel, sackGeometry, shedModel, shoreModel, siloModel, stakesModel, truckModel, worksModel } from "./farm-models.ts";
+import { COLD_ROOM, groundHeight, nearestSite, pondLevel, setDug, SHED, SILO, SITES, siteShape, TRUCK } from "./heightfield.ts";
 import type { Site } from "./heightfield.ts";
 import { PondFish } from "./pond-fish.ts";
 import { PondWater } from "./pond-water.ts";
@@ -17,7 +17,7 @@ import type { Terrain } from "./terrain.ts";
 import { DETAIL_LAYER } from "./vegetation.ts";
 import type { Vegetation } from "./vegetation.ts";
 
-const PELLETS = 90, SACKS = 12, CRATES = 12, CRATE_KG = 20, FILL_FROM = 0.72, FAR = 70;
+const PELLETS = 90, SACKS = 12, CRATES = 18, CRATE_KG = 20, FILL_FROM = 0.72, FAR = 70;
 const { clamp, smoothstep } = MathUtils;
 /** Por dónde se llega a cada estanque: ahí van la tarima y el comedero. */
 const ACCESS: Readonly<Record<string, number>> = { site_old: 2.35, site_north: 2.25, site_east: 2.6, site_south: -2.2 };
@@ -148,12 +148,15 @@ export class FarmScene {
   readonly #sacks = new InstancedMesh(sackGeometry(), matteMaterial, SACKS);
   readonly #crates = new Map<string, InstancedMesh>();
   readonly #crateRoot = new Group();
+  readonly #coldCrates = new Group();
+  readonly #upgrades: Readonly<Record<string, { readonly model: Mesh; readonly works: Mesh; readonly at: { readonly x: number; readonly z: number; readonly yaw: number }; readonly halfX: number; readonly halfZ: number; readonly top: number }>>;
   readonly #spareAerator = aeratorModel().group;
   readonly #spareFeeder = feederModel().group;
   readonly #pelletMesh = new InstancedMesh(paint(new BoxGeometry(0.022, 0.014, 0.022), PAL.leather, 0.2), matteMaterial, PELLETS);
   readonly #pellets: Pellet[] = [];
   readonly #served = new Map<string, number>();
   readonly #dummy = new Object3D();
+  #crateHome = this.#crateRoot;
 
   constructor(scene: Root, terrain: Terrain, vegetation: Vegetation, colliders: Colliders, drops: Droplets) {
     this.#terrain = terrain; this.#vegetation = vegetation; this.#colliders = colliders;
@@ -183,6 +186,13 @@ export class FarmScene {
     local.add(shed, this.#sacks, this.#crateRoot, this.#spareAerator, this.#spareFeeder);
     scene.add(local);
     colliders.addBlock({ ...fromLocal(SHED, 0, -0.3), yaw: SHED.yaw, halfX: 1.85, halfZ: 0.95, viewHeight: y + 2.6 });
+    const place = (model: Mesh, at: { readonly x: number; readonly z: number; readonly yaw: number }): Mesh => { model.position.set(at.x, groundHeight(at.x, at.z) - 0.03, at.z); model.rotation.y = at.yaw; model.visible = false; scene.add(model); return model; };
+    this.#upgrades = {
+      coldroom: { model: place(coldRoomModel(), COLD_ROOM), works: place(worksModel(), COLD_ROOM), at: COLD_ROOM, halfX: 2.0, halfZ: 1.45, top: 2.8 },
+      silo: { model: place(siloModel(), SILO), works: place(worksModel(), SILO), at: SILO, halfX: 1.05, halfZ: 1.05, top: 4.6 },
+    };
+    this.#coldCrates.position.set(0.72, 0.19, 0.55);
+    this.#upgrades["coldroom"]?.model.add(this.#coldCrates);
     const truck = truckModel();
     truck.position.set(TRUCK.x, groundHeight(TRUCK.x, TRUCK.z) - 0.02, TRUCK.z);
     truck.rotation.y = TRUCK.yaw;
@@ -259,7 +269,15 @@ export class FarmScene {
     return food;
   }
 
-  #updateStore(farm: FarmState): void {
+  #updateStore(farm: FarmState, commerce: CommerceView): void {
+    for (const [id, u] of Object.entries(this.#upgrades)) {
+      const view = commerce.upgrades.find((k) => k.id === id);
+      u.works.visible = view !== undefined && !view.ready;
+      if (u.model.visible !== (view?.ready ?? false)) { u.model.visible = view?.ready ?? false; this.#colliders.setMoving(`obra-${id}`, u.model.visible ? { ...u.at, halfX: u.halfX, halfZ: u.halfZ, viewHeight: groundHeight(u.at.x, u.at.z) + u.top } : null); }
+    }
+    // La cosecha se guarda en el cuarto frío en cuanto lo hay
+    const cold = commerce.coldKg > 0, home = cold ? this.#coldCrates : this.#crateRoot;
+    if (this.#crateHome !== home) { this.#crateHome = home; for (const mesh of this.#crates.values()) home.add(mesh); }
     this.#sacks.count = Math.min(SACKS, Math.ceil(farm.storeKg / 25 - 0.02));
     this.#spareAerator.visible = (farm.equipment["aerator"] ?? 0) > 0;
     this.#spareFeeder.visible = (farm.equipment["feeder"] ?? 0) > 0;
@@ -267,7 +285,7 @@ export class FarmScene {
     const counts = new Map<string, number>();
     for (const crate of farm.crates) for (let i = 0; i < Math.ceil(crate.kg / CRATE_KG) && slot < CRATES; i++, slot++) {
       let mesh = this.#crates.get(crate.speciesId);
-      if (!mesh) { mesh = new InstancedMesh(crateGeometry(crate.speciesId), matteMaterial, CRATES); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; this.#crates.set(crate.speciesId, mesh); this.#crateRoot.add(mesh); }
+      if (!mesh) { mesh = new InstancedMesh(crateGeometry(crate.speciesId), matteMaterial, CRATES); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; this.#crates.set(crate.speciesId, mesh); home.add(mesh); }
       const n = counts.get(crate.speciesId) ?? 0;
       this.#dummy.position.set((slot % 2) * -0.86, Math.floor(slot / 6) * 0.27, Math.floor((slot % 6) / 2) * -0.56);
       this.#dummy.rotation.set(0, 0, 0);
@@ -280,8 +298,8 @@ export class FarmScene {
   }
 
   /** Coloca el mundo como dice la partida, sin esperar al siguiente cuadro. */
-  update(dt: number, time: number, farm: FarmState, sky: Sky, player: Vector3): void {
-    this.#updateStore(farm);
+  update(dt: number, time: number, farm: FarmState, commerce: CommerceView, sky: Sky, player: Vector3): void {
+    this.#updateStore(farm, commerce);
     const food = this.#updatePellets(dt, farm);
     for (const view of farm.ponds) {
       const pond = this.#pond(view.siteId);

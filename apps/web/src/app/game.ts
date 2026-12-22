@@ -1,5 +1,5 @@
 import { Color, Group, MathUtils, PointLight, Vector3 } from "three";
-import { city, items, species } from "@aqua/content";
+import { city, items, market, species } from "@aqua/content";
 import { createSimulation } from "@aqua/sim";
 import type { CommandError, DeathCause, GameSnapshot, Place, SaveFile, Simulation, TimeSpeed, VehicleView } from "@aqua/sim";
 import { GameAudio } from "../audio/audio.ts";
@@ -57,7 +57,9 @@ const TOSS_SECONDS = 0.95, TOSS_RELEASE = 0.55, HANDFULS = 2;
 /** Tramo de viaje que se reporta de una vez a las reglas, en kilómetros. */
 const LEG_KM = 0.03, STALL_SECONDS = 2.2, LAKE_IN_SIGHT = 115, VALLEY_IN_SIGHT = 310;
 
-const SHOP_HINT: Readonly<Record<ShopId, string>> = { feed: "Comprar en la forrajera", gear: "Comprar en la ferretería", fish: "Vender en la pescadería", fuel: "Cargar gasolina", dealer: "Entrar a Vehículos Robles" };
+const SHOP_HINT: Readonly<Record<ShopId, string>> = { feed: "Comprar en la forrajera", gear: "Comprar en la ferretería", fish: "Vender en la pescadería", fuel: "Cargar gasolina", dealer: "Entrar a Vehículos Robles", market: "Tu puesto en el mercado", portal: "Vender en El Portal", central: "Vender en la central de abastos" };
+/** Comprador que atiende en cada local, para saber su horario. */
+const BUYER_AT: Readonly<Partial<Record<ShopId, string>>> = { fish: "ciudad", portal: "portal", central: "central" };
 
 type Mode = "title" | "play" | "panel" | "catch" | "sleep";
 
@@ -117,6 +119,7 @@ export class Game {
   #toss: { siteId: string; kg: number; time: number; thrown: number } | null = null;
   #dark = 0;
   get spots(): EastWorld["spots"] { return this.#east.spots; }
+  get buyerSpot(): FarmScene["buyerSpot"] { return this.#farm.buyerSpot; }
   /** Lo que pasó en la granja mientras se dormía: se lee al despertar. */
   #news: Map<string, number> | null = null;
   #frames = 0;
@@ -296,6 +299,14 @@ export class Game {
       if (fry > 0) this.#hud.queue(`En la red salieron ${fry} crías: puedes sembrarlas otra vez`);
       void this.#save();
     });
+    const client = (id: string): string => market.clients.find((c) => c.id === id)?.name ?? id;
+    sim.on("market.shock", ({ id }) => { const n = market.shocks.list.find((k) => k.id === id); if (n) this.#tell(`${n.name}. ${n.text}`.replace(/\.$/, "")); });
+    sim.on("market.rivalSold", ({ rivalId, speciesId, kg }) => { this.#tell(`${market.rivals.find((r) => r.id === rivalId)?.name ?? ""} vendió ${Math.round(kg)} kg de ${(species.find((k) => k.id === speciesId)?.name ?? "").toLowerCase()}: el precio bajó en la ciudad`); });
+    sim.on("contract.offered", ({ clientId }) => { if (sim.snapshot().travel.visitedCity) this.#tell(`${client(clientId)} te propone un pedido. Míralo en la libreta`); });
+    sim.on("contract.delivered", ({ clientId, cents, finished }) => { this.#hud.queue(finished ? `Cumpliste con ${client(clientId)}: ${money(cents)} y su confianza` : `Entregaste a ${client(clientId)} por ${money(cents)}`); void this.#save(); });
+    sim.on("contract.missed", ({ clientId, penaltyCents, cancelled }) => { this.#tell(`Fallaste la entrega a ${client(clientId)} y pagaste ${money(penaltyCents)}${cancelled ? ". Se terminó el pedido" : ""}`); });
+    sim.on("stall.closed", ({ kg, netCents }) => { this.#tell(kg > 0.05 ? `El puesto vendió ${kg.toFixed(1)} kg y te deja ${netCents < 0 ? "−" : ""}${money(Math.abs(netCents))}` : "El puesto no vendió nada hoy"); });
+    sim.on("upgrade.ready", ({ upgradeId }) => { this.#tell(`Ya está listo tu ${(market.upgrades.find((u) => u.id === upgradeId)?.name ?? "").toLowerCase()}`); });
     sim.on("vehicle.stalled", () => { this.#stalled = STALL_SECONDS; audio.stall(); this.#hud.notify("Se apagó el motor. Necesita servicio en el taller", 2.6); });
     sim.on("vehicle.empty", ({ vehicleId }) => { audio.stall(); this.#hud.notify(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} se quedó sin combustible. Empújala despacio o pide la grúa en la libreta`, 4); });
     sim.on("vehicle.worn", ({ vehicleId }) => { this.#hud.queue(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} ya falla: llévala al taller de San Jacinto`); });
@@ -560,6 +571,10 @@ export class Game {
     }
   }
 
+  #shopOpen(s: GameSnapshot, shop: ShopId): boolean {
+    const range = shop === "market" ? market.stall.hours : market.buyers.find((b) => b.id === BUYER_AT[shop])?.hours;
+    return shop === "fuel" ? s.travel.fuelOpen : range ? s.date.hour >= range[0] && s.date.hour < range[1] : s.travel.cityOpen;
+  }
   #atPump(): boolean { const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding); return drive !== null && Math.abs(drive.speed) < 1 && this.#near(this.#east.spots.shops.fuel, this.#east.spots.shops.fuel.reach + 2.6); }
   #reachVehicle(reach: number): string | null { return this.#fleet.nearest(this.player.position.x, this.player.position.z, reach); }
   #shopNear(): ShopId | null { return this.player.position.x < 600 ? null : (Object.keys(this.#east.spots.shops) as ShopId[]).find((id) => this.#near(this.#east.spots.shops[id], this.#east.spots.shops[id].reach)) ?? null; }
@@ -728,8 +743,8 @@ export class Game {
     this.#vegetation.wind.value = time;
     this.#vegetation.windStrength.value = sky.wind * 1.6;
     this.#water.update(time, sky, sky.wind, sky.rain);
-    this.#farm.update(dt, time, s.farm, sky, position);
-    this.#east.update(time, sky, camera.position);
+    this.#farm.update(dt, time, s.farm, s.commerce, sky, position);
+    this.#east.update(time, sky, camera.position, s.commerce.stall);
     this.#drops.update(dt, sky.ambient);
     this.#fill.position.copy(camera.position).setY(camera.position.y + 0.5);
     this.#fill.intensity = MathUtils.damp(this.#fill.intensity, this.mode === "catch" ? 5 : 0, 5, dt);
@@ -740,7 +755,7 @@ export class Game {
     this.#dark = lit;
     this.#fleet.update(this.mode === "play" ? dt : 0, camera.position, lit);
     const riding = this.#riding === null ? null : this.#fleet.drive(this.#riding);
-    this.#people.update(dt, position, camera.position, Math.abs(riding?.speed ?? 0), s.travel.cityOpen, s.travel.fuelOpen, sky.night);
+    this.#people.update(dt, position, camera.position, Math.abs(riding?.speed ?? 0), (shop) => this.#shopOpen(s, shop), sky.night);
     this.#valley.visible = camera.position.x < VALLEY_IN_SIGHT;
     this.#water.mirrors = camera.position.x < LAKE_IN_SIGHT;
     const zone = zoneAt(position.x);
@@ -750,7 +765,7 @@ export class Game {
       if (this.#thunder < 0) { this.#thunder = 9 + Math.random() * 16; sky.flash(); this.#audio.thunder(0.5 + Math.random() * 2); }
     }
     const nearWater = 1 - smoothstep(lakeShape(position.x, position.z), 0.95, 1.7);
-    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, motor: this.#farm.hum(s.farm, position), city: s.travel.cityOpen ? smoothstep(position.x, 590, 650) : smoothstep(position.x, 590, 650) * 0.35 });
+    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, motor: this.#farm.hum(s.farm, position), market: this.#shopOpen(s, "market") ? 1 - smoothstep(Math.hypot(position.x - this.#east.spots.stall.x, position.z - this.#east.spots.stall.z), 6, 30) : 0, city: s.travel.cityOpen ? smoothstep(position.x, 590, 650) : smoothstep(position.x, 590, 650) * 0.35 });
   }
 
   #hints(s: GameSnapshot): Hint[] {

@@ -5,7 +5,7 @@ import { vehicleModel } from "../vehicles/models.ts";
 import { backpackModel } from "../character/character.ts";
 import { Rod } from "../character/rod.ts";
 import { createFish } from "../fishing/fish-model.ts";
-import { aeratorModel, feederModel, kitModel, sackGeometry } from "../world/farm-models.ts";
+import { aeratorModel, coldRoomModel, feederModel, kitModel, sackGeometry, siloModel } from "../world/farm-models.ts";
 import { box, cylinder, solid } from "./geometry.ts";
 import { PAL } from "./palette.ts";
 
@@ -48,7 +48,7 @@ export function renderThumbnails(renderer: WebGLRenderer): ReadonlyMap<string, s
   canvas.width = W;
   canvas.height = H;
   if (context === null) return out;
-  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")], ...["bicycle", "motorcycle", "pickup"].map((id): [string, Object3D] => { const { root } = vehicleModel(id); root.rotation.set(0.2, 0.95, 0); return [id, new Group().add(root)]; })];
+  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")], ...([["coldroom", coldRoomModel()], ["silo", siloModel()]] as const).map(([id, model]): [string, Object3D] => { model.rotation.set(0.16, -0.5, 0); return [id, new Group().add(model)]; }), ...["bicycle", "motorcycle", "pickup"].map((id): [string, Object3D] => { const { root } = vehicleModel(id); root.rotation.set(0.2, 0.95, 0); return [id, new Group().add(root)]; })];
   for (const [id, model] of models) {
     scene.add(model);
     model.updateMatrixWorld(true);

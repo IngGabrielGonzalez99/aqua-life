@@ -2,7 +2,7 @@ import { economy, farm as farmDef, items, species } from "@aqua/content";
 import type { FarmProfile, SpeciesDef } from "@aqua/content";
 import { farmableSpecies } from "@aqua/sim";
 import type { CommandError, GameSnapshot, LotView, PondView } from "@aqua/sim";
-import { h, money, weight } from "./dom.ts";
+import { h, money } from "./dom.ts";
 import type { PanelHost } from "./panels.ts";
 
 export type ReadyPond = Extract<PondView, { phase: "ready" }>;
@@ -52,7 +52,6 @@ export class FarmPanels {
   siteId = "";
   #ration: number | null = null;
   #harvest = 1;
-  #share = 1;
   #tool: "none" | "harvest" | "feeder" = "none";
   readonly #fry = new Map<string, number>();
   readonly #kit: PanelKit;
@@ -65,7 +64,7 @@ export class FarmPanels {
   #unfold(tool: "harvest" | "feeder"): void { this.#tool = this.#tool === tool ? "none" : tool; this.#unfolded = this.#tool !== "none"; this.#kit.redraw(); }
 
   open(siteId: string): void { this.siteId = siteId; this.#ration = null; this.#harvest = 1; this.#tool = "none"; }
-  reset(): void { this.#share = 1; this.#fry.clear(); }
+  reset(): void { this.#fry.clear(); }
 
   #button(label: string, focus: string, act: () => void, options: { main?: boolean; disabled?: boolean; pressed?: boolean } = {}): HTMLButtonElement {
     return h("button", { class: options.main ? "main" : "", "data-focus": focus, disabled: options.disabled ?? false, "aria-pressed": options.pressed === undefined ? undefined : String(options.pressed), onclick: () => { this.#kit.host.sound("tap"); act(); } }, label);
@@ -189,19 +188,6 @@ export class FarmPanels {
           this.#button(`Que lo lleven por ${money(delivered)}`, "sack-deliver", buy(true, false), { disabled: full || s.moneyCents < delivered || !s.standOpen }), this.#button(creditLeft > 0 ? `Fiado, ${money(delivered)}` : "Ya no te fían más", "sack-credit", buy(true, true), { disabled: full || creditLeft <= 0 || !s.standOpen }))),
       h("h3", { class: "section" }, "Alevines"), h("p", { class: "soft" }, `Cantidad sugerida para el ${target?.name.toLowerCase() ?? "estanque"}. En la bolsa aguantan ${farmDef.fryBag.safeHours} horas.`), ...fry,
       h("h3", { class: "section" }, "Equipo de estanque"), ...items.filter((i) => i.kind === "equipment").map((i) => this.#kit.itemRow(i.id, s)))];
-  }
-
-  // ---------- Acopiador ----------
-
-  buyer(s: GameSnapshot): HTMLElement {
-    const sim = this.#kit.host.sim(), { crates, creditCents } = s.farm, total = sim.quoteCrates(this.#share), kg = crates.reduce((sum, c) => sum + c.kg, 0) * this.#share;
-    const rows = crates.map((c) => { const target = speciesOf(c.speciesId)?.farm?.harvestG ?? 1; return h("div", { class: "row crate" }, this.#kit.picture(c.speciesId, nameOf(c.speciesId)), h("div", {}, h("strong", {}, nameOf(c.speciesId)), h("small", {}, [c.avgG >= target * 0.97 ? "Buena talla" : "Chicos", c.freshness > 0.7 ? "bien fríos" : c.freshness > 0.35 ? "pierden frescura" : "ya casi no sirven", ...(c.sick ? ["vienen enfermos"] : [])].join(", "))), h("span", { class: "num" }, grams(c.avgG)), h("span", { class: "num" }, weight(c.kg))); });
-    return h("section", { class: "panel paper", "aria-label": "Don Chuy, acopiador" },
-      h("header", {}, h("div", { style: "flex:1" }, h("h2", {}, "Don Chuy, acopiador"), h("p", {}, `Compra cosecha en la granja de ${farmDef.buyer.hours[0]}:00 a ${farmDef.buyer.hours[1]}:00`))),
-      h("div", { class: "body" }, ...(crates.length === 0 ? [h("p", { class: "empty" }, "«Cuando saques tu primera cosecha, aquí mismo te la peso y te la pago.»")] : [h("div", { class: "rows" }, ...rows), h("div", { class: "choice", style: "margin-top:1rem" }, ...([[0.25, "Un cuarto"], [0.5, "La mitad"], [1, "Todo"]] as const).map(([v, label]) => this.#button(label, `sell-${v}`, () => { this.#share = v; this.#kit.redraw(); }, { pressed: this.#share === v }))),
-        h("p", { class: "soft" }, "Vender mucho de golpe baja el precio de esa especie. Puedes guardar una parte en hielo para mañana."), creditCents > 0 ? h("p", { class: "alarm" }, `De aquí se descuentan ${money(Math.min(creditCents, total))} que debes a la cooperativa.`) : null])),
-      h("footer", {}, crates.length === 0 ? h("span", {}, this.#kit.message()) : h("div", { class: "total" }, h("small", {}, this.#kit.message() || kilos(kg)), money(total)), h("div", { style: "display:flex;gap:.7rem" }, this.#kit.close("Volver a la granja"),
-        crates.length > 0 && this.#button(s.buyerHere ? "Vender" : "Ya se fue", "sell-crates", () => { this.#kit.run(sim.dispatch("farm.sellCrates", { share: this.#share })); }, { main: true, disabled: !s.buyerHere }))));
   }
 
   // ---------- Libreta ----------

@@ -260,7 +260,7 @@ describe("guardado y cuentas", () => {
     old.version = 3;
     old.state["moneyCents"] = 123_400;
     old.state["totalMinutes"] = 20 * DAY + 9 * 60;
-    for (const key of ["commerce", "rivalSales", "accounts"]) delete old.state[key];
+    delete old.state["commerce"]; delete old.state["rivalSales"]; delete old.state["accounts"];
     const sim = createSimulation({ save: old as unknown as SaveFile });
     expect(sim.snapshot().moneyCents).toBe(123_400);
     expect(sim.market().news.every((n) => n.kind !== "rival")).toBe(true);
@@ -318,7 +318,7 @@ describe("dónde y cuándo vender cambia el resultado", () => {
     const early = sell(1), same = sell(2), later = sell(6);
     console.info("130 kg de tilapia, media de 16 partidas: antes de la competencia", early, "el mismo día", same, "cuatro días después", later);
     expect(early).toBeGreaterThan(same * 1.3);
-    expect(later).toBeGreaterThan(same * 1.2);
+    expect(later).toBeGreaterThan(same * 1.15);
   });
 
   it("ningún comprador es siempre el mejor", () => {

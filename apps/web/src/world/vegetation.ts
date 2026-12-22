@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, ConeGeometry, CylinderGeometry, Double
 import type { Color, Mesh } from "three";
 import { cylinder, jitter, matteMaterial, merge, paint, rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
-import { fbm, groundHeight, HOUSE, lakeShape, nearestSite, pathDistance, SHED, SITES, siteShape, STAND, TRUCK, YARD } from "./heightfield.ts";
+import { fbm, groundHeight, COLD_ROOM, HOUSE, lakeShape, nearestSite, pathDistance, SHED, SILO, SITES, siteShape, STAND, TRUCK, YARD } from "./heightfield.ts";
 import type { Site } from "./heightfield.ts";
 import { coveredByFine } from "./east-terrain.ts";
 import { roadAt } from "./route.ts";
@@ -126,7 +126,7 @@ export function createVegetation(scene: Object3D, far: Mesh, colliders: Collider
     return out;
   }
   const clearOfPlaces = (x: number, z: number, margin: number): boolean =>
-    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && nearestSite(x, z).shape > (margin < 0 ? 0 : 1.4) && siteShape(SITES[0] as Site, x, z) > 1.3 && Math.hypot(x - SHED.x, z - SHED.z) > 2.6 + margin && Math.hypot(x - TRUCK.x, z - TRUCK.z) > 2.6 + margin && !(x > 1 && x < 48 && pathDistance(x, z) < 1.3 + margin) && roadAt(x, z).d > 3.4 + margin && Math.hypot((x - YARD.x) / 1.4, z - YARD.z) > 3.4 + margin;
+    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && nearestSite(x, z).shape > (margin < 0 ? 0 : 1.4) && siteShape(SITES[0] as Site, x, z) > 1.3 && Math.hypot(x - SHED.x, z - SHED.z) > 2.6 + margin && Math.hypot(x - COLD_ROOM.x, z - COLD_ROOM.z) > 3 + margin && Math.hypot(x - SILO.x, z - SILO.z) > 1.8 + margin && Math.hypot(x - TRUCK.x, z - TRUCK.z) > 2.6 + margin && !(x > 1 && x < 48 && pathDistance(x, z) < 1.3 + margin) && roadAt(x, z).d > 3.4 + margin && Math.hypot((x - YARD.x) / 1.4, z - YARD.z) > 3.4 + margin;
   const forTrees = (x: number, z: number): boolean => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 1.6) && Math.hypot(x - 24, (z + 5) * 1.2) > 15 && Math.hypot(x - 10, z - 1) > 7;
 
   const pines = pick(190, [-54, 58, -60, 50], (x, z) => forTrees(x, z) && (z < -16 || z > 24 || x < -34 || x > 44) && fbm(x * 0.06, z * 0.06) > 0.4, 0.8, 1.25, 1.8);

@@ -12,7 +12,10 @@ const outfit = (shirt: string, trousers: string, i: number, extra: Partial<Outfi
 const KEEPERS: Readonly<Record<ShopId, Outfit>> = {
   feed: outfit("#c9b27a", "#4a5a3c", 1, { hat: PAL.straw, build: 1.12 }), gear: outfit("#5f7f94", "#3b3a40", 2, { apron: hex("#7a4a30"), build: 1.05 }), fish: outfit("#e8e0cc", "#4a4f58", 0, { apron: hex("#dfe7e4"), bun: true, build: 1.1 }),
   fuel: outfit("#b8402e", "#2f3a4a", 3, { hat: hex("#b8402e") }), dealer: outfit("#e4dcc6", "#37424f", 0, { build: 1.08 }),
+  market: outfit("#b3475a", "#4d4038", 1, { apron: hex("#dfe7e4"), bun: true, build: 1.06 }), portal: outfit("#f0ead8", "#33383d", 2, { apron: hex("#8c3f2b"), hat: hex("#f0ead8") }), central: outfit("#8a9a5a", "#4a4236", 3, { hat: PAL.straw, build: 1.18 }),
 };
+/** Vendedores de los demás puestos del mercado: dan ambiente. */
+const VENDORS: readonly Outfit[] = [outfit("#d08a4a", "#54483a", 2, { apron: hex("#7fa04a"), bun: true }), outfit("#6a8f9c", "#3f3a35", 0, { hat: PAL.straw, build: 1.1 }), outfit("#c98a96", "#4d5b52", 3, { bun: true, apron: hex("#e6dcc4") })];
 /** Vueltas a pie por las banquetas y la plaza. */
 const WALKS: readonly { readonly path: readonly (readonly [number, number])[]; readonly look: Outfit; readonly pace: number }[] = [
   { path: [[663.5, -36.2], [696.5, -36.2], [696.5, -70.2], [663.5, -70.2]], look: outfit("#d8b45a", "#5b4a68", 1, { bun: true }), pace: 1.15 },
@@ -20,6 +23,8 @@ const WALKS: readonly { readonly path: readonly (readonly [number, number])[]; r
   { path: [[646, -23.6], [735, -23.6]], look: outfit("#a34f35", "#3e4f63", 3), pace: 1.35 },
   { path: [[730, -24.2], [650, -24.2]], look: outfit("#c98a96", "#4d5b52", 0, { bun: true, build: 1.04 }), pace: 1.1 },
   { path: [[652.7, -38], [652.7, -72]], look: outfit("#4f7a78", "#5a4632", 1, { hat: PAL.wood }), pace: 1.0 },
+  { path: [[707.3, -23.6], [707.3, -20.4], [704.4, -17.2], [710.2, -17.2], [710.9, -20.4], [710.9, -23.6]], look: outfit("#9c6f8a", "#3d4650", 2, { bun: true, build: 1.05 }), pace: 0.9 },
+  { path: [[713.6, -23.8], [714.6, -20], [709.4, -17.4], [703.6, -17.5], [703.6, -23.6]], look: outfit("#e2d6b4", "#5d6b4a", 1, { hat: PAL.wood }), pace: 0.85 },
   { path: [[676, -47], [684, -47], [688, -59], [672, -59]], look: outfit("#e0d3b0", "#7a3f34", 2, { bun: true }), pace: 0.9 },
 ];
 
@@ -28,6 +33,7 @@ interface Walker { readonly body: Character; readonly path: readonly (readonly [
 /** Tenderos en su mostrador y gente que pasea. Solo se mueven cuando el jugador anda en la ciudad. */
 export class People {
   readonly #keepers: { readonly id: ShopId; readonly body: Character; readonly yaw: number }[] = [];
+  readonly #vendors: { readonly body: Character; readonly yaw: number }[] = [];
   readonly #walkers: Walker[] = [];
   readonly #colliders: Colliders;
 
@@ -39,6 +45,13 @@ export class People {
       if (id === "fuel") colliders.addCircle(p.x, p.z, 0.28);
       this.#keepers.push({ id, body, yaw: p.yaw }); scene.add(body.root);
     }
+    spots.vendors.forEach((p, i) => {
+      const look = VENDORS[i];
+      if (!look) return;
+      const body = new Character(look, false);
+      body.root.position.set(p.x, colliders.floorAt(p.x, p.z), p.z); body.root.rotation.y = p.yaw; body.root.visible = false;
+      this.#vendors.push({ body, yaw: p.yaw }); scene.add(body.root);
+    });
     WALKS.forEach((w, i) => {
       const body = new Character(w.look, false), [x, z] = w.path[0] ?? [0, 0];
       body.root.visible = false; scene.add(body.root);
@@ -46,16 +59,21 @@ export class People {
     });
   }
 
-  update(dt: number, player: Vector3, camera: Vector3, vehicleSpeed: number, open: boolean, fuelOpen: boolean, night: number): void {
+  update(dt: number, player: Vector3, camera: Vector3, vehicleSpeed: number, open: (shop: ShopId) => boolean, night: number): void {
     const inTown = player.x > 575, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y), base = { effort: 0, pulling: false, lineDirection: null, floorAt } as const;
     for (const k of this.#keepers) {
       const { root } = k.body, away = Math.hypot(camera.x - root.position.x, camera.z - root.position.z);
-      root.visible = inTown && away < 70 && (k.id === "fuel" ? fuelOpen : open);
+      root.visible = inTown && away < 70 && open(k.id);
       if (!root.visible) continue;
       // Voltea a ver a quien se acerca
       const dx = player.x - root.position.x, dz = player.z - root.position.z, look = Math.hypot(dx, dz) < 5 ? k.yaw + MathUtils.clamp(angleDelta(k.yaw, Math.atan2(dx, dz)), -0.6, 0.6) : k.yaw;
       root.rotation.y += angleDelta(root.rotation.y, look) * (1 - Math.exp(-4 * dt));
-      k.body.update(dt, { ...base, speed: 0, stance: k.id === "fuel" || k.id === "dealer" ? "free" : "counter" });
+      k.body.update(dt, { ...base, speed: 0, stance: k.id === "fuel" || k.id === "dealer" || k.id === "central" ? "free" : "counter" });
+    }
+    for (const v of this.#vendors) {
+      const { root } = v.body;
+      root.visible = inTown && Math.hypot(camera.x - root.position.x, camera.z - root.position.z) < 34 && open("market");
+      if (root.visible) v.body.update(dt, { ...base, speed: 0, stance: "counter" });
     }
     this.#walkers.forEach((w, i) => {
       const out = inTown && (night < 0.6 || i % 3 === 0);

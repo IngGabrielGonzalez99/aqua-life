@@ -204,3 +204,19 @@ button[aria-pressed="true"] { background: var(--teal); border-color: var(--teal)
 .dash .speed { font: 700 3.1rem/.85 "Alegreya Sans", sans-serif; min-width: 4.4rem; text-align: right; } .dash .unit { color: var(--ink-soft); font-size: 1rem; line-height: 1.1; }
 .dash .meter { grid-column: 1 / -1; display: grid; grid-template-columns: 5.8rem 1fr 3.4rem; gap: .6rem; align-items: center; font-size: .98rem; margin-top: .25rem; } .dash .meter .bar { width: 100%; } .dash .meter .num { font-family: "Alegreya Sans", sans-serif; font-weight: 700; min-width: 2.8rem; text-align: right; }
 @media (max-width: 52rem) { .row.vehicle, .row.move { grid-template-columns: 6rem 1fr; } .row.move .store { border: 0; padding: 0; } }
+
+/* Comercio */
+.row.lot { grid-template-columns: 6.2rem 1fr auto 8.5rem; } .row.lot .choice button { padding: .3rem .62rem .36rem; min-width: 2.5rem; } .row.lot .pay { text-align: right; } .row.lot .pay small { display: block; }
+.row.deal { grid-template-columns: 6.2rem 1fr minmax(9.5rem, auto); } .row.deal small { display: block; } .due { text-align: right; }
+.serve.sum { justify-content: space-between; margin: .9rem 0 .6rem; } .serve.sum > .total { flex: 1; }
+.lead + p { margin-top: .4rem; }
+.levels { margin: .4rem 0 .8rem; } .levels button { flex: 1; text-align: left; } .levels small { display: block; font-weight: 500; font-size: .95rem; opacity: .85; line-height: 1.2; }
+.facts.wide { max-width: 38rem; }
+.news { display: grid; grid-template-columns: 1fr auto; gap: 0 1.4rem; padding: .45rem 0 .5rem .8rem; border-left: 4px solid var(--teal); margin: .45rem 0; } .news.bad { border-color: var(--clay); } .news strong { font-size: 1.12rem; } .news span { grid-column: 1; color: var(--ink-soft); } .news small { grid-column: 2; grid-row: 1; font-size: 1rem; font-weight: 700; }
+.prices { width: 100%; border-collapse: collapse; } .prices th { font-weight: 700; text-align: left; padding: .35rem .4rem; } .prices thead th { font-size: .98rem; color: var(--ink-soft); font-weight: 500; border-bottom: 1.5px solid var(--ink); } .prices td { padding: .2rem .4rem; } .prices tr > * { border-bottom: 1px dashed var(--line); }
+.prices .num { text-align: right; font-size: 1.15rem; } .prices thead .num { font-size: .98rem; font-family: inherit; } .prices .best { font-weight: 800; text-decoration: underline; text-decoration-color: var(--teal); text-decoration-thickness: 3px; text-underline-offset: 3px; } .prices .mood { color: var(--ink-soft); }
+.spark { width: 8.2rem; height: 2.1rem; display: block; } .spark .line { fill: none; stroke: var(--teal); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .spark .normal { stroke: var(--line); stroke-width: 1; } .spark .dot { fill: var(--teal); stroke: #f1e7cc; stroke-width: 2; } .hit { fill: #0000; } .hit:hover { fill: #2f5f5e22; }
+.daily { width: 100%; display: block; } .daily .gain { fill: var(--teal); } .daily .loss { fill: var(--clay); } .daily .zero { stroke: var(--ink-soft); stroke-width: 1; } .daily text { font: 500 13px "Alegreya Sans", sans-serif; fill: var(--ink-soft); text-anchor: middle; } .daily .value { font-weight: 700; fill: var(--ink); }
+.trust { display: grid; grid-template-columns: 13rem 10rem 1fr; gap: 1rem; align-items: center; padding: .3rem 0; } .trust small { color: var(--ink-soft); font-size: 1rem; } .trust .bar { width: 100%; }
+.calendar .fair { background: #2f5f5e26; } .calendar .due { box-shadow: inset 0 -.3rem 0 var(--clay); } .key { display: inline-block; width: 1.1rem; height: .85rem; margin-right: .5rem; border: 1px solid var(--line); vertical-align: -.05rem; } .key.fair { background: #2f5f5e40; } .key.due { box-shadow: inset 0 -.3rem 0 var(--clay); }
+@media (max-width: 52rem) { .row.lot, .row.deal { grid-template-columns: 5rem 1fr; } .trust { grid-template-columns: 1fr 1fr; } }

@@ -5,7 +5,8 @@ import type { GameSnapshot, VehicleView } from "@aqua/sim";
 import type { ShopId } from "../world/city.ts";
 import { CITY, ROAD, RIVER, riverX, STREETS } from "../world/route.ts";
 import { LAKE, SITES } from "../world/heightfield.ts";
-import { h, money, weight } from "./dom.ts";
+import { h, money } from "./dom.ts";
+import type { MarketPanels } from "./market-panels.ts";
 import { plural } from "./farm-panels.ts";
 import type { PanelKit } from "./farm-panels.ts";
 
@@ -13,21 +14,20 @@ const SACK = economy.feed.sackKg, SVG = "http://www.w3.org/2000/svg";
 const pick = <T,>(value: T, low: T, high: T): T => (value < low ? low : value > high ? high : value);
 const count = (n: number, one: string, many: string): string => (n === 1 ? `un ${one}` : `${n} ${many}`);
 export const conditionWord = (c: number): readonly [string, "good" | "fair" | "bad"] => (c > 0.75 ? ["Como nueva", "good"] : c > 0.5 ? ["Bien", "good"] : c > city.wear.weakBelow ? ["Pide servicio", "fair"] : ["Falla el motor", "bad"]);
-const crateKg = (v: VehicleView): number => v.cargo.crates.reduce((sum, c) => sum + c.kg, 0);
 
 /** Hojas de la ciudad, de los vehículos y de su carga. */
 export class TravelPanels {
   shop: ShopId = "feed";
   vehicleId = "";
   #sacks = 1;
-  #share = 1;
   #liters = 5;
   readonly #fry = new Map<string, number>();
   readonly #kit: PanelKit;
+  readonly #market: MarketPanels;
 
-  constructor(kit: PanelKit) { this.#kit = kit; }
+  constructor(kit: PanelKit, market: MarketPanels) { this.#kit = kit; this.#market = market; }
 
-  reset(): void { this.#sacks = 1; this.#share = 1; this.#liters = 5; this.#fry.clear(); }
+  reset(): void { this.#sacks = 1; this.#liters = 5; this.#fry.clear(); }
 
   #button(label: string, focus: string, act: () => void, options: { main?: boolean; disabled?: boolean; pressed?: boolean } = {}): HTMLButtonElement {
     return h("button", { class: options.main ? "main" : "", "data-focus": focus, disabled: options.disabled ?? false, "aria-pressed": options.pressed === undefined ? undefined : String(options.pressed), onclick: () => { this.#kit.host.sound("tap"); act(); } }, label);
@@ -48,7 +48,7 @@ export class TravelPanels {
   get #hours(): string { return `Abre de ${city.hours[0]}:00 a ${city.hours[1]}:00.`; }
 
   draw(s: GameSnapshot): HTMLElement {
-    return this.shop === "feed" ? this.#feed(s) : this.shop === "gear" ? this.#gear(s) : this.shop === "fish" ? this.#fish(s) : this.shop === "fuel" ? this.#fuel(s) : this.#dealer(s);
+    return this.shop === "feed" ? this.#feed(s) : this.shop === "gear" ? this.#gear(s) : this.shop === "fuel" ? this.#fuel(s) : this.shop === "dealer" ? this.#dealer(s) : this.shop === "market" ? this.#market.stall(s) : this.#market.sale(s, this.shop === "fish" ? "ciudad" : this.shop);
   }
 
   // ---------- Forrajera ----------
@@ -81,23 +81,7 @@ export class TravelPanels {
       return h("div", { class: "row item" }, this.#kit.picture(item.id, item.name), h("div", {}, h("strong", {}, item.name), h("small", {}, `${item.description}${heavy ? ` Pesa ${kg} kg.` : ""}${item.price > price ? ` En el puesto cuesta $${item.price.toLocaleString("es-MX")}.` : ""}`)),
         this.#button(label, `buy-${item.id}`, () => { if (this.#kit.run(sim.dispatch("city.buy", { itemId: item.id, vehicleId: heavy ? v?.id ?? null : null })) && heavy) host.farmSound("thud"); }, { main: !owned, disabled: owned || short > 0 || (heavy && !room) || !open }));
     };
-    return this.#frame("Ferretería El Anzuelo", `${open ? "" : "Está cerrado a esta hora. "}${this.#hours}`, [this.#outside(v), h("h3", { class: "section" }, "Equipo de estanque"), ...items.filter((i) => i.kind === "equipment").map(row), h("h3", { class: "section" }, "Pesca"), ...items.filter((i) => i.kind !== "equipment" && i.price > 0).map(row)], [], s);
-  }
-
-  // ---------- Pescadería ----------
-
-  #fish(s: GameSnapshot): HTMLElement {
-    const { host } = this.#kit, sim = host.sim(), v = host.vehicleNear(), open = s.travel.cityOpen, crates = v?.cargo.crates ?? [], fish = s.inventory.catch, name = (id: string): string => species.find((sp) => sp.id === id)?.name ?? id;
-    const line = (id: string, detail: string, kg: number): HTMLElement => h("div", { class: "row crate" }, this.#kit.picture(id, name(id)), h("div", {}, h("strong", {}, name(id)), h("small", {}, detail)), h("span"), h("span", { class: "num" }, weight(kg)));
-    const fresh = (f: number): string => (f > 0.7 ? "bien fríos" : f > 0.35 ? "pierden frescura" : "ya casi no sirven"), vehicleTotal = v && crates.length > 0 ? sim.quoteCity(v.id, this.#share) : 0, packTotal = fish.length > 0 ? sim.quoteCity("pack", 1) : 0;
-    const body: (HTMLElement | null)[] = [];
-    if (v && crates.length > 0) body.push(h("h3", { class: "section" }, `Cosecha en la ${v.name.toLowerCase()}`), ...crates.map((c) => line(c.speciesId, `${c.avgG >= 1000 ? `${(c.avgG / 1000).toFixed(2)} kg` : `${Math.round(c.avgG)} g`} por pieza, ${fresh(c.freshness)}${c.sick ? ", vienen enfermos" : ""}`, c.kg)),
-      h("div", { class: "serve" }, h("div", { class: "choice" }, ...([[0.25, "Un cuarto"], [0.5, "La mitad"], [1, "Todo"]] as const).map(([k, label]) => this.#button(label, `share-${k}`, () => { this.#share = k; this.#kit.redraw(); }, { pressed: this.#share === k }))), h("span", { class: "num" }, `${(crateKg(v) * this.#share).toFixed(1)} kg, ${money(vehicleTotal)}`),
-        this.#button("Vender la carga", "sell-load", () => { this.#kit.run(sim.dispatch("city.sellFish", { from: v.id, share: this.#share })); }, { main: true, disabled: !open })), s.farm.creditCents > 0 ? h("p", { class: "alarm" }, `De la venta se descuentan ${money(Math.min(s.farm.creditCents, vehicleTotal))} que debes a la cooperativa.`) : null);
-    if (fish.length > 0) body.push(h("h3", { class: "section" }, "Pescado en tu mochila"), ...fish.map((c) => line(c.speciesId, fresh(c.freshness), c.weightKg)), h("div", { class: "serve" }, h("span", { class: "num" }, `${s.inventory.usedKg.toFixed(1)} kg, ${money(packTotal)}`), this.#button("Vender la mochila", "sell-pack", () => { this.#kit.run(sim.dispatch("city.sellFish", { from: "pack", share: 1 })); }, { main: true, disabled: !open })));
-    if (body.length === 0) body.push(h("p", { class: "empty" }, "«Tráigame su cosecha en hielo y se la pago a precio de mayoreo, sin intermediario. También le compro lo que pesque.»"));
-    body.push(h("p", { class: "soft" }, `Aquí se paga el kilo completo; don Chuy paga ${Math.round(farmDef.buyer.priceFactor * 100)} de cada 100. Si vendes mucho de una especie el precio baja, pero no afecta lo que paga don Chuy.`));
-    return this.#frame("Pescadería La Perla", `${open ? "" : "Está cerrado a esta hora. "}${this.#hours}`, body, [], s);
+    return this.#frame("Ferretería El Anzuelo", `${open ? "" : "Está cerrado a esta hora. "}${this.#hours}`, [this.#outside(v), h("h3", { class: "section" }, "Equipo de estanque"), ...items.filter((i) => i.kind === "equipment").map(row), h("h3", { class: "section" }, "Obras de almacén"), ...this.#market.works(s), h("h3", { class: "section" }, "Pesca"), ...items.filter((i) => i.kind !== "equipment" && i.price > 0).map(row)], [], s);
   }
 
   // ---------- Gasolinera ----------
@@ -144,9 +128,14 @@ export class TravelPanels {
     if (v.cargo.sacks > 0 || (shed && stored > 0)) rows.push(row("feed_sack", "Costales de alimento", `${stored} en la bodega`, v.cargo.sacks > 0 ? `Lleva ${v.cargo.sacks}` : "No lleva", [
       ...(shed && v.cargo.sacks > 0 ? [this.#button(full < v.cargo.sacks && full > 0 ? `Bajar ${full}` : "Bajar todos", "un-feed", () => { run(sim.dispatch("cargo.unload", { vehicleId: id, what: "feed", amount: v.cargo.sacks })); }, { main: true, disabled: full < 1 })] : []), ...(v.cargo.sacks > 0 && !hands ? [this.#button("Tomar uno", "take-feed", () => { run(sim.dispatch("cargo.take", { vehicleId: id, what: "feed" })); host.close(); })] : [])],
       stored > 0 ? [this.#button("Subir 1", "up-feed", () => { run(sim.dispatch("cargo.load", { vehicleId: id, what: "feed", amount: 1 })); }, { disabled: fits < 1 })] : []));
-    const inShed = farm.crates.reduce((sum, c) => sum + c.kg, 0), aboard = crateKg(v), first = v.cargo.crates[0] ?? farm.crates[0];
-    if (first && (aboard > 0 || shed)) rows.push(row(first.speciesId, "Cosecha en hielo", `${inShed.toFixed(0)} kg junto a la bodega`, aboard > 0 ? `Lleva ${aboard.toFixed(1)} kg` : "No lleva", shed && aboard > 0 ? [this.#button("Bajar", "un-crates", () => { run(sim.dispatch("cargo.unload", { vehicleId: id, what: "crates", amount: 99999 }), "bag"); })] : [],
-      inShed > 0 ? [this.#button(inShed <= room ? "Subir toda" : `Subir ${Math.floor(room)} kg`, "up-crates", () => { run(sim.dispatch("cargo.load", { vehicleId: id, what: "crates", amount: 99999 }), "bag"); }, { main: true, disabled: room < 1 })] : []));
+    // Cada especie se carga aparte: no todas van al mismo comprador
+    const kgOf = (list: readonly { speciesId: string; kg: number }[], sp: string): number => list.reduce((sum, c) => sum + (c.speciesId === sp ? c.kg : 0), 0), cold = s.commerce.coldKg > 0 ? "en el cuarto frío" : "junto a la bodega";
+    for (const sp of species) {
+      const inShed = kgOf(farm.crates, sp.id), aboard = kgOf(v.cargo.crates, sp.id), move = (what: "cargo.load" | "cargo.unload", amount: number) => (): void => { run(sim.dispatch(what, { vehicleId: id, what: `crates:${sp.id}`, amount }), "bag"); };
+      if (aboard <= 0 && (!shed || inShed <= 0)) continue;
+      rows.push(row(sp.id, `${sp.name} en hielo`, `${inShed.toFixed(0)} kg ${cold}`, aboard > 0 ? `Lleva ${aboard.toFixed(1)} kg` : "No lleva", shed && aboard > 0 ? [this.#button("Bajar", `un-${sp.id}`, move("cargo.unload", 99999))] : [],
+        inShed > 0 ? [...(Math.min(inShed, room) > 45 ? [this.#button("20 kg", `up20-${sp.id}`, move("cargo.load", 20))] : []), this.#button(inShed <= room ? "Subir todo" : `Subir ${Math.floor(room)} kg`, `up-${sp.id}`, move("cargo.load", 99999), { main: true, disabled: room < 1 })] : []));
+    }
     for (const item of items) {
       if (item.kind !== "equipment" || item.weightKg <= city.handCarryKg) continue;
       const on = v.cargo.gear[item.id] ?? 0, off = farm.equipment[item.id] ?? 0;
@@ -186,12 +175,12 @@ export class TravelPanels {
     add("rect", { x: 663, y: -71, width: 34, height: 35, class: "plaza" });
     for (const site of SITES) if (s.farm.ponds.some((p) => p.siteId === site.id && p.phase !== "wild")) add("ellipse", { cx: site.x, cy: site.z, rx: site.rx, ry: site.rz, class: "lake" });
     add("text", { x: -30, y: 34 }, "El Valle"); add("text", { x: 280, y: 66, class: "minor" }, "Mirador"); add("text", { x: 512, y: -92, class: "minor" }, "Río Hondo"); add("text", { x: 622, y: -88 }, city.name);
-    for (const [x, z, n] of [[629, -17, 1], [630, -45, 2], [657, -22, 3], [670, -22, 4], [692, -22, 5]] as const) { add("circle", { cx: x, cy: z, r: 6.6, class: "stop" }); add("text", { x, y: z + 3.6, class: "stop-label" }, String(n)); }
+    for (const [x, z, n] of [[629, -17, 1], [630, -45, 2], [657, -22, 3], [670, -22, 4], [692, -22, 5], [707.3, -19, 6], [711, -51, 7], [730.8, -42, 8]] as const) { add("circle", { cx: x, cy: z, r: 6.6, class: "stop" }); add("text", { x, y: z + 3.6, class: "stop-label" }, String(n)); }
     const me = this.#kit.host.playerAt();
     for (const v of s.travel.vehicles) if (s.travel.driving !== v.id && v.at) add("rect", { x: v.at.x - 4, y: v.at.z - 4, width: 8, height: 8, class: "parked", transform: `rotate(45 ${v.at.x} ${v.at.z})` });
     add("path", { d: "M0 -9L6.5 7L0 3.4L-6.5 7Z", class: "me", transform: `translate(${me.x.toFixed(1)} ${me.z.toFixed(1)}) rotate(${(180 - (me.yaw * 180) / Math.PI).toFixed(0)})` });
     const frame = h("div", { class: "map-frame" });
     frame.append(svg);
-    return [frame, h("ol", { class: "legend" }, ...["Gasolinera San Jacinto", "Vehículos Robles y taller", "Forrajera El Costal", "Ferretería El Anzuelo", "Pescadería La Perla"].map((text) => h("li", {}, text))), h("p", { class: "soft" }, `La flecha eres tú y los rombos son tus vehículos. De la casa a ${city.name} hay ${economy.cityDistanceKm} km. El autobús pasa por los dos lados, de ${city.bus.hours[0]}:00 a ${city.bus.hours[1]}:00, y cuesta $${city.bus.price}.`)];
+    return [frame, h("ol", { class: "legend" }, ...["Gasolinera San Jacinto", "Vehículos Robles y taller", "Forrajera El Costal", "Ferretería El Anzuelo", "Pescadería La Perla", "Mercado municipal", "Restaurante El Portal", "Central de Abastos"].map((text) => h("li", {}, text))), h("p", { class: "soft" }, `La flecha eres tú y los rombos son tus vehículos. De la casa a ${city.name} hay ${economy.cityDistanceKm} km. El autobús pasa por los dos lados, de ${city.bus.hours[0]}:00 a ${city.bus.hours[1]}:00, y cuesta $${city.bus.price}.`)];
   }
 }

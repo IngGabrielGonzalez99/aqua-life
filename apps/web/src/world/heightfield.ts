@@ -26,6 +26,9 @@ export const HOUSE = { x: 19.5, z: -14.2, yaw: -0.32 } as const;
 export const STAND = { x: 24.5, z: 3.9, yaw: 0.1 } as const;
 /** Bodega de la granja y camioneta del acopiador. */
 export const SHED = { x: 26, z: -11.9, yaw: -0.2 } as const;
+/** Cuarto frío y silo, detrás de la bodega. */
+export const COLD_ROOM = { x: 25.4, z: -17.3, yaw: 0.12 } as const;
+export const SILO = { x: 22.6, z: -20.2, yaw: 0.3 } as const;
 export const TRUCK = { x: 30.6, z: 3.1, yaw: 0.06 } as const;
 /** Patio frente a la casa donde se guardan los vehículos. */
 export const YARD = { x: 21, z: -5.6 } as const;

@@ -156,7 +156,7 @@ function makeOffer(state: CommerceState, client: ClientDef, day: number, rng: Rn
 
 /** La primera fecha deja tiempo para juntar la entrega. */
 export function signOffer(state: CommerceState, offer: Offer, day: number): Contract {
-  const { expiresDay: _, ...deal } = offer, contract: Contract = { ...deal, dueDay: day + Math.max(5, offer.every), done: 0, missed: 0 };
+  const { id, clientId, speciesId, kg, every, deliveries, minG, minFresh, centsPerKg } = offer, contract: Contract = { id, clientId, speciesId, kg, every, deliveries, minG, minFresh, centsPerKg, dueDay: day + Math.max(5, offer.every), done: 0, missed: 0 };
   state.offers = state.offers.filter((o) => o !== offer);
   state.contracts.push(contract);
   return contract;

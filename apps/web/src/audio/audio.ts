@@ -1,6 +1,6 @@
 import type { Surface } from "../player/player.ts";
 
-export interface Ambience { readonly night: number; readonly rain: number; readonly wind: number; readonly nearWater: number; readonly hour: number; /** Aireadores cercanos, de 0 a 1. */ readonly motor?: number; /** Ajetreo de la ciudad, de 0 a 1. */ readonly city?: number }
+export interface Ambience { readonly night: number; readonly rain: number; readonly wind: number; readonly nearWater: number; readonly hour: number; /** Aireadores cercanos, de 0 a 1. */ readonly motor?: number; /** Ajetreo de la ciudad, de 0 a 1. */ readonly city?: number; /** Cercanía del mercado abierto, de 0 a 1. */ readonly market?: number }
 export interface Volumes { readonly master: number; readonly effects: number; readonly ambient: number; readonly music: number }
 
 const PENTATONIC = [146.83, 164.81, 196, 220, 246.94, 293.66, 329.63, 392, 440, 493.88];
@@ -242,11 +242,13 @@ export class GameAudio {
     if (!c || c.state !== "running") return;
     const bed = (name: string, level: number): void => { this.#beds.get(name)?.gain.gain.setTargetAtTime(level, c.currentTime, 0.4); };
     bed("water", 0.035 + 0.16 * a.nearWater); bed("deep", 0.05 + 0.1 * a.nearWater); bed("wind", 0.03 + 0.13 * a.wind); bed("leaves", 0.008 + 0.028 * a.wind);
-    bed("rain", 0.19 * a.rain); bed("roof", 0.12 * a.rain); bed("motor", 0.055 * (a.motor ?? 0)); bed("crickets", 0.32 * a.night * (1 - a.rain) * (1 - 0.7 * (a.city ?? 0))); bed("crowd", 0.1 * (a.city ?? 0) * (1 - a.night * 0.8));
+    bed("rain", 0.19 * a.rain); bed("roof", 0.12 * a.rain); bed("motor", 0.055 * (a.motor ?? 0)); bed("crickets", 0.32 * a.night * (1 - a.rain) * (1 - 0.7 * (a.city ?? 0))); bed("crowd", (0.1 + 0.16 * (a.market ?? 0)) * (a.city ?? 0) * (1 - a.night * 0.8));
     this.#nextBell -= dt;
     const hour = Math.floor(a.hour);
     if (hour !== this.#bellHour) { if (this.#bellHour >= 0 && (a.city ?? 0) > 0.05 && hour >= 7 && hour <= 20) this.#bell(hour > 12 ? hour - 12 : hour, a.city ?? 0); this.#bellHour = hour; }
     if (this.#nextBell < 0) { this.#nextBell = 5 + Math.random() * 9; if ((a.city ?? 0) > 0.4 && a.night < 0.5) this.#street(); }
+
+    if ((a.market ?? 0) > 0.05) { this.#nextCall -= dt; if (this.#nextCall < 0) { this.#nextCall = 1.6 + Math.random() * 4.5; this.#marketLife(a.market ?? 0); } }
 
     this.#nextBird -= dt;
     if (this.#nextBird < 0) {
@@ -257,6 +259,26 @@ export class GameAudio {
     }
     this.#nextNote -= dt;
     if (this.#nextNote < 0 && this.#volumes.music > 0) this.#phrase();
+  }
+
+  #nextCall = 1;
+  /** Vida del mercado: un pregón, el cuchillo en la tabla o la báscula. */
+  #marketLife(near: number): void {
+    const c = this.#context, kind = Math.random();
+    if (!c || !this.#ambient) return;
+    if (kind > 0.72) { const n = 3 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) this.#burst({ type: "bandpass", from: 900, to: 380, q: 2.5, seconds: 0.05, level: 0.09 * near, delay: i * 0.17, bus: this.#ambient }); return; }
+    if (kind > 0.55) { for (const [i, f] of [2350, 3120].entries()) { const o = c.createOscillator(), g = c.createGain(), at = c.currentTime + i * 0.07; o.frequency.value = f; g.gain.setValueAtTime(0.022 * near, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.5); o.connect(g).connect(this.#ambient); o.start(at); o.stop(at + 0.55); } return; }
+    // La voz es un zumbido con dos resonancias que se mueven como vocales
+    const base = Math.random() < 0.5 ? 128 + Math.random() * 30 : 215 + Math.random() * 45, vowels = [[720, 1250], [480, 1900], [520, 950], [330, 2150]] as const, syllables = 3 + Math.floor(Math.random() * 3);
+    let at = c.currentTime + 0.02;
+    for (let i = 0; i < syllables; i++) {
+      const long = i === syllables - 1, seconds = long ? 0.5 : 0.15 + Math.random() * 0.07, pitch = base * (long ? 1.12 : 1 + (i % 2) * 0.16), voice = c.createOscillator(), envelope = c.createGain(), pair = vowels[Math.floor(Math.random() * vowels.length)] ?? vowels[0];
+      voice.type = "sawtooth"; voice.frequency.setValueAtTime(pitch, at); voice.frequency.linearRampToValueAtTime(pitch * (long ? 0.82 : 1.05), at + seconds);
+      envelope.gain.setValueAtTime(0.0001, at); envelope.gain.linearRampToValueAtTime(0.05 * near, at + 0.035); envelope.gain.setValueAtTime(0.05 * near, at + seconds * 0.65); envelope.gain.linearRampToValueAtTime(0.0001, at + seconds);
+      for (const f of pair) { const formant = c.createBiquadFilter(); formant.type = "bandpass"; formant.frequency.value = f; formant.Q.value = 7; voice.connect(formant).connect(envelope); }
+      envelope.connect(this.#ambient); voice.start(at); voice.stop(at + seconds + 0.02);
+      at += seconds + 0.035;
+    }
   }
 
   #bird(): void {
