@@ -1,6 +1,6 @@
 // Lo que cuesta dibujar cada lugar del viaje y simularlo: node tools/playtest/cost.mjs
 import { openGame } from "./browser.mjs";
-const game = await openGame({ port: 4399 });
+const game = await openGame({ port: 4440 });
 await game.page.click(".cover button");
 const PLACES = { muelle: [8, 2, -1.2], granja: [22, -2, 0.8], salida: [48, 0, 1.57], bosque: [150, -52, 1.6], mirador: [300, 40, 1.57], puente: [490, -69, 1.57], entrada: [600, -34, 1.57], calle: [650, -30, 1.57], plaza: [680, -60, 0], mercado: [707.3, -25, 0], central: [724, -31, 2.6] };
 for (const [name, [x, z, yaw]] of Object.entries(PLACES)) {

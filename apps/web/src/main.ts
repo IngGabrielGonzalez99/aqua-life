@@ -19,7 +19,8 @@ try {
   await game.start();
   let last = performance.now();
   const frame = (now: number): void => {
-    const seconds = (now - last) / 1000;
+    // El primer cuadro puede traer una hora anterior al arranque: un tiempo negativo dispararía las luces
+    const seconds = Math.max(0, now - last) / 1000;
     last = now;
     game.stage.govern(seconds);
     game.measure(seconds);

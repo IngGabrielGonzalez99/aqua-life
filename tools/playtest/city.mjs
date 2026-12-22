@@ -254,7 +254,8 @@ try {
   assert.deepEqual(game.problems, [], "Hubo avisos en la consola");
   console.log("Viajes completos");
 } catch (error) {
-  await shot("fallo");
+  console.log("Falló:", error.message);
+  await shot("fallo").catch(() => undefined);
   console.log(JSON.stringify((await snapshot()).travel), await page.evaluate(() => [window.aqua.mode, window.aqua.player.position]), game.problems.slice(0, 5));
   throw error;
 } finally {
