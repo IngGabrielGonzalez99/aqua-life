@@ -1,5 +1,5 @@
 import { Euler, Group, MathUtils, Quaternion, Vector3 } from "three";
-import type { Object3D } from "three";
+import type { Mesh, Object3D } from "three";
 import { box, cylinder, solid } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import { createBody } from "./body.ts";
@@ -25,6 +25,16 @@ export interface MotionInput {
 }
 
 const q = new Quaternion(), e = new Euler(), target = new Vector3(), pole = new Vector3(), tmp = new Vector3();
+
+/** Mochila en el espacio del pecho: también sirve para la imagen de la tienda. */
+export function backpackModel(large: boolean): Mesh {
+  const s = large ? 1.18 : 1, cloth = large ? PAL.teal : PAL.leather;
+  return solid([
+    box([0.27 * s, 0.34 * s, 0.13 * s], [0, 0.03, -0.2 * s], cloth), box([0.28 * s, 0.09, 0.15 * s], [0, 0.19 * s, -0.2 * s], cloth.clone().multiplyScalar(0.8)), box([0.2 * s, 0.14 * s, 0.05], [0, -0.04, -0.28 * s], cloth.clone().multiplyScalar(0.88)),
+    cylinder(0.05 * s, 0.05 * s, 0.3 * s, 8, [0, 0.27 * s, -0.19 * s], large ? PAL.cream : PAL.straw, [0, 0, Math.PI / 2]),
+    ...[-0.095, 0.095].flatMap((x) => [box([0.032, 0.24, 0.018], [x, 0.09, 0.142], PAL.trunk), box([0.12, 0.028, 0.015], [x * 1.55, -0.04, 0.118], PAL.trunk, [0, Math.sign(x) * 0.55, Math.sign(x) * -0.35]), box([0.036, 0.018, 0.27], [x, 0.215, 0], PAL.trunk)]),
+  ]);
+}
 
 /** Cuerpo con animación por procedimiento: pasos con cinemática inversa y manos que siguen a la caña. */
 export class Character {
@@ -56,12 +66,7 @@ export class Character {
 
   setBackpack(large: boolean): void {
     this.#backpack?.removeFromParent();
-    const s = large ? 1.18 : 1, cloth = large ? PAL.teal : PAL.leather;
-    const pack = solid([
-      box([0.27 * s, 0.34 * s, 0.13 * s], [0, 0.03, -0.2 * s], cloth), box([0.28 * s, 0.09, 0.15 * s], [0, 0.19 * s, -0.2 * s], cloth.clone().multiplyScalar(0.8)), box([0.2 * s, 0.14 * s, 0.05], [0, -0.04, -0.28 * s], cloth.clone().multiplyScalar(0.88)),
-      cylinder(0.05 * s, 0.05 * s, 0.3 * s, 8, [0, 0.27 * s, -0.19 * s], large ? PAL.cream : PAL.straw, [0, 0, Math.PI / 2]),
-      ...[-0.095, 0.095].flatMap((x) => [box([0.036, 0.3, 0.018], [x, 0.03, 0.137], PAL.trunk), box([0.036, 0.018, 0.27], [x, 0.215, 0], PAL.trunk)]),
-    ]);
+    const pack = backpackModel(large);
     this.#body.bones.chest.add(pack);
     this.#backpack = pack;
   }
@@ -103,7 +108,7 @@ export class Character {
     const base = this.root.position;
     for (const [i, side] of (["L", "R"] as const).entries()) {
       const s = side === "L" ? 1 : -1, p = (this.#phase + i * 0.5) % 1, travel = stride * duty;
-      let z: number, lift = 0, pitch = 0;
+      let z: number, lift: number, pitch: number;
       if (p < duty) { const k = p / duty; z = travel * (0.5 - k); pitch = lerp(-0.28, 0, smoothstep(k, 0, 0.22)) + 0.55 * smoothstep(k, 0.72, 1); lift = 0.045 * smoothstep(k, 0.75, 1); }
       else { const k = (p - duty) / (1 - duty), ease = smoothstep(k, 0, 1); z = travel * (ease - 0.5); lift = lerp(0.1, 0.24, run) * Math.sin(Math.PI * k ** 0.8) + 0.045 * (1 - ease); pitch = lerp(0.65, -0.28, ease) + run * 0.35 * Math.sin(Math.PI * k); }
       const planted = stance === "free" || stance === "counter" ? 0 : 0.11 * s;
@@ -173,7 +178,7 @@ export class Character {
       const onCrank = this.rod.group.localToWorld(new Vector3(0.075, -0.105 + 0.08 * Math.cos(this.#reel), 0.27 + 0.08 * Math.sin(this.#reel)));
       hang.lerp(onCrank, this.#two);
     }
-    if (this.#show > 0.01) hang.lerp(this.root.localToWorld(new Vector3(0.24, 1.36, 0.44)), this.#show);
+    if (this.#show > 0.01) hang.lerp(this.root.localToWorld(new Vector3(0.48, 1.3, 0.3)), this.#show);
     if (this.#counter > 0.01) hang.lerp(this.root.localToWorld(new Vector3(0.3, 1.0, 0.38)), this.#counter);
     this.#arm("L", hang, new Vector3(0.8, -0.55, -0.5));
     this.#rotate(bones.handL, -0.4 * Math.max(this.#two, this.#show), 0, 0);

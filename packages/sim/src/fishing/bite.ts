@@ -24,7 +24,7 @@ export function biteWeight(speciesId: string, context: BiteContext, def: Fishing
   const outside = Math.max(0, min - context.depthM, context.depthM - max);
   const depth = Math.max(0, 1 - outside / DEPTH_FALLOFF_M);
   const rain = context.weather === "rain" || context.weather === "storm" ? profile.rain : 1;
-  return profile.weight * depth * (inHours(context.hour, profile.hours) ? 1 : OFF_HOURS) * rain * (context.bait?.attracts[speciesId] ?? 1);
+  return profile.weight * depth * (inHours(context.hour, profile.hours) ? 1 : (profile.offHours ?? OFF_HOURS)) * rain * (context.bait?.attracts[speciesId] ?? 1);
 }
 
 export interface HookedFish {

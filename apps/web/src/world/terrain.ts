@@ -41,7 +41,7 @@ function shadeNear(x: number, y: number, z: number, normalY: number, c: Color): 
 }
 
 export function createTerrain(scene: Scene): { readonly far: Mesh } {
-  const seg = 170, step = NEAR_SIZE / seg;
+  const seg = 150, step = NEAR_SIZE / seg;
   const near = new PlaneGeometry(NEAR_SIZE, NEAR_SIZE, seg, seg).rotateX(-Math.PI / 2);
   const p = near.getAttribute("position");
   for (let i = 0; i < p.count; i++) {
@@ -53,7 +53,7 @@ export function createTerrain(scene: Scene): { readonly far: Mesh } {
   scene.add(mesh);
 
   // Anillo lejano: triángulos grandes, hundido bajo el terreno jugable
-  const farSize = 560, farSeg = 112;
+  const farSize = 560, farSeg = 81;
   const ring = new PlaneGeometry(farSize, farSize, farSeg, farSeg).rotateX(-Math.PI / 2);
   const q = ring.getAttribute("position");
   for (let i = 0; i < q.count; i++) {

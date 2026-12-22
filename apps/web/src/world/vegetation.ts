@@ -81,6 +81,8 @@ export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders):
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vec3 root = instanceMatrix[3].xyz;
         float gust = sin(uWind * 1.7 + root.x * .35 + root.z * .22) * .6 + sin(uWind * 3.9 + root.x * 1.3) * .25;
+        // El pasto pegado a la cámara se agacha para no tapar al personaje
+        transformed.y *= smoothstep(1.2, 3.4, distance(root.xz, cameraPosition.xz) + max(0., cameraPosition.y - root.y - 1.8));
         transformed.x += gust * sway * .16 * uWindStrength; transformed.z += gust * sway * .07 * uWindStrength;`)
       // Las láminas se iluminan como el suelo por ambas caras; si no, la mitad se vería negra.
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0., 1., 0.);");
@@ -124,8 +126,8 @@ export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders):
   const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [27, -17.5, 1.2], [36.8, -0.6, 1.1], [30, 8.5, 1]] satisfies Spot[];
   scatter(Array.from({ length: 5 }, pine), pines);
   scatter([PAL.leafA, PAL.leafB, PAL.leafA, PAL.leafWarm].map(broadleaf), leafy);
-  for (const [x, z, k] of pines) colliders.addCircle(x, z, 0.35 * k);
-  for (const [x, z, k] of leafy) colliders.addCircle(x, z, 0.38 * k);
+  for (const [x, z, k] of pines) colliders.addCircle(x, z, 0.35 * k, 1.6 * k);
+  for (const [x, z, k] of leafy) colliders.addCircle(x, z, 0.38 * k, 2.6 * k);
 
   const ray = new Raycaster(), down = new Vector3(0, -1, 0);
   const onFar = pick(1100, [-200, 200, -215, 150], (x, z) => (Math.abs(x - 2) > 56 || Math.abs(z + 4) > 56) && fbm(x * 0.03, z * 0.03) > 0.42, 0.8, 1.5)

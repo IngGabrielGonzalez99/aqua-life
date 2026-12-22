@@ -1,4 +1,5 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from "three";
+import type { BufferGeometry} from "three";
+import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { createRng } from "@aqua/sim";
 

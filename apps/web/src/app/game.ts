@@ -1,0 +1,443 @@
+import { Color, MathUtils, PointLight, Vector3 } from "three";
+import { items } from "@aqua/content";
+import { createSimulation } from "@aqua/sim";
+import type { CommandError, GameSnapshot, SaveFile, Simulation, TimeSpeed } from "@aqua/sim";
+import { GameAudio } from "../audio/audio.ts";
+import { Character } from "../character/character.ts";
+import { FishingView } from "../fishing/fishing-view.ts";
+import { CameraRig } from "../player/camera-rig.ts";
+import type { Framing } from "../player/camera-rig.ts";
+import { Input } from "../player/input.ts";
+import type { Action } from "../player/input.ts";
+import { Player } from "../player/player.ts";
+import { Droplets } from "../render/droplets.ts";
+import { PAL } from "../render/palette.ts";
+import { Sky } from "../render/sky.ts";
+import { Stage } from "../render/stage.ts";
+import { renderThumbnails } from "../render/thumbnails.ts";
+import { Water } from "../render/water.ts";
+import { h, money } from "../ui/dom.ts";
+import { currentGoal } from "../ui/goals.ts";
+import { Hud } from "../ui/hud.ts";
+import type { Hint } from "../ui/hud.ts";
+import { Panels } from "../ui/panels.ts";
+import type { PanelHost, PanelName } from "../ui/panels.ts";
+import { createBuildings } from "../world/buildings.ts";
+import type { Buildings } from "../world/buildings.ts";
+import { Colliders } from "../world/colliders.ts";
+import { lakeShape } from "../world/heightfield.ts";
+import { Life } from "../world/life.ts";
+import { createTerrain } from "../world/terrain.ts";
+import { createVegetation } from "../world/vegetation.ts";
+import type { Vegetation } from "../world/vegetation.ts";
+import { loadSettings, saveSettings } from "./settings.ts";
+import type { Settings } from "./settings.ts";
+import { BrowserStorage } from "./storage.ts";
+
+const SLOT = "principal", AUTOSAVE_SECONDS = 20;
+const SPAWN = { x: 16.6, z: -5.6, facing: -0.98 };
+const LOST: Readonly<Record<string, string>> = { too_early: "Muy pronto: espera a que se hunda la boya", too_late: "Se llevó la carnada", line_snapped: "Se rompió la línea. Suelta cuando la aguja llegue al rojo", escaped: "Se escapó. No dejes floja la línea" };
+const OPEN_ERRORS: Readonly<Partial<Record<CommandError, string>>> = { not_available_here: "Ahí no hay suficiente agua" };
+const { clamp, smoothstep } = MathUtils;
+
+type Mode = "title" | "play" | "panel" | "catch" | "sleep";
+
+export class Game {
+  readonly stage: Stage;
+  readonly player: Player;
+  readonly rig: CameraRig;
+  readonly fishing: FishingView;
+  sim: Simulation = createSimulation({ seed: 1 });
+  mode: Mode = "title";
+  readonly #input: Input;
+  readonly #audio = new GameAudio();
+  readonly #sky: Sky;
+  readonly #water: Water;
+  readonly #vegetation: Vegetation;
+  readonly #buildings: Buildings;
+  readonly #colliders = new Colliders();
+  readonly #life: Life;
+  readonly #drops: Droplets;
+  readonly #hero: Character;
+  readonly #merchant: Character;
+  readonly #hud = new Hud();
+  readonly #panels: Panels;
+  readonly #host: PanelHost;
+  readonly #cover = h("div");
+  readonly #card = h("div");
+  /** Luz suave que aclara al pescador cuando muestra su captura. */
+  readonly #fill = new PointLight("#ffe2b8", 0, 6, 1.4);
+  readonly #veil = h("div", { class: "veil" });
+  readonly #storage = new BrowserStorage();
+  #settings = loadSettings();
+  #saved: SaveFile | null = null;
+  #time = 0;
+  #autosave = 0;
+  #primary = false;
+  #thunder = 8;
+  #rodId = "";
+  #backpackId: string | null | undefined = undefined;
+  #calmAfterCatch = 0;
+  #frames = 0;
+  #frameSeconds = 0;
+
+  constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
+    this.stage = new Stage(canvas);
+    const { scene, camera, renderer } = this.stage;
+    this.#sky = new Sky(scene);
+    const { far } = createTerrain(scene);
+    this.#vegetation = createVegetation(scene, far, this.#colliders);
+    this.#buildings = createBuildings(scene, this.#colliders);
+    this.#water = new Water(scene);
+    this.#drops = new Droplets(scene);
+    this.#life = new Life(scene, this.#water, this.#drops, this.#buildings.boat);
+    this.#hero = new Character({ shirt: PAL.shirt, trousers: PAL.jean, boots: PAL.leather, skin: PAL.skin, hair: PAL.hair, hat: PAL.straw, apron: null, bun: false, build: 1 }, true);
+    this.#merchant = new Character({ shirt: PAL.teal, trousers: PAL.trunk, boots: PAL.leather, skin: new Color("#9c6644"), hair: new Color("#4a423d"), hat: null, apron: PAL.cream, bun: true, build: 1.14 }, false);
+    scene.add(this.#hero.root, this.#merchant.root, this.#fill);
+    const m = this.#buildings.merchantSpot;
+    this.#merchant.root.position.set(m.x, m.y, m.z);
+    this.#merchant.root.rotation.y = m.yaw;
+    this.#merchant.root.scale.setScalar(0.95);
+
+    this.player = new Player(this.#hero, this.#colliders);
+    this.rig = new CameraRig(camera, this.#colliders);
+    this.fishing = new FishingView(scene, this.#hero, this.#water, this.#drops, this.#colliders);
+    this.#input = new Input(canvas);
+    this.#host = {
+      sim: () => this.sim, thumbnails: renderThumbnails(renderer), settings: () => this.#settings, persistent: this.#storage.persistent,
+      changeSettings: (patch) => { this.#changeSettings(patch); }, close: () => { this.#closePanel(); }, saveNow: () => this.#save(), toTitle: () => { void this.#toTitle(); },
+      resolveCatch: (keep) => { this.#resolveCatch(keep); }, sound: (name) => { this.#audio[name](); },
+    };
+    this.#panels = new Panels(this.#host);
+    ui.append(this.#hud.root, this.#card, this.#panels.root, this.#cover, this.#veil);
+    this.#wire();
+    this.#applySettings();
+    this.#respawn();
+    this.#subscribe();
+  }
+
+  /** Busca una partida y muestra la portada. */
+  async start(): Promise<void> {
+    let problem = "";
+    try {
+      this.#saved = await this.#storage.read(SLOT);
+      if (this.#saved) { this.sim = createSimulation({ save: this.#saved }); this.#subscribe(); }
+    } catch (error) {
+      console.warn("Partida guardada ilegible", error);
+      this.#saved = null;
+      problem = "No se pudo leer la partida guardada. Se conserva hasta que empieces una nueva.";
+    }
+    this.#sky.snap(this.sim.snapshot().weather);
+    this.#drawCover(false, problem);
+  }
+
+  // ---------- Portada, partidas y guardado ----------
+
+  #drawCover(confirming = false, problem = ""): void {
+    const s = this.sim.snapshot(), hasSave = this.#saved !== null;
+    const start = (fresh: boolean) => (): void => { this.#audio.unlock(); this.#begin(fresh); };
+    const buttons = confirming
+      ? [h("button", { class: "main", onclick: start(true) }, "Sí, empezar de cero"), h("button", { onclick: () => { this.#drawCover(); } }, "No, volver")]
+      : hasSave ? [h("button", { class: "main", onclick: start(false) }, "Continuar"), h("button", { onclick: () => { this.#drawCover(true); } }, "Nueva partida")]
+        : [h("button", { class: "main", onclick: start(true) }, "Empezar")];
+    this.#cover.replaceChildren(h("div", { class: "cover" }, h("h1", {}, "Aqua", h("br"), "Life"),
+      h("p", {}, hasSave ? `Tu partida: día ${s.date.day + 1}, ${money(s.moneyCents)} en la bolsa.` : "Una casa vieja, una caña de bambú y un lago entero por delante."),
+      h("div", { class: "choices" }, ...buttons),
+      confirming ? h("p", { class: "warn" }, "La partida actual se borra y no se puede recuperar.") : problem ? h("p", { class: "warn", role: "alert" }, problem) : null));
+    this.#cover.querySelector("button")?.focus();
+  }
+
+  #begin(fresh: boolean): void {
+    if (fresh) { this.sim = createSimulation({ seed: crypto.getRandomValues(new Uint32Array(1))[0] ?? 1 }); this.#subscribe(); this.#sky.snap(this.sim.snapshot().weather); }
+    this.#respawn();
+    this.#cover.replaceChildren();
+    this.#hud.root.hidden = false;
+    this.#setMode("play");
+    void this.#save();
+  }
+
+  #respawn(): void {
+    this.fishing.reset();
+    this.player.place(SPAWN.x, SPAWN.z, SPAWN.facing);
+    this.rig.yaw = SPAWN.facing;
+    this.rig.pitch = 0.16;
+    this.rig.snap(this.player.position, 1.45);
+  }
+
+  async #toTitle(): Promise<void> {
+    await this.#save();
+    this.#panels.hide();
+    this.#hud.root.hidden = true;
+    this.#setMode("title");
+    this.#drawCover();
+  }
+
+  async #save(): Promise<boolean> {
+    this.#autosave = 0;
+    const save = this.sim.save();
+    try { await this.#storage.write(SLOT, save); this.#saved = save; return this.#storage.persistent; } catch (error) { console.warn("No se pudo guardar", error); return false; }
+  }
+
+  // ---------- Conexiones ----------
+
+  #subscribe(): void {
+    const { sim } = this, audio = this.#audio;
+    sim.on("fishing.nibble", () => { this.fishing.nibble(); audio.nibble(); });
+    sim.on("fishing.bite", () => { this.fishing.bite(); audio.bite(); this.#hud.notify("¡Pica!", 1.4, true); });
+    sim.on("fishing.hooked", ({ strength }) => { audio.hook(); this.fishing.showHooked(strength); this.#hud.notify(strength > 0.7 ? "¡Es grande!" : "¡Enganchado!", 1.2); });
+    sim.on("fishing.lost", ({ reason }) => {
+      this.fishing.reset();
+      if (reason === "line_snapped") audio.snap(); else audio.escape();
+      this.#hud.notify(LOST[reason] ?? "", 2.8);
+    });
+    sim.on("fishing.caught", (e) => {
+      this.fishing.land(e.speciesId, e.weightKg);
+      audio.caught(e.isNew || e.isRecord);
+      const { fishing } = sim.snapshot();
+      this.#hud.clearNotice();
+      this.#setMode("catch");
+      this.#card.replaceChildren(Panels.catchCard(this.#host, { ...e, fits: fishing.phase === "landed" && fishing.fits }));
+    });
+    sim.on("money.changed", ({ deltaCents }) => { audio.coins(); this.#hud.moneyDelta(deltaCents); void this.#save(); });
+    sim.on("weather.changed", ({ weather }) => { if (this.mode === "play") this.#hud.notify({ clear: "Se despeja el cielo", cloudy: "Se nubla", rain: "Empieza a llover", storm: "Viene tormenta", fog: "Baja la niebla" }[weather]); });
+  }
+
+  #wire(): void {
+    const audio = this.#audio;
+    this.#hero.onFootfall(() => { audio.footstep(this.player.surface(), this.#input.running); });
+    this.#life.onJump = (at) => { const d = at.clone().sub(this.player.position), side = Math.sin(Math.atan2(d.x, d.z) - this.rig.yaw); audio.distantSplash(d.length(), clamp(-side, -0.9, 0.9)); };
+    this.fishing.onSplashdown = (distanceM, depthM) => {
+      const result = this.sim.dispatch("fishing.cast", { distanceM, depthM });
+      if (!result.ok) this.#hud.notify(OPEN_ERRORS[result.error] ?? "Ahora no se puede lanzar");
+      return result.ok;
+    };
+    this.fishing.onEvent = (event) => {
+      if (event === "cast") audio.cast();
+      else if (event === "splashdown") audio.splash(0.3);
+      else if (event === "runSplash") audio.splash(0.35);
+      else if (event === "releaseSplash") audio.splash(0.9);
+      else this.#hud.notify("Lanza hacia el agua");
+    };
+    this.#input.onPrimary = (down) => { this.#onPrimary(down); };
+    this.#input.onAction = (action) => { this.#onAction(action); };
+    this.#input.onLockLost = () => { if (this.mode === "play") this.#openPanel("menu"); };
+    document.addEventListener("visibilitychange", () => { audio.setMuted(document.hidden); if (document.hidden && this.mode !== "title") void this.#save(); });
+    window.addEventListener("pagehide", () => { if (this.mode !== "title") void this.#save(); });
+  }
+
+  #changeSettings(patch: Partial<Settings>): void {
+    const quality = this.#settings.quality;
+    this.#settings = { ...this.#settings, ...patch };
+    saveSettings(this.#settings);
+    this.#applySettings(quality !== this.#settings.quality);
+  }
+
+  /** Muestra el ritmo real de cuadros y la resolución que se está dibujando. */
+  measure(seconds: number): void {
+    this.#frames++;
+    this.#frameSeconds += seconds;
+    if (this.#frameSeconds < 0.5) return;
+    const canvas = this.stage.renderer.domElement;
+    this.#hud.showFps(this.#settings.showFps ? `${Math.round(this.#frames / this.#frameSeconds)} fps, ${canvas.width}×${canvas.height}` : null);
+    this.#frames = this.#frameSeconds = 0;
+  }
+
+  #applySettings(withQuality = true): void {
+    const s = this.#settings;
+    if (withQuality) this.stage.setQuality(s.quality, this.#sky, this.#water, this.#vegetation);
+    this.rig.sensitivity = s.sensitivity;
+    this.#audio.setVolumes(s);
+    document.documentElement.style.setProperty("--ui", String(s.textSize));
+  }
+
+  // ---------- Acciones ----------
+
+  #setMode(mode: Mode): void { this.mode = mode; this.#input.setPlaying(mode === "play"); if (mode !== "play") this.#primary = false; }
+
+  #openPanel(name: PanelName, tab?: "pack" | "fish"): void {
+    if (this.fishing.aiming) this.fishing.reset();
+    this.#setMode("panel");
+    this.#panels.show(name, tab);
+  }
+
+  #closePanel(): void { this.#panels.hide(); this.#audio.paper(); this.#setMode("play"); }
+
+  #near(point: { x: number; z: number }, radius: number): boolean { return Math.hypot(point.x - this.player.position.x, point.z - this.player.position.z) < radius; }
+
+  #onPrimary(down: boolean): void {
+    if (this.mode !== "play") return;
+    this.#audio.unlock();
+    this.#primary = down;
+    const { phase } = this.sim.snapshot().fishing;
+    if (phase === "idle") {
+      if (!down) this.fishing.release();
+      else if (!this.fishing.busy && this.#calmAfterCatch <= 0) this.fishing.startAim();
+    } else if (down && (phase === "waiting" || phase === "bite")) this.sim.dispatch("fishing.hook", {});
+  }
+
+  #onAction(action: Action): void {
+    if (this.mode === "catch") { if (action === "interact") this.#resolveCatch(true); else if (action === "release") this.#resolveCatch(false); return; }
+    if (this.mode === "panel") { if (action === "menu" || (action === "notebook" && this.#panels.open === "notebook")) this.#closePanel(); return; }
+    if (this.mode !== "play") return;
+    const s = this.sim.snapshot();
+    switch (action) {
+      case "menu": this.#openPanel("menu"); break;
+      case "notebook": this.#openPanel("notebook"); break;
+      case "cancel": if (this.fishing.busy && !this.fishing.casting) { this.sim.dispatch("fishing.cancel", {}); this.fishing.reset(); } break;
+      case "interact": this.#interact(s); break;
+      case "speed1": case "speed2": case "speed3": {
+        const speed: TimeSpeed = action === "speed1" ? 1 : action === "speed2" ? 3 : 6;
+        if (!this.sim.dispatch("time.setSpeed", { speed }).ok) this.#hud.notify("Recoge la línea para acelerar el tiempo");
+        break;
+      }
+      case "release": break;
+    }
+  }
+
+  #interact(s: GameSnapshot): void {
+    if (this.fishing.busy) return;
+    if (this.#near(this.#buildings.counterPoint, 2.1)) { if (s.standOpen) this.#openPanel("shop"); else { this.#audio.refuse(); this.#hud.notify("Doña Meche abre a las 6:00"); } }
+    else if (this.#near(this.#buildings.doorPoint, 1.7)) void this.#sleep();
+  }
+
+  async #sleep(): Promise<void> {
+    this.#setMode("sleep");
+    this.#veil.textContent = "";
+    this.#veil.classList.add("on");
+    await new Promise((r) => setTimeout(r, 750));
+    this.sim.dispatch("time.sleep", {});
+    this.sim.dispatch("time.setSpeed", { speed: 1 });
+    const s = this.sim.snapshot();
+    this.#sky.snap(s.weather);
+    this.#veil.textContent = `Día ${s.date.day + 1}`;
+    void this.#save();
+    await new Promise((r) => setTimeout(r, 1300));
+    this.#respawn();
+    this.#veil.classList.remove("on");
+    this.#setMode("play");
+  }
+
+  #resolveCatch(keep: boolean): void {
+    if (this.mode !== "catch") return;
+    if (!this.sim.dispatch("fishing.resolve", { keep }).ok) { this.#audio.refuse(); return; }
+    if (keep) this.#audio.bag();
+    this.fishing.resolve(keep);
+    this.#card.replaceChildren();
+    this.#calmAfterCatch = 0.35;
+    this.rig.yaw = this.player.facing;
+    this.#setMode("play");
+    void this.#save();
+  }
+
+  // ---------- Bucle ----------
+
+  /** Avanza y prepara un cuadro. `dt` en segundos reales. */
+  update(dt: number): void {
+    this.#time += dt;
+    this.#calmAfterCatch = Math.max(0, this.#calmAfterCatch - dt);
+    if (this.mode === "play" || this.mode === "catch") {
+      if (this.mode === "play" && this.sim.snapshot().fishing.phase === "reeling") this.sim.dispatch("fishing.reel", { pulling: this.#primary });
+      this.sim.advance(dt);
+      this.#autosave += dt;
+      if (this.#autosave > AUTOSAVE_SECONDS && !this.fishing.busy) void this.#save();
+    }
+    const s = this.sim.snapshot();
+    this.#syncGear(s);
+    this.#updatePlayer(dt, s);
+    this.#updateWorld(dt, s);
+    if (this.mode === "title") return;
+    this.#hud.update(s, currentGoal(s), this.mode === "play" ? this.#hints(s) : [], this.fishing.aiming ? this.fishing.charge : null);
+  }
+
+  #syncGear(s: GameSnapshot): void {
+    if (s.gear.rodId !== this.#rodId) { this.#rodId = s.gear.rodId; this.#hero.rod?.setModel(s.gear.rodId); }
+    if (s.gear.backpackId !== this.#backpackId) { this.#backpackId = s.gear.backpackId; this.#hero.setBackpack(s.gear.backpackId !== null); }
+  }
+
+  #castMetres(rodId: string): number { const rod = items.find((i) => i.id === rodId); return rod?.kind === "rod" ? rod.castM : 12; }
+
+  #updatePlayer(dt: number, s: GameSnapshot): void {
+    const playing = this.mode === "play", look = this.#input.takeLook(dt), { fishing, player } = this;
+    if (playing) this.rig.look(look.x, look.y, look.wheel);
+    let heading: number | null = null;
+    const { forward, right } = this.#input.move();
+    if (playing && !fishing.busy && (forward !== 0 || right !== 0)) heading = this.rig.yaw + Math.atan2(-right, forward);
+    player.update(dt, heading, this.#input.running);
+    if (fishing.busy && this.mode !== "catch") player.turnTo(fishing.aiming ? this.rig.yaw : fishing.aimYaw, dt, 9);
+    const pulling = this.#primary && s.fishing.phase === "reeling";
+    fishing.update(dt, s.fishing, this.#castMetres(s.gear.rodId), this.rig.yaw, pulling);
+    const { stance, effort } = fishing.stance(s.fishing), floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y);
+    this.#hero.update(dt, { speed: player.speed, stance, effort, pulling, lineDirection: fishing.lineDirection(), floorAt });
+    this.#merchant.root.visible = s.standOpen;
+    if (s.standOpen) this.#merchant.update(dt, { speed: 0, stance: "counter", effort: 0, pulling: false, lineDirection: null, floorAt });
+    this.#audio.reel(dt, playing && s.fishing.phase === "reeling", pulling, s.fishing.phase === "reeling" ? s.fishing.tension : 0);
+
+    if (this.mode === "title") {
+      const a = 0.9 + Math.sin(this.#time * 0.045) * 0.16, camera = this.stage.camera;
+      camera.position.set(-3.6 + Math.sin(a) * 9, 2.3, 0.5 + Math.cos(a) * 9);
+      camera.lookAt(-3.6 - Math.sin(a) * 9, 2.4, -1 - Math.cos(a) * 8);
+      if (camera.fov !== 46) { camera.fov = 46; camera.updateProjectionMatrix(); }
+      return;
+    }
+    this.rig.update(dt, this.#framing(s));
+  }
+
+  #framing(s: GameSnapshot): Framing {
+    const target = this.player.position, onLine = s.fishing.phase !== "idle" || this.fishing.casting;
+    if (this.mode === "catch") return { target, interest: null, distance: 2.1 + Math.min(1, this.fishing.catchLength), height: 1.08, fov: 42, shoulder: 0.72, forced: { yaw: this.player.facing + Math.PI - 0.12, pitch: 0.05 } };
+    if (this.fishing.aiming) return { target, interest: null, distance: 3.4, height: 1.65, fov: 52, shoulder: 0.6, forced: null };
+    if (onLine) return { target, interest: this.fishing.bobber.position, distance: 5.6, height: 1.45, fov: 48, shoulder: 0.85, forced: null };
+    return { target, interest: null, distance: 4.2, height: 1.45, fov: this.player.speed > 3 ? 55 : 50, shoulder: 0.35, forced: null };
+  }
+
+  #updateWorld(dt: number, s: GameSnapshot): void {
+    const time = this.#time, sky = this.#sky, { camera } = this.stage, hour = s.date.hour + s.date.minute / 60, { position } = this.player;
+    sky.update(dt, time, hour, s.weather, this.mode === "title" ? new Vector3(8, 0, -2) : position, camera.position);
+    this.#vegetation.wind.value = time;
+    this.#vegetation.windStrength.value = sky.wind * 1.6;
+    this.#water.update(time, sky, sky.wind, sky.rain);
+    this.#drops.update(dt, sky.ambient);
+    this.#fill.position.copy(camera.position).setY(camera.position.y + 0.5);
+    this.#fill.intensity = MathUtils.damp(this.#fill.intensity, this.mode === "catch" ? 5 : 0, 5, dt);
+    this.#life.update(dt, time, sky, camera.position, this.stage.renderer.getPixelRatio());
+    this.#buildings.setLamps(clamp(smoothstep(hour, 17.7, 18.8) + 1 - smoothstep(hour, 6, 7) + (s.weather === "storm" || s.weather === "rain" ? 0.4 : 0), 0, 1));
+    if (s.weather === "storm") {
+      this.#thunder -= dt;
+      if (this.#thunder < 0) { this.#thunder = 9 + Math.random() * 16; sky.flash(); this.#audio.thunder(0.5 + Math.random() * 2); }
+    }
+    const nearWater = 1 - smoothstep(lakeShape(position.x, position.z), 0.95, 1.7);
+    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour });
+  }
+
+  #hints(s: GameSnapshot): Hint[] {
+    const { fishing } = s;
+    if (fishing.phase === "waiting") return [{ key: "Clic", text: "Clava cuando se hunda la boya" }, { key: "Q", text: "Recoger" }];
+    if (fishing.phase === "bite") return [{ key: "Clic", text: "¡Clava!" }];
+    if (fishing.phase === "reeling") return [{ key: "Clic", text: "Mantén para recoger, suelta si se tensa" }];
+    if (this.fishing.busy) return this.fishing.aiming ? [{ key: "Q", text: "Cancelar" }] : [];
+    if (this.#near(this.#buildings.counterPoint, 2.1)) return [{ key: "E", text: s.standOpen ? "Hablar con doña Meche" : "El puesto abre a las 6:00" }];
+    if (this.#near(this.#buildings.doorPoint, 1.7)) return [{ key: "E", text: "Dormir hasta las 6:00" }];
+    if (this.#facesWater(s)) return [{ key: "Clic", text: "Mantén para lanzar la línea" }];
+    return Object.keys(s.log).length === 0 ? [{ key: "W A S D", text: "Caminar" }, { key: "Mayús", text: "Correr" }, { key: "I", text: "Libreta" }] : [];
+  }
+
+  #facesWater(s: GameSnapshot): boolean {
+    const { x, z } = this.player.position, reach = this.#castMetres(s.gear.rodId) * 0.6;
+    return [4, reach].some((d) => lakeShape(x + Math.sin(this.rig.yaw) * d, z + Math.cos(this.rig.yaw) * d) < 0.95);
+  }
+
+  render(): void { this.stage.render(this.#water); }
+
+  /** Cifras del último cuadro, para medir el presupuesto. */
+  stats(): { triangles: number; calls: number; visibleTriangles: number } {
+    const { info, shadowMap } = this.stage.renderer;
+    this.render();
+    const { triangles, calls } = info.render;
+    // Solo la cámara: sin reflejo ni sombras
+    shadowMap.autoUpdate = false;
+    info.reset();
+    this.stage.renderer.render(this.stage.scene, this.stage.camera);
+    shadowMap.autoUpdate = true;
+    return { triangles, calls, visibleTriangles: info.render.triangles };
+  }
+}

@@ -130,7 +130,7 @@ function house(scene: Scene, colliders: Colliders, glow: MeshStandardMaterial): 
   bulb.position.copy(lamp.position);
   mesh.add(lamp, lampMesh, bulb);
   scene.add(mesh);
-  colliders.addBlock({ ...HOUSE, halfX: w / 2 + 0.12, halfZ: d / 2 + 0.05 });
+  colliders.addBlock({ ...HOUSE, halfX: w / 2 + 0.12, halfZ: d / 2 + 0.05, viewHeight: 6.6 });
   colliders.addPlatform({ ...fromLocal(HOUSE, 0, front + 1), yaw: HOUSE.yaw, halfX: w / 2, halfZ: 1, top: y + 0.37 });
   colliders.addPlatform({ ...fromLocal(HOUSE, -0.4, front + 2.2), yaw: HOUSE.yaw, halfX: 0.75, halfZ: 0.24, top: y + 0.2 });
   for (const [a, b] of [[-2.9, -1.4], [1, 2.9]] as const) colliders.addBlock({ ...fromLocal(HOUSE, (a + b) / 2, front + 1.8), yaw: HOUSE.yaw, halfX: (b - a) / 2, halfZ: 0.06 });
@@ -225,7 +225,8 @@ export function createBuildings(scene: Scene, colliders: Colliders): Buildings {
     merchantSpot: { ...behind, y: groundHeight(behind.x, behind.z), yaw: STAND.yaw },
     setLamps(level) {
       glow.emissiveIntensity = level * 1.7;
-      for (const lamp of lamps) { lamp.intensity = level * 9; lamp.visible = level > 0.01; }
+      // Siempre visibles: apagar una luz obligaría a recompilar los materiales y daría un tirón
+      for (const lamp of lamps) lamp.intensity = level * 9;
     },
   };
 }

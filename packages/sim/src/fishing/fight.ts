@@ -15,7 +15,7 @@ export interface FightState {
 export type FightOutcome = "fighting" | "landed" | "line_snapped" | "escaped";
 
 export const LANDING_DISTANCE_M = 1.2;
-const SNAP_AFTER_S = 0.45;
+const SNAP_AFTER_S = 0.35;
 const SLACK_ESCAPE_S = 2.6;
 const SLACK_LEVEL = 0.08;
 const LINE_SPARE_M = 14;

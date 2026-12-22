@@ -1,8 +1,8 @@
 import { groundHeight } from "./heightfield.ts";
 
 export interface Platform { readonly x: number; readonly z: number; readonly yaw: number; readonly halfX: number; readonly halfZ: number; readonly top: number }
-interface Block { readonly x: number; readonly z: number; readonly yaw: number; readonly halfX: number; readonly halfZ: number }
-interface Circle { readonly x: number; readonly z: number; readonly r: number }
+interface Block { readonly x: number; readonly z: number; readonly yaw: number; readonly halfX: number; readonly halfZ: number; /** Si se indica, también tapa la vista hasta esa altura. */ readonly viewHeight?: number }
+interface Circle { readonly x: number; readonly z: number; readonly r: number; readonly viewHeight: number }
 
 const PLAYER_RADIUS = 0.28;
 const STEP_UP = 0.62;
@@ -21,12 +21,19 @@ export class Colliders {
   readonly #blocks: Block[] = [];
   readonly #platforms: Platform[] = [];
 
-  addCircle(x: number, z: number, r: number): void { this.#circles.push({ x, z, r }); }
+  addCircle(x: number, z: number, r: number, viewHeight = 0): void { this.#circles.push({ x, z, r, viewHeight }); }
   addBlock(block: Block): void { this.#blocks.push(block); }
   addPlatform(platform: Platform): void { this.#platforms.push(platform); }
 
   platformAt(x: number, z: number): Platform | undefined {
     return this.#platforms.find((p) => { const [lx, lz] = toLocal(p, x, z); return Math.abs(lx) <= p.halfX && Math.abs(lz) <= p.halfZ; });
+  }
+
+  /** La cámara no puede estar aquí: dentro de una construcción o bajo el suelo. */
+  blocksView(x: number, y: number, z: number): boolean {
+    if (y < Math.max(groundHeight(x, z), 0) + 0.25) return true;
+    if (this.#circles.some((c) => c.viewHeight > 0 && y - groundHeight(c.x, c.z) < c.viewHeight && Math.hypot(x - c.x, z - c.z) < c.r + 0.25)) return true;
+    return this.#blocks.some((b) => { if (b.viewHeight === undefined || y > b.viewHeight) return false; const [lx, lz] = toLocal(b, x, z); return Math.abs(lx) < b.halfX + 0.3 && Math.abs(lz) < b.halfZ + 0.3; });
   }
 
   /** Suelo que pisaría alguien que está a la altura `fromY`. */

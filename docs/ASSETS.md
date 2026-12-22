@@ -20,4 +20,6 @@
 
 | Archivo | Origen | Licencia | Estado |
 | --- | --- | --- | --- |
+| Modelos y sonidos de `apps/web/src` | Generados por código | Propia | En uso |
+| Alegreya y Alegreya Sans | Huerta Tipográfica, vía Fontsource | SIL OFL 1.1 | En uso |
 | `docs/arte/cuadro-de-estilo.jpg` | Generado por `tools/style-frame` | Propia | Estudio, no se usa en el juego |

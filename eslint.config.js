@@ -2,12 +2,12 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", ".tsbuild/**", "node_modules/**"] },
+  { ignores: ["**/dist/**", "**/dist-archivo/**", ".tsbuild/**", "node_modules/**"] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   { files: ["**/*.ts"], rules: { "@typescript-eslint/consistent-type-imports": "error" } },
   {
-    files: ["tools/style-frame/*"],
+    files: ["tools/style-frame/*", "tools/playtest/*"],
     languageOptions: { globals: { window: "readonly", document: "readonly", console: "readonly", process: "readonly", Buffer: "readonly", URL: "readonly" } }
   },
   {

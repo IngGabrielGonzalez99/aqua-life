@@ -7,16 +7,16 @@ const { lerp, smoothstep, damp } = MathUtils;
 interface Mood { readonly sun: string; readonly power: number; readonly skyLow: string; readonly skyMid: string; readonly skyHigh: string; readonly ambient: string; readonly ground: string; readonly fill: number; readonly fog: string }
 /** Claves de luz a lo largo del día. Se interpola entre las dos más cercanas. */
 const MOODS: readonly (readonly [hour: number, mood: Mood])[] = [
-  [0, { sun: "#7f9bd0", power: 0.75, skyLow: "#16253a", skyMid: "#0f1b30", skyHigh: "#070d1c", ambient: "#435c88", ground: "#1d2430", fill: 0.95, fog: "#142235" }],
-  [4.8, { sun: "#7f9bd0", power: 0.6, skyLow: "#2a3550", skyMid: "#18263f", skyHigh: "#0b1428", ambient: "#4a608a", ground: "#22283a", fill: 0.95, fog: "#1f2c42" }],
-  [6, { sun: "#ff9f63", power: 1.7, skyLow: "#f0a878", skyMid: "#a99aa6", skyHigh: "#4d6d92", ambient: "#93a0b8", ground: "#5a4a3c", fill: 1.05, fog: "#c9a48e" }],
-  [7.6, { sun: "#ffd19a", power: 3.7, skyLow: "#e9cfa6", skyMid: "#a5bccb", skyHigh: "#4f81ad", ambient: "#a9c3d6", ground: "#6d5a3a", fill: 1.2, fog: "#cfc3ac" }],
-  [12, { sun: "#fff0d6", power: 4.4, skyLow: "#cfdcdc", skyMid: "#86b3cf", skyHigh: "#3a78b0", ambient: "#b4d0e4", ground: "#73684a", fill: 1.3, fog: "#bccbcd" }],
+  [0, { sun: "#7f9bd0", power: 1.5, skyLow: "#22385a", skyMid: "#162641", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#2c3648", fill: 1.9, fog: "#1c2f4a" }],
+  [4.8, { sun: "#7f9bd0", power: 1.2, skyLow: "#2a3550", skyMid: "#18263f", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#2f3850", fill: 1.8, fog: "#1f2c42" }],
+  [6, { sun: "#ff9f63", power: 2.3, skyLow: "#f0a878", skyMid: "#a99aa6", skyHigh: "#4d6d92", ambient: "#a3b0c4", ground: "#6a5847", fill: 1.45, fog: "#c9a48e" }],
+  [7.6, { sun: "#ffd19a", power: 3.7, skyLow: "#e9cfa6", skyMid: "#a5bccb", skyHigh: "#4f81ad", ambient: "#a9c3d6", ground: "#6d5a3a", fill: 1.45, fog: "#cfc3ac" }],
+  [12, { sun: "#fff0d6", power: 3.9, skyLow: "#cfdcdc", skyMid: "#86b3cf", skyHigh: "#3a78b0", ambient: "#b4d0e4", ground: "#73684a", fill: 1.08, fog: "#bccbcd" }],
   [16.3, { sun: "#ffdba6", power: 4.2, skyLow: "#e6cfa4", skyMid: "#9dbac6", skyHigh: "#447aa6", ambient: "#a9c3d6", ground: "#6d5a3a", fill: 1.25, fog: "#d2c4a6" }],
   [18.2, { sun: "#ff9e52", power: 3.3, skyLow: "#f5b368", skyMid: "#c39c8b", skyHigh: "#486690", ambient: "#9aa4bc", ground: "#6a4c34", fill: 1.05, fog: "#dcab78" }],
-  [19.3, { sun: "#e8695a", power: 0.9, skyLow: "#c9725a", skyMid: "#6d5a7c", skyHigh: "#23345a", ambient: "#6b7598", ground: "#3d3440", fill: 0.95, fog: "#80606a" }],
-  [20.4, { sun: "#7f9bd0", power: 0.6, skyLow: "#26385a", skyMid: "#16243e", skyHigh: "#0a1226", ambient: "#4a608a", ground: "#20273a", fill: 0.95, fog: "#1d2a42" }],
-  [24, { sun: "#7f9bd0", power: 0.75, skyLow: "#16253a", skyMid: "#0f1b30", skyHigh: "#070d1c", ambient: "#435c88", ground: "#1d2430", fill: 0.95, fog: "#142235" }],
+  [19.3, { sun: "#e8695a", power: 0.9, skyLow: "#c9725a", skyMid: "#6d5a7c", skyHigh: "#23345a", ambient: "#6b7598", ground: "#3d3440", fill: 1.35, fog: "#80606a" }],
+  [20.4, { sun: "#7f9bd0", power: 1.2, skyLow: "#26385a", skyMid: "#16243e", skyHigh: "#0a1226", ambient: "#5b78ab", ground: "#2f3850", fill: 1.7, fog: "#1d2a42" }],
+  [24, { sun: "#7f9bd0", power: 1.5, skyLow: "#22385a", skyMid: "#162641", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#2c3648", fill: 1.9, fog: "#1c2f4a" }],
 ];
 const COLOR_KEYS = ["sun", "skyLow", "skyMid", "skyHigh", "ambient", "ground", "fog"] as const;
 type MoodColors = Record<(typeof COLOR_KEYS)[number], Color>;

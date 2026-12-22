@@ -1,5 +1,5 @@
-import { DataTexture, FloatType, HalfFloatType, Mesh, NearestFilter, PerspectiveCamera, Plane, PlaneGeometry, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget } from "three";
-import type { Color, FogExp2, Scene, WebGLRenderer } from "three";
+import { Color, DataTexture, FloatType, HalfFloatType, Mesh, NearestFilter, PerspectiveCamera, Plane, PlaneGeometry, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget } from "three";
+import type { FogExp2, Scene, WebGLRenderer } from "three";
 import { DETAIL_LAYER } from "../world/vegetation.ts";
 import { groundHeight, LAKE, WATER_LEVEL } from "../world/heightfield.ts";
 
@@ -68,7 +68,7 @@ export class Water {
     const material = new ShaderMaterial({
       transparent: true, vertexShader, fragmentShader,
       uniforms: {
-        uReflection: { value: this.#target.texture }, uDepth: { value: depth }, uSun: { value: new Vector3(0, 1, 0) }, uSunColor: { value: null }, uAmbient: { value: null }, uFogColor: { value: null },
+        uReflection: { value: this.#target.texture }, uDepth: { value: depth }, uSun: { value: new Vector3(0, 1, 0) }, uSunColor: { value: new Color() }, uAmbient: { value: new Color() }, uFogColor: { value: new Color() },
         uOrigin: { value: new Vector3(ox, oz, SIZE) }, uResolution: { value: new Vector2(1, 1) }, uRipples: { value: this.#ripples }, uTime: { value: 0 }, uFog: { value: 0 }, uWind: { value: 0.5 }, uRain: { value: 0 },
       },
     });

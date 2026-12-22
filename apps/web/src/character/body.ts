@@ -1,4 +1,5 @@
-import { Bone, BufferAttribute, BufferGeometry, Color, MeshStandardMaterial, Skeleton, SkinnedMesh } from "three";
+import type { Color} from "three";
+import { Bone, BufferAttribute, BufferGeometry, MeshStandardMaterial, Skeleton, SkinnedMesh } from "three";
 import { rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 
@@ -90,7 +91,7 @@ function buildGeometry(o: Outfit): BufferGeometry {
     { y: 0.89, rx: 0.176 * k, rz: 0.13 * k, z: -0.006, w: one("hips"), c: o.trousers, square: 0.8 },
     { y: 0.83, rx: 0.165 * k, rz: 0.12 * k, z: -0.004, w: one("hips"), c: o.trousers, square: 0.8 },
   ], 12);
-  // Hebilla, bolsas de la camisa y botones
+  // Piezas planas cosidas: hebilla y botonadura
   const patch = (x: number, y: number, z: number, w: number, h: number, bone: BoneName, color: Color): void => {
     const q = (dx: number, dy: number, dz: number): number[] => [x + dx * w, y + dy * h, z + dz * 0.012];
     b.triangle(q(-1, -1, 1), q(1, -1, 1), q(1, 1, 1), one(bone), one(bone), one(bone), color);
@@ -99,7 +100,8 @@ function buildGeometry(o: Outfit): BufferGeometry {
     b.triangle(q(-1, 1, 1), q(1, 1, 1), q(1, 1, -1), one(bone), one(bone), one(bone), color); b.triangle(q(-1, 1, 1), q(1, 1, -1), q(-1, 1, -1), one(bone), one(bone), one(bone), color);
   };
   patch(0, 0.985, 0.13 * k, 0.026, 0.018, "hips", PAL.straw);
-  if (o.apron === null) for (const x of [-0.085, 0.085]) patch(x, 1.31, 0.136 * k, 0.038, 0.036, "chest", shirtFold);
+  // Botonadura
+  if (o.apron === null) patch(0, 1.25, 0.132 * k, 0.014, 0.17, "chest", shirtFold);
   else b.loft([
     { y: 1.36, z: 0.03, rx: 0.12 * k, rz: 0.115 * k, w: one("chest"), c: o.apron, square: 0.7 }, { y: 1.18, z: 0.03, rx: 0.155 * k, rz: 0.116 * k, w: mix("chest", 0.5, "spine"), c: o.apron, square: 0.7 },
     { y: 1.0, z: 0.03, rx: 0.172 * k, rz: 0.125 * k, w: one("hips"), c: o.apron, square: 0.7 }, { y: 0.62, z: 0.05, rx: 0.19 * k, rz: 0.13 * k, w: one("hips"), c: o.apron, square: 0.7 },

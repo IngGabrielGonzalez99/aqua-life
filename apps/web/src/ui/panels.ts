@@ -1,0 +1,202 @@
+import { economy, fishing, items, species } from "@aqua/content";
+import type { ItemDef } from "@aqua/content";
+import type { CommandError, GameSnapshot, Simulation } from "@aqua/sim";
+import { DEFAULTS } from "../app/settings.ts";
+import type { Settings } from "../app/settings.ts";
+import { h, money, weight } from "./dom.ts";
+
+const NAMES = new Map(species.map((s) => [s.id, s.name]));
+const LAKE_SPECIES = species.filter((s) => fishing.bite[s.id] !== undefined);
+const SEASONS = { spring: "Primavera", summer: "Verano", autumn: "Otoño", winter: "Invierno" } as const;
+const freshnessWord = (f: number): string => (f > 0.8 ? "Recién sacado" : f > 0.5 ? "Fresco" : f > 0.2 ? "Pierde frescura" : "Ya casi no sirve");
+const hourRange = ([a, b]: readonly [number, number]): string => `de ${a}:00 a ${b}:00`;
+const ERRORS: Readonly<Partial<Record<CommandError, string>>> = { closed: "El puesto ya cerró. Abre a las 6:00.", not_enough_money: "Todavía no te alcanza.", already_owned: "Ya tienes una igual o mejor.", not_enough_space: "No cabe en la mochila." };
+
+export interface PanelHost {
+  readonly sim: () => Simulation;
+  readonly thumbnails: ReadonlyMap<string, string>;
+  readonly settings: () => Settings;
+  readonly persistent: boolean;
+  changeSettings(patch: Partial<Settings>): void;
+  close(): void;
+  saveNow(): Promise<boolean>;
+  toTitle(): void;
+  resolveCatch(keep: boolean): void;
+  sound(name: "tap" | "paper" | "refuse"): void;
+}
+
+export type PanelName = "shop" | "notebook" | "menu";
+
+/** Paneles que pausan el juego. Se redibujan completos: son pequeños y así nunca muestran datos viejos. */
+export class Panels {
+  readonly root = h("div");
+  open: PanelName | null = null;
+  readonly #host: PanelHost;
+  #shopTab: "sell" | "buy" = "sell";
+  #bookTab: "pack" | "fish" | "accounts" | "calendar" = "pack";
+  #menuTab: "options" | "controls" = "options";
+  readonly #unselected = new Set<string>();
+  #message = "";
+
+  constructor(host: PanelHost) { this.#host = host; }
+
+  show(name: PanelName, bookTab?: "pack" | "fish"): void {
+    this.open = name;
+    this.#message = "";
+    this.#unselected.clear();
+    if (bookTab) this.#bookTab = bookTab;
+    if (name === "shop") this.#shopTab = this.#host.sim().snapshot().inventory.catch.length > 0 ? "sell" : "buy";
+    this.#host.sound("paper");
+    this.#draw(true);
+  }
+
+  hide(): void { this.open = null; this.root.replaceChildren(); }
+
+  #draw(first = false): void {
+    if (this.open === null) return;
+    const s = this.#host.sim().snapshot(), focused = document.activeElement?.getAttribute("data-focus"), scroll = this.root.querySelector(".body")?.scrollTop ?? 0;
+    const panel = this.open === "shop" ? this.#shop(s) : this.open === "notebook" ? this.#notebook(s) : this.#menu();
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    const layer = h("div", { class: "panel-layer", onclick: (e) => { if (e.target === layer) this.#host.close(); }, onkeydown: (e) => { this.#trapFocus(e as KeyboardEvent, panel); } }, panel);
+    if (!first) { layer.style.animation = "none"; panel.style.animation = "none"; }
+    this.root.replaceChildren(layer);
+    const body = panel.querySelector(".body");
+    if (body && !first) body.scrollTop = scroll;
+    const target = focused ? [...panel.querySelectorAll<HTMLElement>("[data-focus]")].find((el) => el.dataset["focus"] === focused && !(el instanceof HTMLButtonElement && el.disabled)) : undefined;
+    (target ?? panel.querySelector<HTMLElement>(first ? "[data-first]" : "button:not(:disabled)") ?? panel.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+  }
+
+  #trapFocus(e: KeyboardEvent, panel: HTMLElement): void {
+    if (e.key !== "Tab") return;
+    const list = [...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input")], at = list.indexOf(document.activeElement as HTMLElement);
+    e.preventDefault();
+    list[(at + (e.shiftKey ? -1 : 1) + list.length) % list.length]?.focus();
+  }
+
+  #tabs<T extends string>(list: readonly (readonly [T, string])[], current: T, pick: (tab: T) => void): HTMLElement {
+    return h("div", { class: "tabs", role: "tablist" }, ...list.map(([id, label]) => h("button", { role: "tab", "aria-selected": String(id === current), "data-focus": `tab-${id}`, "data-first": id === current, onclick: () => { this.#host.sound("tap"); this.#message = ""; pick(id); this.#draw(); } }, label)));
+  }
+  #close(text: string): HTMLButtonElement { return h("button", { "data-focus": "close", onclick: () => { this.#host.close(); } }, text); }
+  #picture(id: string, name: string): HTMLImageElement { return h("img", { src: this.#host.thumbnails.get(id) ?? "", alt: name, draggable: "false" }); }
+
+  #shop(s: GameSnapshot): HTMLElement {
+    return h("section", { class: "panel paper", "aria-label": "Puesto de doña Meche" },
+      h("header", {}, h("div", { style: "flex:1" }, h("h2", {}, "Puesto de doña Meche"), h("p", {}, `Traes ${money(s.moneyCents)}`)), this.#tabs([["sell", "Vender"], ["buy", "Comprar"]], this.#shopTab, (tab) => { this.#shopTab = tab; })),
+      ...(this.#shopTab === "sell" ? this.#sell(s) : this.#buy(s)));
+  }
+
+  #sell(s: GameSnapshot): HTMLElement[] {
+    const { catch: fish } = s.inventory, sim = this.#host.sim();
+    if (fish.length === 0) return [h("div", { class: "body" }, h("p", { class: "empty" }, "No traes pescado. Doña Meche paga por kilo, y paga mejor lo recién sacado.")), h("footer", {}, h("span", {}, this.#message), this.#close("Volver al lago"))];
+    const chosen = fish.filter((c) => !this.#unselected.has(c.stackId)).map((c) => c.stackId), total = sim.quoteCatch(chosen);
+    const rows = [...fish].sort((a, b) => a.speciesId.localeCompare(b.speciesId) || b.weightKg - a.weightKg).map((c) => {
+      const name = NAMES.get(c.speciesId) ?? c.speciesId;
+      return h("label", { class: "row sale" },
+        h("input", { type: "checkbox", checked: !this.#unselected.has(c.stackId), "data-focus": `pick-${c.stackId}`, "aria-label": `Vender ${name}`, onchange: () => { if (!this.#unselected.delete(c.stackId)) this.#unselected.add(c.stackId); this.#host.sound("tap"); this.#draw(); } }),
+        this.#picture(c.speciesId, name), h("div", {}, h("strong", {}, name), h("small", {}, freshnessWord(c.freshness))), h("span", { class: "num" }, weight(c.weightKg)), h("span", { class: "num" }, money(sim.quoteCatch([c.stackId]))));
+    });
+    return [
+      h("div", { class: "body" }, h("div", { class: "rows" }, ...rows), h("p", { style: "margin-top:.8rem;color:var(--ink-soft)" }, "Si vendes mucho de una misma especie el precio baja, y se recupera con los días.")),
+      h("footer", {}, h("div", { class: "total" }, h("small", {}, this.#message || `${chosen.length} de ${fish.length} piezas`), money(total)), h("div", { style: "display:flex;gap:.7rem" }, this.#close("Volver al lago"),
+        h("button", { class: "main", "data-focus": "sell", "data-first": true, disabled: chosen.length === 0 || !s.standOpen, onclick: () => { this.#run(sim.dispatch("shop.sellCatch", { stackIds: chosen })); } }, s.standOpen ? "Vender" : "Cerrado"))),
+    ];
+  }
+
+  #run(result: { ok: boolean; error?: CommandError }): boolean {
+    this.#message = result.ok ? "" : (ERRORS[result.error ?? "wrong_state"] ?? "Ahora no se puede.");
+    if (!result.ok) this.#host.sound("refuse");
+    this.#draw();
+    return result.ok;
+  }
+
+  #buy(s: GameSnapshot): HTMLElement[] {
+    const tierOf = (id: string | null): number => { const item = items.find((i) => i.id === id); return item && item.kind !== "bait" ? item.tier : 0; };
+    const row = (item: ItemDef): HTMLElement => {
+      const owned = (item.kind === "rod" && item.tier <= tierOf(s.gear.rodId)) || (item.kind === "backpack" && item.tier <= tierOf(s.gear.backpackId));
+      const short = item.price * 100 - s.moneyCents, have = item.kind === "bait" ? (s.gear.baits[item.id] ?? 0) : 0;
+      const label = owned ? "Ya la tienes" : short > 0 ? `Te faltan ${money(short + 99)}` : `Comprar por $${item.price.toLocaleString("es-MX")}`;
+      const detail = item.kind === "rod" ? ` Alcanza ${item.castM} m.` : have > 0 ? ` Te quedan ${have}.` : "";
+      return h("div", { class: "row item" }, this.#picture(item.id, item.name), h("div", {}, h("strong", {}, item.name, owned || short <= 0 ? "" : ` ($${item.price.toLocaleString("es-MX")})`), h("small", {}, item.description + detail)),
+        h("button", { class: owned ? "" : "main", "data-focus": `buy-${item.id}`, disabled: owned || short > 0 || !s.standOpen, onclick: () => { this.#run(this.#host.sim().dispatch("shop.buy", { itemId: item.id })); } }, label));
+    };
+    return [
+      h("div", { class: "body" }, h("h3", { class: "section" }, "Equipo"), ...items.filter((i) => i.kind !== "bait" && i.price > 0).map(row), h("h3", { class: "section" }, "Carnada"), ...items.filter((i) => i.kind === "bait").map(row)),
+      h("footer", {}, h("span", {}, this.#message || (s.standOpen ? "" : "El puesto ya cerró. Abre a las 6:00.")), this.#close("Volver al lago")),
+    ];
+  }
+
+  #notebook(s: GameSnapshot): HTMLElement {
+    const body = { pack: () => this.#pack(s), fish: () => this.#species(s), accounts: () => this.#accounts(s), calendar: () => this.#calendar(s) }[this.#bookTab]();
+    return h("section", { class: "panel paper notebook", "aria-label": "Libreta" },
+      h("header", {}, h("h2", {}, "Libreta"), this.#tabs([["pack", "Mochila"], ["fish", "Peces"], ["accounts", "Cuentas"], ["calendar", "Calendario"]], this.#bookTab, (tab) => { this.#bookTab = tab; })),
+      h("div", { class: "body" }, ...body), h("footer", {}, h("span", {}, this.#message), this.#close("Cerrar")));
+  }
+
+  #pack(s: GameSnapshot): HTMLElement[] {
+    const sim = this.#host.sim(), { catch: fish, usedKg, capacityKg } = s.inventory, baits = items.filter((i) => i.kind === "bait" && (s.gear.baits[i.id] ?? 0) > 0), rod = items.find((i) => i.id === s.gear.rodId), pack = items.find((i) => i.id === s.gear.backpackId);
+    return [
+      h("h3", { class: "section" }, "Equipo"), h("p", {}, `${rod?.name ?? ""}, ${pack ? pack.name.toLowerCase() : "mochila de lona"}.`),
+      h("h3", { class: "section" }, "Carnada"),
+      ...(baits.length === 0 ? [h("p", {}, "Pescas con anzuelo solo. En el puesto venden carnada para atraer ciertas especies.")] : baits.map((b) => {
+        const active = s.gear.activeBait === b.id;
+        return h("div", { class: "row carry" }, this.#picture(b.id, b.name), h("div", {}, h("strong", {}, b.name), h("small", {}, b.description)), h("span", { class: "num" }, `${s.gear.baits[b.id] ?? 0}`), h("button", { "data-focus": `bait-${b.id}`, class: active ? "" : "main", onclick: () => { this.#host.sound("tap"); this.#run(sim.dispatch("inventory.useBait", { itemId: active ? null : b.id })); } }, active ? "Quitar del anzuelo" : "Poner en el anzuelo"));
+      })),
+      h("h3", { class: "section" }, `Pescado, ${usedKg.toFixed(1)} de ${capacityKg} kg`),
+      ...(fish.length === 0 ? [h("p", {}, "La mochila está vacía.")] : fish.map((c) => {
+        const name = NAMES.get(c.speciesId) ?? c.speciesId;
+        return h("div", { class: "row carry" }, this.#picture(c.speciesId, name), h("div", {}, h("strong", {}, name), h("small", {}, freshnessWord(c.freshness))), h("span", { class: "num" }, weight(c.weightKg)), h("button", { class: "plain", "data-focus": `drop-${c.stackId}`, onclick: () => { this.#host.sound("tap"); this.#run(sim.dispatch("inventory.discard", { stackId: c.stackId })); } }, "Tirar"));
+      })),
+    ];
+  }
+
+  #species(s: GameSnapshot): HTMLElement[] {
+    return [h("div", { class: "species" }, ...LAKE_SPECIES.map((sp) => {
+      const record = s.log[sp.id], bite = fishing.bite[sp.id];
+      if (record === undefined || bite === undefined) return h("div", { class: "entry unknown" }, this.#picture(sp.id, "Silueta de una especie sin descubrir"), h("div", {}, h("strong", {}, "Sin descubrir"), h("small", {}, bite && bite.depthM[0] > 1.2 ? "Vive en lo hondo." : "Se acerca a la orilla.")));
+      return h("div", { class: "entry" }, this.#picture(sp.id, sp.name), h("div", {}, h("strong", {}, sp.name), h("small", {}, `${record.count === 1 ? "Una captura" : `${record.count} capturas`}, récord de ${weight(record.bestKg)}. Pica ${hourRange(bite.hours)}.`)));
+    }))];
+  }
+
+  #accounts(s: GameSnapshot): HTMLElement[] {
+    const { ledger } = s, facts = (list: readonly (readonly [string, string])[]): HTMLElement => h("dl", { class: "facts" }, ...list.flatMap(([k, v]) => [h("dt", {}, k), h("dd", { class: "num" }, v)]));
+    return [h("h3", { class: "section" }, "Hoy"), facts([["Ventas", money(ledger.today.earnedCents)], ["Compras", money(ledger.today.spentCents)], ["Ganancia del día", `${ledger.today.earnedCents < ledger.today.spentCents ? "−" : ""}${money(Math.abs(ledger.today.earnedCents - ledger.today.spentCents))}`]]),
+      h("h3", { class: "section" }, "Desde que llegaste"), facts([["Ventas", money(ledger.earnedCents)], ["Compras", money(ledger.spentCents)], ["Pescado vendido", weight(ledger.soldKg)], ["Dinero en mano", money(s.moneyCents)]])];
+  }
+
+  #calendar(s: GameSnapshot): HTMLElement[] {
+    const { dayOfSeason, season, year } = s.date;
+    return [h("h3", { class: "section" }, `${SEASONS[season]}, año ${year + 1}`), h("div", { class: "calendar" }, ...Array.from({ length: economy.calendar.daysPerSeason }, (_, i) => h("span", { class: i < dayOfSeason ? "past" : i === dayOfSeason ? "today" : "", "aria-current": i === dayOfSeason ? "date" : undefined }, String(i + 1)))),
+      h("p", {}, `El puesto de doña Meche abre ${hourRange(fishing.standHours)}. Para adelantar la noche, duerme en tu casa.`)];
+  }
+
+  #menu(): HTMLElement {
+    const settings = this.#host.settings();
+    const slider = (key: "master" | "effects" | "ambient" | "music" | "sensitivity" | "textSize", label: string, min: number, max: number): HTMLElement[] => {
+      const out = h("output", {}, `${Math.round(settings[key] * 100)}%`), input = h("input", { type: "range", id: `op-${key}`, min, max, step: 0.05, value: settings[key], "data-focus": key, oninput: () => { out.textContent = `${Math.round(Number(input.value) * 100)}%`; if (key !== "textSize") this.#host.changeSettings({ [key]: Number(input.value) }); }, onchange: () => { this.#host.changeSettings({ [key]: Number(input.value) }); } });
+      return [h("label", { for: `op-${key}` }, label), input, out];
+    };
+    const options = (): HTMLElement[] => [h("div", { class: "options" },
+      ...slider("master", "Volumen general", 0, 1), ...slider("effects", "Efectos", 0, 1), ...slider("ambient", "Naturaleza", 0, 1), ...slider("music", "Música", 0, 1), ...slider("sensitivity", "Giro de cámara", 0.3, 2.5), ...slider("textSize", "Tamaño del texto", 0.85, 1.4),
+      h("span", {}, "Calidad gráfica"), h("div", { class: "choice" }, ...([["low", "Ligera"], ["medium", "Media"], ["high", "Alta"]] as const).map(([id, label]) => h("button", { "aria-pressed": String(settings.quality === id), "data-focus": `q-${id}`, onclick: () => { this.#host.sound("tap"); this.#host.changeSettings({ quality: id }); this.#draw(); } }, label))),
+      h("span", {}, "Cuadros por segundo"), h("div", { class: "choice" }, ...([[false, "Ocultar"], [true, "Mostrar"]] as const).map(([on, label]) => h("button", { "aria-pressed": String(settings.showFps === on), "data-focus": `fps-${String(on)}`, onclick: () => { this.#host.sound("tap"); this.#host.changeSettings({ showFps: on }); this.#draw(); } }, label)))),
+      h("p", { style: "margin-top:1rem" }, h("button", { class: "plain", onclick: () => { this.#host.changeSettings(DEFAULTS); this.#draw(); } }, "Restablecer opciones"))];
+    const controls = (): HTMLElement[] => [h("div", { class: "keys" }, ...([["W A S D", "Caminar"], ["Mayús", "Correr"], ["Ratón", "Mirar. También con las flechas"], ["Rueda", "Acercar o alejar la cámara"], ["Clic o espacio", "Mantén para apuntar y suelta para lanzar. Al picar, clava y recoge"], ["Q", "Recoger la línea sin pescar"], ["E", "Hablar, entrar, guardar el pez"], ["I o Tab", "Libreta"], ["1 2 3", "Velocidad del tiempo: normal, ×3 y ×6"], ["Esc", "Menú"]] as const).flatMap(([k, text]) => [h("span", {}, h("kbd", {}, k)), h("span", {}, text)]))];
+    return h("section", { class: "panel paper", "aria-label": "Menú" },
+      h("header", {}, h("h2", {}, "En pausa"), this.#tabs([["options", "Opciones"], ["controls", "Controles"]], this.#menuTab, (tab) => { this.#menuTab = tab; })),
+      h("div", { class: "body" }, ...(this.#menuTab === "options" ? options() : controls())),
+      h("footer", {}, h("span", { role: "status" }, this.#message || (this.#host.persistent ? "La partida se guarda sola." : "Este navegador no permite guardar: la partida se pierde al cerrar.")), h("div", { style: "display:flex;gap:.7rem;flex-wrap:wrap;justify-content:flex-end" },
+        h("button", { "data-focus": "title", onclick: () => { this.#host.toTitle(); } }, "Ir a la portada"),
+        this.#host.persistent && h("button", { "data-focus": "save", onclick: () => { void this.#host.saveNow().then((ok) => { this.#message = ok ? "Partida guardada." : "No se pudo guardar."; this.#draw(); }); } }, "Guardar"),
+        h("button", { class: "main", "data-focus": "close", onclick: () => { this.#host.close(); } }, "Seguir jugando"))));
+  }
+
+  /** Tarjeta del pez recién sacado. */
+  static catchCard(host: PanelHost, fish: { speciesId: string; weightKg: number; fits: boolean; isNew: boolean; isRecord: boolean }): HTMLElement {
+    return h("section", { class: "catch paper", "aria-label": "Captura" },
+      fish.isNew ? h("div", { class: "stamp" }, "Especie nueva") : fish.isRecord ? h("div", { class: "stamp" }, "Tu récord") : null,
+      h("h2", {}, NAMES.get(fish.speciesId) ?? fish.speciesId), h("p", { class: "big num" }, weight(fish.weightKg)),
+      h("p", {}, fish.fits ? "Llévalo al puesto mientras esté fresco, o devuélvelo al lago." : "No cabe en la mochila. Vende algo antes de llenarla."),
+      h("div", { class: "choices" }, h("button", { class: "main", disabled: !fish.fits, onclick: () => { host.resolveCatch(true); } }, "Guardar", h("kbd", {}, "E")), h("button", { onclick: () => { host.resolveCatch(false); } }, "Soltar", h("kbd", {}, "R"))));
+  }
+}

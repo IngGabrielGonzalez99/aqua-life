@@ -77,7 +77,7 @@ export interface BiteProfile {
   readonly rain: number;
   /** Fuerza de 0 a 1 de un ejemplar de tamaño medio. */
   readonly strength: number;
-  readonly windowSeconds: number;
+  /** Qué tanto pica fuera de su horario, de 0 a 1. Si falta, vale el general. */ readonly offHours?: number; readonly windowSeconds: number;
 }
 
 export interface FishingDef {

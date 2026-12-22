@@ -13,6 +13,8 @@
   "scripts": {
     "dev": "npm run dev -w @aqua/web",
     "build": "npm run typecheck && npm run build -w @aqua/web",
+    "build:archivo": "npm run build -w @aqua/web -- --mode archivo",
+    "playtest": "node tools/playtest/loop.mjs",
     "preview": "npm run preview -w @aqua/web",
     "typecheck": "tsc -b",
     "lint": "eslint .",

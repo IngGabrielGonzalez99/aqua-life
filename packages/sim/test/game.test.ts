@@ -32,8 +32,16 @@ describe("partida", () => {
     expect(sim.dispatch("shop.sellCatch", { stackIds: ids }).ok).toBe(true);
     expect(sim.snapshot().moneyCents).toBe(before + quote);
     expect(sim.snapshot().inventory.usedKg).toBe(0);
+    // La caña cuesta más que el dinero inicial: hay que pescar para comprarla
+    expect(sim.dispatch("shop.buy", { itemId: "rod_fiber" })).toEqual({ ok: false, error: "not_enough_money" });
+    for (let trip = 0; trip < 12 && sim.snapshot().moneyCents < 85_000; trip++) {
+      fish(sim, 5);
+      if (!sim.snapshot().standOpen) sim.dispatch("time.sleep", {});
+      sim.dispatch("shop.sellCatch", { stackIds: sim.snapshot().inventory.catch.map((c) => c.stackId) });
+    }
+    const saved = sim.snapshot().moneyCents;
     expect(sim.dispatch("shop.buy", { itemId: "rod_fiber" }).ok).toBe(true);
-    expect(sim.snapshot().moneyCents).toBe(before + quote - 42_000);
+    expect(sim.snapshot().moneyCents).toBe(saved - 85_000);
     expect(sim.dispatch("shop.buy", { itemId: "rod_fiber" })).toEqual({ ok: false, error: "already_owned" });
     expect(sim.dispatch("fishing.cast", { distanceM: 16, depthM: 2 }).ok).toBe(true);
   });
