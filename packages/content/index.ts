@@ -1,0 +1,13 @@
+import speciesJson from "./data/species.json" with { type: "json" };
+import vehiclesJson from "./data/vehicles.json" with { type: "json" };
+import pondsJson from "./data/ponds.json" with { type: "json" };
+import economyJson from "./data/economy.json" with { type: "json" };
+import type { EconomyDef, PondDef, SpeciesDef, VehicleDef } from "./types.ts";
+
+export type * from "./types.ts";
+
+// TypeScript infiere los JSON con tipos anchos (string, number[]); la validez real la comprueba content.test.ts.
+export const species = speciesJson as unknown as readonly SpeciesDef[];
+export const vehicles = vehiclesJson as readonly VehicleDef[];
+export const ponds = pondsJson as readonly PondDef[];
+export const economy = economyJson as unknown as EconomyDef;

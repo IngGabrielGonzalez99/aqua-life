@@ -1,0 +1,8 @@
+[
+  { "id": "bicycle", "name": "Bicicleta con canasta", "price": 0, "cargoKg": 25, "speedKmh": 16, "kmPerLiter": null, "servicePerKm": 0, "tankL": 0, "refrigerated": false, "liveWell": false },
+  { "id": "motorcycle", "name": "Motocicleta de trabajo", "price": 4200, "cargoKg": 75, "speedKmh": 65, "kmPerLiter": 32, "servicePerKm": 0.5, "tankL": 11, "refrigerated": false, "liveWell": false },
+  { "id": "pickup", "name": "Camioneta", "price": 26000, "cargoKg": 700, "speedKmh": 85, "kmPerLiter": 9, "servicePerKm": 1.4, "tankL": 65, "refrigerated": false, "liveWell": false },
+  { "id": "truck", "name": "Camión de carga", "price": 95000, "cargoKg": 3500, "speedKmh": 70, "kmPerLiter": 4.5, "servicePerKm": 3.2, "tankL": 140, "refrigerated": false, "liveWell": false },
+  { "id": "reefer", "name": "Camión refrigerado", "price": 165000, "cargoKg": 3000, "speedKmh": 70, "kmPerLiter": 4, "servicePerKm": 4, "tankL": 140, "refrigerated": true, "liveWell": false },
+  { "id": "livehaul", "name": "Camión de peces vivos", "price": 210000, "cargoKg": 2200, "speedKmh": 65, "kmPerLiter": 3.8, "servicePerKm": 4.4, "tankL": 140, "refrigerated": false, "liveWell": true }
+]

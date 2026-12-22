@@ -1,0 +1,1 @@
+{ "extends": "../tsconfig.base.json", "compilerOptions": { "lib": ["ES2023"], "types": ["node"], "outDir": "../.tsbuild/tools", "rootDir": ".." }, "include": ["**/*.ts", "../packages/*/test/**/*.ts"], "references": [{ "path": "../packages/content" }, { "path": "../packages/sim" }] }

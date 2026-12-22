@@ -1,0 +1,1 @@
+{ "extends": "../../tsconfig.base.json", "compilerOptions": { "lib": ["ES2023"], "outDir": "../../.tsbuild/content", "rootDir": "." }, "include": ["index.ts", "types.ts", "data/*.json"] }
