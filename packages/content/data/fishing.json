@@ -1,0 +1,15 @@
+{
+  "bite": {
+    "sunfish": { "weight": 40, "depthM": [0.3, 1.6], "hours": [6, 19], "rain": 0.9, "strength": 0.22, "windowSeconds": 1.4 },
+    "tilapia": { "weight": 28, "depthM": [0.5, 2.2], "hours": [7, 20], "rain": 1.0, "strength": 0.38, "windowSeconds": 1.2 },
+    "carp": { "weight": 13, "depthM": [1.0, 2.8], "hours": [5, 21], "rain": 1.3, "strength": 0.58, "windowSeconds": 1.1 },
+    "catfish": { "weight": 12, "depthM": [1.3, 3.0], "hours": [18, 7], "rain": 1.8, "strength": 0.62, "windowSeconds": 1.0 },
+    "bass": { "weight": 7, "depthM": [0.6, 2.0], "hours": [5, 10], "rain": 1.2, "strength": 0.74, "windowSeconds": 0.8 },
+    "gar": { "weight": 1.4, "depthM": [1.7, 3.0], "hours": [17, 23], "rain": 1.6, "strength": 0.92, "windowSeconds": 0.65 }
+  },
+  "wait": { "minSeconds": 5, "maxSeconds": 16 },
+  "freshnessHours": 36,
+  "backpackKg": 12,
+  "villagePriceFactor": 0.65,
+  "standHours": [6, 20]
+}

@@ -1,0 +1,150 @@
+import { BufferAttribute, BufferGeometry, ConeGeometry, CylinderGeometry, DoubleSide, IcosahedronGeometry, InstancedMesh, MeshStandardMaterial, Object3D, Raycaster, Vector3 } from "three";
+import type { Color, Mesh, Scene } from "three";
+import { cylinder, jitter, matteMaterial, merge, paint, rand } from "../render/geometry.ts";
+import { PAL } from "../render/palette.ts";
+import { fbm, groundHeight, HOUSE, lakeShape, pathDistance, pondShape, STAND } from "./heightfield.ts";
+import type { Colliders } from "./colliders.ts";
+
+/** Capa que el reflejo del lago omite: detalle pequeño que no se distingue en el agua. */
+export const DETAIL_LAYER = 1;
+type Spot = readonly [x: number, z: number, scale: number, y?: number];
+
+function pine(): BufferGeometry {
+  const h = rand(5.5, 9), n = 5 + Math.floor(rand(0, 3));
+  const parts = [cylinder(0.1, 0.24, h * 0.35, 6, [0, h * 0.17, 0], PAL.trunk)];
+  for (let i = 0; i < n; i++) {
+    const t = i / n, r = (h * 0.24 + (h * 0.05 - h * 0.24) * t) * rand(0.88, 1.1);
+    const cone = jitter(new ConeGeometry(r, h * 0.27, 9), r * 0.11).rotateY(rand(0, 6)).translate(rand(-0.06, 0.06), h * (0.27 + t * 0.66), rand(-0.06, 0.06));
+    parts.push(paint(cone, PAL.pine.clone().lerp(PAL.pineLit, t * 0.7 + rand(0, 0.25)), 0.12));
+  }
+  return merge(parts);
+}
+
+function farPine(): BufferGeometry {
+  const h = rand(5.5, 9);
+  return merge([0, 1, 2].map((i) => {
+    const t = i / 3, r = h * (0.23 - 0.15 * t);
+    return paint(jitter(new ConeGeometry(r, h * 0.42, 6, 1, true), r * 0.1).translate(0, h * (0.28 + t * 0.62), 0), PAL.pine.clone().lerp(PAL.pineLit, t * 0.6), 0.1);
+  }));
+}
+
+function broadleaf(base: Color): BufferGeometry {
+  const h = rand(4.5, 6.5);
+  const parts = [cylinder(0.13, 0.3, h * 0.6, 7, [0, h * 0.3, 0], PAL.trunk)];
+  for (let i = 0; i < 3; i++) parts.push(paint(new CylinderGeometry(0.05, 0.11, h * 0.36, 5).translate(0, h * 0.18, 0).rotateZ(0.7).rotateY(i * 2.1 + rand()).translate(0, h * 0.42, 0), PAL.trunk));
+  for (let i = 0; i < 12; i++) {
+    const a = rand(0, 6.28), d = Math.sqrt(rand()) * h * 0.27, t = rand(0.58, 0.98), r = h * rand(0.12, 0.2) * (1.15 - (t - 0.58) * 0.7);
+    parts.push(paint(jitter(new IcosahedronGeometry(r, 1), r * 0.15).scale(1.1, 0.82, 1.1).translate(Math.cos(a) * d, h * t, Math.sin(a) * d), base.clone().lerp(PAL.leafB, (t - 0.58) * 1.1), 0.12));
+  }
+  return merge(parts);
+}
+
+function bush(): BufferGeometry {
+  return merge(Array.from({ length: 5 }, () => { const r = rand(0.28, 0.5); return paint(jitter(new IcosahedronGeometry(r, 1), r * 0.16).translate(rand(-0.45, 0.45), r * 0.65, rand(-0.45, 0.45)), PAL.leafA.clone().lerp(PAL.grassB, rand()), 0.13); }));
+}
+
+const rock = (): BufferGeometry => paint(jitter(new IcosahedronGeometry(1, 1), 0.17).scale(1.2, 0.7, 1), rand() < 0.5 ? PAL.rock : PAL.rockDark, 0.07);
+
+/** Mata de láminas de un triángulo. La altura viaja en `sway` para mecer solo las puntas. */
+function tuft(height: number, width: number, blades: number, color: Color, spread: number): BufferGeometry {
+  const pos: number[] = [], col: number[] = [], sway: number[] = [], normal: number[] = [];
+  for (let i = 0; i < blades; i++) {
+    const a = rand(0, 6.28), x = rand(-spread, spread), z = rand(-spread, spread), h = height * rand(0.65, 1.15), lean = rand(-0.28, 0.28) * h;
+    const dx = Math.cos(a) * width, dz = Math.sin(a) * width, tint = color.clone().multiplyScalar(rand(0.82, 1.15));
+    pos.push(x - dx, 0, z - dz, x + dx, 0, z + dz, x + lean, h, z + rand(-0.2, 0.2) * h);
+    for (let k = 0; k < 3; k++) { col.push(...tint.clone().multiplyScalar(k === 2 ? 1.12 : 0.62).toArray()); normal.push(0, 1, 0); sway.push(k === 2 ? h : 0); }
+  }
+  const g = new BufferGeometry();
+  const set = (name: string, data: number[], size: number): void => { g.setAttribute(name, new BufferAttribute(new Float32Array(data), size)); };
+  set("position", pos, 3); set("normal", normal, 3); set("color", col, 3); set("sway", sway, 1);
+  return g;
+}
+
+function flower(color: Color): BufferGeometry {
+  const g = tuft(0.32, 0.012, 3, PAL.grassA, 0.08), head = tuft(0.05, 0.045, 5, color, 0.05);
+  head.translate(0, 0.27, 0);
+  return merge([g, head]);
+}
+
+export interface Vegetation { readonly wind: { value: number }; readonly windStrength: { value: number }; setGrassDensity(share: number): void }
+
+export function createVegetation(scene: Scene, far: Mesh, colliders: Colliders): Vegetation {
+  const wind = { value: 0 }, windStrength = { value: 1 };
+  const dummy = new Object3D();
+  const grassMeshes: { mesh: InstancedMesh; full: number }[] = [];
+  const grassMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide });
+  grassMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms["uWind"] = wind;
+    shader.uniforms["uWindStrength"] = windStrength;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float sway; uniform float uWind, uWindStrength;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec3 root = instanceMatrix[3].xyz;
+        float gust = sin(uWind * 1.7 + root.x * .35 + root.z * .22) * .6 + sin(uWind * 3.9 + root.x * 1.3) * .25;
+        transformed.x += gust * sway * .16 * uWindStrength; transformed.z += gust * sway * .07 * uWindStrength;`)
+      // Las láminas se iluminan como el suelo por ambas caras; si no, la mitad se vería negra.
+      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0., 1., 0.);");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");
+  };
+
+  function scatter(variants: BufferGeometry[], spots: readonly Spot[], options: { shadow?: boolean; grass?: boolean; detail?: boolean } = {}): void {
+    const groups: Spot[][] = variants.map(() => []);
+    for (const spot of spots) groups[Math.floor(rand(0, variants.length))]?.push(spot);
+    variants.forEach((geometry, i) => {
+      const list = groups[i] ?? [];
+      const mesh = new InstancedMesh(geometry, options.grass ? grassMaterial : matteMaterial, list.length);
+      list.forEach(([x, z, k, y], j) => {
+        dummy.position.set(x, (y ?? groundHeight(x, z)) - 0.06, z);
+        dummy.rotation.y = rand(0, 6.28);
+        dummy.scale.setScalar(k);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(j, dummy.matrix);
+      });
+      mesh.castShadow = options.shadow ?? true;
+      mesh.receiveShadow = true;
+      if (options.detail) mesh.layers.set(DETAIL_LAYER);
+      mesh.computeBoundingSphere();
+      scene.add(mesh);
+      if (options.grass) grassMeshes.push({ mesh, full: list.length });
+    });
+  }
+  function pick(count: number, [x0, x1, z0, z1]: readonly [number, number, number, number], ok: (x: number, z: number) => boolean, k0: number, k1: number, gap = 0): Spot[] {
+    const out: Spot[] = [];
+    for (let i = 0; i < count * 40 && out.length < count; i++) {
+      const x = rand(x0, x1), z = rand(z0, z1);
+      if (ok(x, z) && (gap === 0 || out.every(([ox, oz]) => Math.hypot(x - ox, z - oz) > gap))) out.push([x, z, rand(k0, k1)]);
+    }
+    return out;
+  }
+  const clearOfPlaces = (x: number, z: number, margin: number): boolean =>
+    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && pondShape(x, z) > 1.3 && !(x > 1 && pathDistance(x, z) < 1.3 + margin);
+  const forTrees = (x: number, z: number): boolean => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 1.6) && Math.hypot(x - 24, (z + 5) * 1.2) > 15 && Math.hypot(x - 10, z - 1) > 7;
+
+  const pines = pick(190, [-54, 58, -60, 50], (x, z) => forTrees(x, z) && (z < -16 || z > 24 || x < -34 || x > 44) && fbm(x * 0.06, z * 0.06) > 0.4, 0.8, 1.25, 1.8);
+  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [27, -17.5, 1.2], [36.8, -0.6, 1.1], [30, 8.5, 1]] satisfies Spot[];
+  scatter(Array.from({ length: 5 }, pine), pines);
+  scatter([PAL.leafA, PAL.leafB, PAL.leafA, PAL.leafWarm].map(broadleaf), leafy);
+  for (const [x, z, k] of pines) colliders.addCircle(x, z, 0.35 * k);
+  for (const [x, z, k] of leafy) colliders.addCircle(x, z, 0.38 * k);
+
+  const ray = new Raycaster(), down = new Vector3(0, -1, 0);
+  const onFar = pick(1100, [-200, 200, -215, 150], (x, z) => (Math.abs(x - 2) > 56 || Math.abs(z + 4) > 56) && fbm(x * 0.03, z * 0.03) > 0.42, 0.8, 1.5)
+    .flatMap(([x, z, k]): Spot[] => { ray.set(new Vector3(x, 200, z), down); const hit = ray.intersectObject(far)[0]; return hit ? [[x, z, k, hit.point.y - 0.2]] : []; });
+  scatter([farPine(), farPine(), farPine()], onFar, { shadow: false });
+
+  const shoreRocks = pick(80, [-40, 34, -34, 22], (x, z) => { const d = lakeShape(x, z); return d > 0.93 && d < 1.07 && Math.hypot(x - 8, z - 1.5) > 4; }, 0.18, 0.75);
+  const fieldRocks = pick(34, [-50, 50, -45, 40], (x, z) => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 0.8), 0.15, 0.6);
+  scatter([rock(), rock(), rock()], [...shoreRocks, ...fieldRocks]);
+  for (const [x, z, k] of [...shoreRocks, ...fieldRocks]) if (k > 0.35) colliders.addCircle(x, z, k * 1.05);
+  scatter([bush(), bush(), bush()], pick(70, [-46, 48, -34, 40], (x, z) => lakeShape(x, z) > 1.14 && clearOfPlaces(x, z, 0.6) && fbm(x * 0.11 + 7, z * 0.11) > 0.52, 0.6, 1.3));
+
+  const meadow = (x: number, z: number): boolean => lakeShape(x, z) > 1.09 && clearOfPlaces(x, z, -0.1);
+  scatter([tuft(0.42, 0.022, 11, PAL.grassA, 0.24), tuft(0.36, 0.022, 11, PAL.grassDry, 0.24), tuft(0.5, 0.02, 9, PAL.leafB, 0.22), tuft(0.3, 0.024, 12, PAL.grassB, 0.26)],
+    pick(15000, [-40, 48, -34, 40], (x, z) => meadow(x, z) && fbm(x * 0.16, z * 0.16) > 0.33, 0.55, 1.25), { grass: true, shadow: false, detail: true });
+  scatter([flower(PAL.cream), flower(PAL.leafWarm), flower(PAL.canvasCloth)], pick(520, [-34, 44, -26, 34], (x, z) => meadow(x, z) && fbm(x * 0.2 + 20, z * 0.2) > 0.56, 0.8, 1.3), { grass: true, shadow: false, detail: true });
+  scatter([tuft(1.5, 0.018, 12, PAL.leafA, 0.2), tuft(1.75, 0.018, 11, PAL.grassDry, 0.2)],
+    pick(620, [-38, 18, -28, 18], (x, z) => { const d = lakeShape(x, z); return d > 0.93 && d < 1.03 && fbm(x * 0.2, z * 0.2) > 0.48 && Math.hypot(x - 7, z - 1.5) > 2.6; }, 0.6, 1.05), { grass: true, shadow: false });
+  scatter([tuft(1.1, 0.02, 12, PAL.grassDry, 0.25)], pick(90, [25, 36, -10, -2], (x, z) => { const q = pondShape(x, z); return q > 0.45 && q < 1.05; }, 0.6, 1.1), { grass: true, shadow: false });
+
+  return { wind, windStrength, setGrassDensity(share) { for (const { mesh, full } of grassMeshes) mesh.count = Math.round(full * share); } };
+}

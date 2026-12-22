@@ -67,3 +67,35 @@ export interface EconomyDef {
   readonly calendar: { readonly daysPerSeason: number; readonly seasons: readonly Season[]; readonly realSecondsPerGameHour: number };
   readonly climateC: Readonly<Record<RegionId, Readonly<Record<Season, number>>>>;
 }
+
+export interface BiteProfile {
+  /** Peso relativo en el sorteo de especies, antes de hora, clima, profundidad y carnada. */
+  readonly weight: number;
+  readonly depthM: Range;
+  /** Horas de actividad. Si la primera es mayor, el tramo cruza la medianoche. */
+  readonly hours: Range;
+  readonly rain: number;
+  /** Fuerza de 0 a 1 de un ejemplar de tamaño medio. */
+  readonly strength: number;
+  readonly windowSeconds: number;
+}
+
+export interface FishingDef {
+  readonly bite: Readonly<Record<string, BiteProfile>>;
+  readonly wait: { readonly minSeconds: number; readonly maxSeconds: number };
+  readonly freshnessHours: number;
+  readonly backpackKg: number;
+  readonly villagePriceFactor: number;
+  readonly standHours: Range;
+}
+
+interface ItemBase {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly price: number;
+}
+export interface RodDef extends ItemBase { readonly kind: "rod"; readonly tier: number; readonly strength: number; readonly castM: number; readonly reelSpeed: number }
+export interface BackpackDef extends ItemBase { readonly kind: "backpack"; readonly tier: number; readonly capacityKg: number; readonly freshnessFactor: number }
+export interface BaitDef extends ItemBase { readonly kind: "bait"; readonly uses: number; readonly attracts: Readonly<Record<string, number>> }
+export type ItemDef = RodDef | BackpackDef | BaitDef;
