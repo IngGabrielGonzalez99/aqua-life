@@ -13,7 +13,7 @@ for (let s = 4; s < SPUR_LENGTH; s += 6) starts.push(alongSpur(s, 0));
 for (let x = 610; x < 742; x += 6) starts.push({ x, z: -30, yaw: Math.PI / 2 }, { x, z: -28, yaw: Math.PI / 2 });
 for (const [x, z] of [[658, -45], [658, -60], [658, -75], [680, -75], [702, -75], [702, -60], [702, -45], [625, -20], [635, -18], [630, -45], [624, -40], [638, -48], [24, -1], [20, 0], [16, 5], [30, 0], [309, 290], [306, 296], [311, 300], [308, 303], [313, 292]]) starts.push(...Array.from({ length: 5 }, () => ({ x, z })));
 
-const game = await openGame({ port: 4560 + Math.max(0, WHEELS.indexOf(only)) });
+const game = await openGame({ port: 4561 + WHEELS.indexOf(only) });
 await game.page.click(".cover button"); await game.step(0.3); await guard(game);
 await openEmpire(game, { canals: 4, edit: (s) => { s.travel.owned = Object.fromEntries(WHEELS.map((v, i) => [v, vehicle(i % 2 ? "highlands" : "valley")])); } });
 await game.step(0.5);

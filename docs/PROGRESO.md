@@ -1,5 +1,18 @@
 # Progreso
 
+## Mejora: peces legendarios y revisión de rutas (pedida por Gabriel el 2026-12-23, pendiente de su opinión)
+
+- **Legendarios:** La Abuela, Don Goyo y El Machete en el lago; La Catrina y Tonatiuh en la laguna de la sierra. Cada uno tiene quien cuenta su historia, hora, clima y carnada. Se ve su sombra, asoma el lomo, desprecia la carnada equivocada, pelea hasta el final, se suelta, deja premio y vuelve más pesado a los doce días.
+- **Fallas de rutas encontradas y corregidas:**
+  - A pie se caía y se atoraba al entrar al puente desde la ciudad: el terreno no llegaba al borde.
+  - Un vehículo que metía la punta en el agua o en un talud podía quedar atrapado sin remedio. Pasaba en 4 a 12 de cada 100 recorridos sin cuidado.
+  - En el valle, los camiones salían de su lugar con varias maniobras y el refrigerado casi no cabía de regreso. La fila se movió y se abrió.
+  - Los choferes atravesaban el tablón de personal en las dos granjas y, en el valle, la orilla del lago.
+  - Al bajar de un camión, la cámara quedaba pegada a la cabeza.
+- **Red de seguridad:** si un vehículo lleva unos segundos acelerando sin moverse, F lo devuelve gratis al camino.
+- **Pruebas:** `legends.mjs`, `routes.mjs` (a pie, seis vehículos, autobús, capital y choferes) y `traps.mjs` (cientos de recorridos sin cuidado por vehículo). Los 22 recorridos anteriores siguen pasando.
+- **Límite conocido:** menos de 1 de cada 100 recorridos sin cuidado termina en un rincón del que cuesta salir a pura maniobra. Para eso está F.
+
 ## Fase 7: pulido profesional (entregada el 2026-12-23, pendiente de validar)
 
 1. **Desarrollado**

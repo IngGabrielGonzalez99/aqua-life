@@ -84,3 +84,9 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 74. **El respaldo va cuatro minutos atrás.** Si se renovara en cada guardado, un daño llegaría a los dos. Sin espacio, el respaldo se sacrifica antes que la partida.
 75. **Al cambiar una tecla ocupada, las dos acciones se intercambian.** Así ninguna se queda sin tecla. Esc, Espacio, números y flechas son fijos.
 76. **Asfixia aparte del estrés.** Por debajo del mínimo de la especie muere hasta 90 % del lote al día, según lo que falte. Entre el mínimo y lo cómodo todo sigue igual.
+77. **Los legendarios son datos aparte de las especies.** Viven en `legends.json`: no se crían, no se venden y no alteran la economía ni las probabilidades de la pesca normal.
+78. **Su aparición depende de la partida y del día, no del azar general.** Así no cambia el resto de la simulación. La vista dice junto a cuál cayó el lance; las reglas deciden si pica.
+79. **Un vehículo solo se detiene si el movimiento empeora su situación.** Antes se anulaba todo movimiento con una punta mal puesta, y no se podía ni salir. Los taludes cuentan igual de subida que de bajada.
+80. **Volver al camino con F es gratis; la grúa se sigue cobrando.** Atorarse es culpa del juego, quedarse sin gasolina es del jugador.
+81. **El claro del monte y la fila de camiones son datos distintos.** Mover la fila no cambia de lugar el resto de la vegetación.
+82. **La laguna tapa más el fondo.** Las sombras de los pinos parecían peces y confundían con la del legendario.

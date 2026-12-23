@@ -97,6 +97,8 @@ Se contrata en el tablón junto al puesto de doña Meche. Hay tres turnos (maña
 
 El juego tiene nueve especies: cuatro se crían y cinco solo se pescan. Los rangos de agua toman como referencia guías reales; los tiempos están comprimidos para que se jueguen bien.
 
+Además hay cinco peces legendarios, únicos y con nombre: La Abuela, Don Goyo y El Machete en el lago, La Catrina y Tonatiuh en la laguna de la sierra. La gente cuenta dónde, a qué hora, con qué clima y con qué carnada salen. No se venden: se sueltan, dejan un premio de $1,200 a $5,500 y vuelven más pesados.
+
 | Especie de cría | Días a cosecha | Talla (g) | Mayoreo ($/kg) | Menudeo ($/kg) | Alimento por kg ganado (kg) | Temperatura ideal (°C) | Oxígeno cómodo (mg/L) | Densidad máxima (peces/m²) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Tilapia | 9 | 500 | 48 | 66 | 1.6 | 26 a 32 | 4 | 3 |

@@ -47,8 +47,8 @@ const report = await page.evaluate(async (seedIn) => {
   }
   return { actions, clicks, saves, day: aqua.sim.snapshot().date.day, panels: [...seen], faults };
 }, seed);
-// Cada partida guardada a media acción tiene que abrir igual a como se dejó
-for (const { save, seen } of report.saves.splice(0)) { report.opened = (report.opened ?? 0) + 1; const change = difference(JSON.parse(JSON.stringify(createSimulation({ save: JSON.parse(save) }).snapshot())), JSON.parse(seen)); if (change) report.faults.push(`al abrir la partida cambia ${change}`); }
+// Cada partida guardada a media acción tiene que abrir igual a como se dejó, salvo la línea en el agua, que se recoge
+for (const { save, seen } of report.saves.splice(0)) { report.opened = (report.opened ?? 0) + 1; const change = difference(JSON.parse(JSON.stringify(createSimulation({ save: JSON.parse(save) }).snapshot())), { ...JSON.parse(seen), fishing: { phase: "idle" } }); if (change) report.faults.push(`al abrir la partida cambia ${change}`); }
 report.faults = [...new Set(report.faults)].slice(0, 12);
 console.log(JSON.stringify(report)); console.log(game.problems.slice(0, 6));
 await game.close();
