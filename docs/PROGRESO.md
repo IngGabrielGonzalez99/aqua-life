@@ -11,7 +11,7 @@
    - **Controles:** mando de consola y teclas configurables, los dos prometidos en el documento de diseño.
    - **Economía:** un lote por debajo de su oxígeno mínimo ahora se asfixia. Se avisa en pantalla.
 2. **Operativo:** todo lo anterior. Las partidas de todas las fases se abren.
-3. **Pruebas:** 182 automáticas, 22 recorridos en Chrome (el nuevo juega con un mando simulado), ocho partidas de un jugador al azar que aprieta de todo (`tools/playtest/monkey.mjs`) y medición de la música (`tools/playtest/music.mjs`). Simulación económica antes y después: sin cambios apreciables para quien cuida su granja.
+3. **Pruebas:** 182 automáticas, 22 recorridos en Chrome (el nuevo juega con un mando simulado), diez partidas de un jugador al azar que aprieta de todo (`tools/playtest/monkey.mjs`) y medición de la música (`tools/playtest/music.mjs`). Simulación económica antes y después: sin cambios apreciables para quien cuida su granja.
 4. **Errores encontrados y corregidos:** las sombras de la mañana y el atardecer quedaban casi negras; las notas agudas de la guitarra desafinaban; la notificación de asfixia no existía; un error al dibujar dejaba la pantalla congelada sin aviso; el primer trazo de los charcos parecía nieve.
 5. **Pendiente:**
    - Medir cuadros por segundo en la computadora de Gabriel (Esc, Opciones, Cuadros por segundo). Aquí no hay tarjeta gráfica.
