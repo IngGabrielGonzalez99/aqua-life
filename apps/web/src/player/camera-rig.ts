@@ -58,8 +58,11 @@ export class CameraRig {
     // En vertical va más lento para absorber los escalones
     this.#focus.set(damp(this.#focus.x, goal.x, quick, dt), damp(this.#focus.y, goal.y, f.follow ? 12 : 7, dt), damp(this.#focus.z, goal.z, quick, dt));
     this.#fov = damp(this.#fov, f.fov, 5, dt);
-    this.#shoulder = damp(this.#shoulder, f.shoulder, 5, dt);
-    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    // Junto a una pared o un camión, la cámara se asoma por el hombro libre
+    const open = (side: number): boolean => [0.3, 1.6, 2.8].every((d) => !this.#colliders.blocksView(this.#focus.x - cy * side * 1.3 - sy * d, this.#focus.y + 0.2, this.#focus.z + sy * side * 1.3 - cy * d));
+    this.#shoulder = damp(this.#shoulder, f.forced || f.shoulder === 0 || open(f.shoulder) || !open(-f.shoulder) ? f.shoulder : -f.shoulder, 5, dt);
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const pivot = this.#focus.clone().add(new Vector3(-cy * this.#shoulder, 0, sy * this.#shoulder)), back = new Vector3(-sy * cp, sp, -cy * cp);
     const wanted = f.distance * (f.forced ? 1 : this.zoom);
     let free = wanted;

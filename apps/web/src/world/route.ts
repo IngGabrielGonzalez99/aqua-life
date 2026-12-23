@@ -138,7 +138,7 @@ export function eastHeight(valley: number, x: number, z: number, wobble: (x: num
   const river = riverDistance(x, z);
   if (river < 34) h = lerp(RIVER.bed, h, smoothstep(river, 3.5, 32));
   const road = roadAt(x, z);
-  if (road.d < 50) h = lerp(road.y, h, 1 - (1 - smoothstep(road.d, 4.8, 48)) * smoothstep(road.s, 6, 34) * smoothstep(river, 9, 17));
+  if (road.d < 50) h = lerp(road.y, h, 1 - (1 - smoothstep(road.d, 4.8, 48)) * smoothstep(road.s, 6, 34) * smoothstep(river, 8, 12));
   if (z > 36 && x > 230) h = highlandHeight(h, x, z, wobble);
   const outside = cityDistance(x, z);
   if (outside < 26) h = lerp(CITY.y, h, smoothstep(outside, 0, 26));

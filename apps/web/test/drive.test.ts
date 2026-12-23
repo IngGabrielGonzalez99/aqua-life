@@ -35,6 +35,23 @@ describe("carretera", () => {
   it("termina en la calle principal", () => { const end = alongRoad(ROAD_LENGTH); expect(inCity(end.x, end.z) && inStreet(end.x, end.z)).toBe(true); });
 });
 
+describe("sin quedarse atrapado", () => {
+  it("el terreno llega a los dos extremos del puente", () => {
+    for (const side of [-1, 1]) { const x = BRIDGE.x + side * (BRIDGE.halfLength + 0.5); expect(Math.abs(groundHeight(x, BRIDGE.z) - BRIDGE.y)).toBeLessThan(0.3); }
+  });
+  for (const id of ["bicycle", "pickup", "truck"]) it(`${id} sale en reversa de la orilla del río y del lago`, () => {
+    for (const [x, z, yaw] of [[482, -80, Math.PI / 2], [18, -1, -Math.PI / 2], [18, 1, -2.2]] as const) {
+      const { drive } = setup(id);
+      drive.place(x, z, yaw);
+      // A fondo contra la orilla, con volantazos, y luego de reversa
+      for (let t = 0; t < 9; t += 1 / 30) drive.update(1 / 30, { throttle: 1, steer: Math.sin(t * 2), handbrake: false }, FRESH, "running");
+      const from = { x: drive.x, z: drive.z };
+      for (let t = 0; t < 6; t += 1 / 30) drive.update(1 / 30, { throttle: -1, steer: 0, handbrake: false }, FRESH, "running");
+      expect(Math.hypot(drive.x - from.x, drive.z - from.z)).toBeGreaterThan(3);
+    }
+  });
+});
+
 describe("manejo", () => {
   for (const [id, atLeast, atMost] of [["bicycle", 85, 160], ["motorcycle", 35, 70], ["pickup", 30, 70]] as const) it(`${id} va y vuelve por la carretera sin salirse ni golpearse`, () => {
     const { def, drive } = setup(id);

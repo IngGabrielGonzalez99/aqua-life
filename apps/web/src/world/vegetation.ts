@@ -3,7 +3,7 @@ import type { Mesh } from "three";
 import { cylinder, jitter, matteMaterial, merge, paint, rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import { finish } from "../render/surface.ts";
-import { fbm, groundHeight, COLD_ROOM, HOUSE, lakeShape, nearestSite, pathDistance, PLANT, SHED, SILO, SITES, siteShape, STAND, TRUCK, TRUCK_ROW, YARD } from "./heightfield.ts";
+import { CLEARING, fbm, groundHeight, COLD_ROOM, HOUSE, inTruckRow, lakeShape, nearestSite, pathDistance, PLANT, SHED, SILO, SITES, siteShape, STAND, TRUCK, YARD } from "./heightfield.ts";
 import type { Site } from "./heightfield.ts";
 import { coveredByFine } from "./east-terrain.ts";
 import { roadAt } from "./route.ts";
@@ -163,11 +163,13 @@ export function createVegetation(scene: Object3D, far: Mesh, colliders: Collider
     return out;
   }
   const clearOfPlaces = (x: number, z: number, margin: number): boolean =>
-    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && nearestSite(x, z).shape > (margin < 0 ? 0 : 1.4) && siteShape(SITES[0] as Site, x, z) > 1.3 && Math.hypot(x - SHED.x, z - SHED.z) > 2.6 + margin && Math.hypot(x - COLD_ROOM.x, z - COLD_ROOM.z) > 3 + margin && Math.hypot(x - PLANT.x, z - PLANT.z) > 6.8 + margin && Math.hypot((x - TRUCK_ROW.x) / 1.5, z - TRUCK_ROW.z) > 4 + margin && Math.hypot(x - SILO.x, z - SILO.z) > 1.8 + margin && Math.hypot(x - TRUCK.x, z - TRUCK.z) > 2.6 + margin && !(x > 1 && x < 48 && pathDistance(x, z) < 1.3 + margin) && roadAt(x, z).d > 3.4 + margin && Math.hypot((x - YARD.x) / 1.4, z - YARD.z) > 3.4 + margin;
+    Math.hypot(x - HOUSE.x, z - HOUSE.z) > 5.5 + margin && Math.hypot(x - STAND.x, z - STAND.z) > 3 + margin && nearestSite(x, z).shape > (margin < 0 ? 0 : 1.4) && siteShape(SITES[0] as Site, x, z) > 1.3 && Math.hypot(x - SHED.x, z - SHED.z) > 2.6 + margin && Math.hypot(x - COLD_ROOM.x, z - COLD_ROOM.z) > 3 + margin && Math.hypot(x - PLANT.x, z - PLANT.z) > 6.8 + margin && Math.hypot((x - CLEARING.x) / 1.5, z - CLEARING.z) > 4 + margin && Math.hypot(x - SILO.x, z - SILO.z) > 1.8 + margin && Math.hypot(x - TRUCK.x, z - TRUCK.z) > 2.6 + margin && !(x > 1 && x < 48 && pathDistance(x, z) < 1.3 + margin) && roadAt(x, z).d > 3.4 + margin && Math.hypot((x - YARD.x) / 1.4, z - YARD.z) > 3.4 + margin;
   const forTrees = (x: number, z: number): boolean => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 1.6) && Math.hypot(x - 24, (z + 5) * 1.2) > 15 && Math.hypot(x - 10, z - 1) > 7;
 
+  const offRow = (s: readonly (number | undefined)[]): boolean => !inTruckRow(s[0] ?? 0, s[1] ?? 0, 1);
+
   const pines = pick(190, [-54, 58, -60, 50], (x, z) => forTrees(x, z) && (z < -16 || z > 24 || x < -34 || x > 44) && fbm(x * 0.06, z * 0.06) > 0.4, 0.8, 1.25, 1.8);
-  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [30.6, -18.4, 1.2], [46.5, 8.5, 1.1], [12.6, 17.2, 1]] satisfies Spot[];
+  const leafy = [...pick(52, [-50, 52, -36, 44], (x, z) => forTrees(x, z), 0.75, 1.2, 4), [13.2, -17.8, 1.1], [30.6, -18.4, 1.2], [46.5, 8.5, 1.1], [12.6, 17.2, 1]].filter(offRow) as Spot[];
   scatter(Array.from({ length: 5 }, pine), pines, { cell: TREE_CELL });
   scatter([PAL.leafA, PAL.leafB, PAL.leafA, PAL.leafWarm].map(broadleaf), leafy, { cell: TREE_CELL });
   for (const [x, z, k] of pines) colliders.addCircle(x, z, 0.35 * k, 1.6 * k);
@@ -179,10 +181,10 @@ export function createVegetation(scene: Object3D, far: Mesh, colliders: Collider
   scatter([farPine(), farPine(), farPine()], onFar, { shadow: false, cell: 190 });
 
   const shoreRocks = pick(80, [-40, 34, -34, 22], (x, z) => { const d = lakeShape(x, z); return d > 0.93 && d < 1.07 && Math.hypot(x - 8, z - 1.5) > 4; }, 0.18, 0.75);
-  const fieldRocks = pick(34, [-50, 50, -45, 40], (x, z) => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 0.8), 0.15, 0.6);
+  const fieldRocks = pick(34, [-50, 50, -45, 40], (x, z) => lakeShape(x, z) > 1.15 && clearOfPlaces(x, z, 0.8), 0.15, 0.6).filter(offRow);
   scatter([rock(), rock(), rock()], [...shoreRocks, ...fieldRocks]);
   for (const [x, z, k] of [...shoreRocks, ...fieldRocks]) if (k > 0.35) colliders.addCircle(x, z, k * 1.05);
-  scatter([bush(), bush(), bush()], pick(70, [-46, 48, -34, 40], (x, z) => lakeShape(x, z) > 1.14 && clearOfPlaces(x, z, 0.6) && fbm(x * 0.11 + 7, z * 0.11) > 0.52, 0.6, 1.3));
+  scatter([bush(), bush(), bush()], pick(70, [-46, 48, -34, 40], (x, z) => lakeShape(x, z) > 1.14 && clearOfPlaces(x, z, 0.6) && fbm(x * 0.11 + 7, z * 0.11) > 0.52, 0.6, 1.3).filter(offRow));
 
   const meadow = (x: number, z: number): boolean => lakeShape(x, z) > 1.09 && clearOfPlaces(x, z, -0.1);
   lawn([{ color: PAL.grassA, height: 0.42 }, { color: PAL.grassDry, height: 0.36 }, { color: PAL.leafB, height: 0.5 }, { color: PAL.grassB, height: 0.3 }],

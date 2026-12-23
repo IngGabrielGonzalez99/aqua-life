@@ -38,6 +38,7 @@ import type { Buildings } from "../world/buildings.ts";
 import { Colliders } from "../world/colliders.ts";
 import { fryBagModel, kitCaseModel, sackGeometry } from "../world/farm-models.ts";
 import { Fleet } from "../vehicles/fleet.ts";
+import { backOnRoad } from "../vehicles/rescue.ts";
 import { isTruck } from "../vehicles/trucks.ts";
 import { EastWorld, VALLEY_STOP } from "../world/east.ts";
 import { SierraWorld } from "../world/sierra.ts";
@@ -72,7 +73,7 @@ const CAUSES: Readonly<Record<DeathCause, string>> = { hunger: "de hambre", oxyg
 const TOSS_SECONDS = 0.95, TOSS_RELEASE = 0.55, HANDFULS = 2;
 
 /** Tramo de viaje que se reporta de una vez a las reglas, en kilómetros. */
-const LEG_KM = 0.03, STALL_SECONDS = 2.2, LAKE_IN_SIGHT = 115, VALLEY_IN_SIGHT = 310;
+const LEG_KM = 0.03, STALL_SECONDS = 2.2, JAM_SECONDS = 3.5, JAM_METRES = 1, LAKE_IN_SIGHT = 115, VALLEY_IN_SIGHT = 310;
 /** Hasta dónde se sigue dibujando la granja en la que no se está, y cada cuánto se pone al día. */
 const FARM_IN_SIGHT = 190, FAR_REFRESH_SECONDS = 1.5;
 /** Mejora que procesa la cosecha de cada granja. */
@@ -113,6 +114,8 @@ export class Game {
   #farRefresh = 0;
   #riding: string | null = null;
   #stalled = 0;
+  /** Desde dónde lleva rato acelerando sin moverse, y cuánto. */
+  #jam = { x: 0, z: 0, seconds: 0 };
   #bumpClock = 0;
   #skidClock = 0;
   /** Tienda abierta: decide qué vehículo de afuera cuenta. */
@@ -158,6 +161,7 @@ export class Game {
   #farmOf(siteId: string): FarmScene { return this.#farms[pondIn(this.sim.snapshot(), siteId)?.region ?? "valley"]; }
   get crewScene(): CrewScene { return this.#crew; }
   get fleet(): Fleet { return this.#fleet; }
+  get colliders(): Colliders { return this.#colliders; }
   deckOf(siteId: string): ReturnType<FarmScene["deckOf"]> { return this.#farmOf(siteId).deckOf(siteId); }
   get spots(): EastWorld["spots"] { return this.#east.spots; }
   get buyerSpot(): typeof BUYER_SPOT { return BUYER_SPOT; }
@@ -528,6 +532,7 @@ export class Game {
     if (at) { drive.place(at.x, at.z, at.yaw); this.rig.yaw = at.yaw; }
     this.#riding = id;
     this.#stalled = 0;
+    this.#jam = { x: drive.x, z: drive.z, seconds: 0 };
     this.player.carry(drive.x, drive.y, drive.z, drive.yaw);
     if (at) this.rig.snap(this.player.position, 1.6, 6);
   }
@@ -562,6 +567,8 @@ export class Game {
     const drive = this.#fleet.step(playing ? dt : 0, view, input, engine);
     if (!drive) return;
     this.player.carry(drive.x, drive.y, drive.z, drive.yaw);
+    if (Math.hypot(drive.x - this.#jam.x, drive.z - this.#jam.z) > JAM_METRES) this.#jam = { x: drive.x, z: drive.z, seconds: 0 };
+    else if (input.throttle !== 0 && engine === "running") this.#jam.seconds += dt;
     this.#bumpClock -= dt; this.#skidClock -= dt;
     if (drive.impact > 2.2 && this.#bumpClock <= 0) {
       this.#bumpClock = 0.5;
@@ -571,6 +578,15 @@ export class Game {
     if (this.#skidClock <= 0 && drive.surface === "paved" && Math.abs(drive.speed) > 7 && (input.handbrake || (Math.abs(drive.steer) > 0.92 && Math.abs(drive.speed) > drive.topSpeed * 0.75)) && playing && view.id !== "bicycle") { this.#skidClock = 0.17; this.#audio.skid(); }
     this.#reportTravel();
     this.#audio.drive(dt, playing ? { id: view.id, speed: drive.speed, top: drive.topSpeed, throttle: Math.abs(input.throttle), running: engine === "running", rough: Math.max(0, 0.35 - view.condition) / 0.35, loose: drive.surface !== "paved" } : null);
+  }
+
+  get #jammed(): boolean { return this.#riding !== null && this.#jam.seconds > JAM_SECONDS; }
+  /** Atorado sin remedio: vuelve al punto libre más cercano del camino, sin cobrar nada. */
+  async #backToRoad(): Promise<void> {
+    const id = this.#riding, drive = id === null ? null : this.#fleet.drive(id), spot = drive && backOnRoad(drive);
+    if (id === null || !drive) return;
+    if (!spot) { this.#audio.refuse(); this.#hud.notify("Aquí no hay camino cerca. Pide la grúa en la libreta, en Vehículos", 3.4); return; }
+    await this.#fade(() => { if (this.#riding === id) this.#mount(id, spot); }, "De vuelta al camino");
   }
 
   /** Oscurece, hace algo y vuelve: autobús, grúa. */
@@ -716,7 +732,7 @@ export class Game {
       case "bag": this.#openPanel("notebook", "pack"); break;
       case "feed": {
         const stop = this.#riding === null ? this.#busStop() : null;
-        if (stop?.[1]) this.#bus(stop[1]); else if (this.#riding === null) this.#quickFeed(s); else if (this.#atPump()) this.#openShop("fuel"); else if (this.#atRoadEnd()) this.#openShop("capital");
+        if (stop?.[1]) this.#bus(stop[1]); else if (this.#riding === null) this.#quickFeed(s); else if (this.#jammed) void this.#backToRoad(); else if (this.#atPump()) this.#openShop("fuel"); else if (this.#atRoadEnd()) this.#openShop("capital");
         break;
       }
       case "horn": if (this.#riding !== null) this.#audio.horn(this.#riding); break;
@@ -1028,6 +1044,7 @@ export class Game {
     if (this.fishing.busy) return this.fishing.aiming ? [{ key: "Q", text: "Cancelar" }] : [];
     if (this.#toss) return [];
     if (this.#riding !== null) {
+      if (this.#jammed) return [{ key: "F", text: "Atorado: volver al camino" }, { key: "E", text: "Bajar" }];
       const v = this.#vehicle(this.#riding), drive = this.#fleet.drive(this.#riding), still = Math.abs(drive?.speed ?? 0) < 1.6;
       if (this.#atPump() && v && v.tankL > 0) return [{ key: "F", text: s.travel.fuelOpen ? "Cargar gasolina" : `La gasolinera abre a las ${city.fuelHours[0]}:00` }, { key: "E", text: "Bajar" }];
       if (this.#atRoadEnd() && v) return [{ key: "F", text: v.longHaul ? "Salir a la capital" : "A la capital solo llegan los camiones" }, { key: "E", text: "Bajar" }];

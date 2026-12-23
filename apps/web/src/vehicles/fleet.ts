@@ -117,8 +117,9 @@ export class Fleet {
   exit(id: string): Vector3 {
     const u = this.#units.get(id);
     if (!u) return new Vector3();
-    const { drive } = u, out = u.def.handling.widthM / 2 + 0.62;
-    for (const [side, along] of [[1, 0.2], [-1, 0.2], [1, -1], [-1, -1], [0, -(u.def.handling.lengthM / 2 + 0.7)], [0, u.def.handling.lengthM / 2 + 0.7]] as const) {
+    const { drive } = u, out = u.def.handling.widthM / 2 + 0.62, wide = (out + 0.4) / out;
+    // Con un paso de más junto a los grandes, para que la caja no tape la vista
+    for (const [side, along] of [...(isLarge(id) ? [[wide, 0.2], [-wide, 0.2]] as const : []), [1, 0.2], [-1, 0.2], [1, -1], [-1, -1], [0, -(u.def.handling.lengthM / 2 + 0.7)], [0, u.def.handling.lengthM / 2 + 0.7]] as const) {
       const x = drive.x + Math.cos(drive.yaw) * out * side + Math.sin(drive.yaw) * along, z = drive.z - Math.sin(drive.yaw) * out * side + Math.cos(drive.yaw) * along, free = this.#colliders.push(x, z, 0.28);
       if (Math.hypot(free.x - x, free.z - z) < 0.05 && Math.abs(this.#colliders.floorAt(x, z, drive.y + 0.4) - drive.y) < 0.6 && !this.#colliders.blocksWheels(x, drive.y, z)) return new Vector3(x, 0, z);
     }

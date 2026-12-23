@@ -26,7 +26,7 @@ export const REGIONS: Readonly<Record<RegionId, RegionPlace>> = {
     id: "valley", center: { x: 24, z: 4 }, gate: { x: 44, z: 2, yaw: Math.PI / 2 }, board: { ...fromLocal(STAND, -4.7, 1.5), yaw: 0.28 },
     rest: [{ x: 22.9, z: -8.9, yaw: 0.4 }, { x: 24.4, z: -8.4, yaw: -0.5 }, { x: 28.9, z: -9.3, yaw: -0.4 }, { x: 21.6, z: -9.9, yaw: 0.9 }, { x: 29.8, z: -8, yaw: -1.4 }, { x: 25.6, z: -7.2, yaw: -2.6 }],
     paths: { x: 4, z: -25, cols: 68, rows: 94, cell: 0.7 },
-    homes: { bicycle: { x: 17.6, z: -7.7, yaw: 0.5 }, motorcycle: { x: 19.6, z: -7.3, yaw: 0.45 }, pickup: { x: 23.4, z: -5.9, yaw: 0.2 }, truck: { x: TRUCK_ROW.x - 3.5, z: TRUCK_ROW.z, yaw: Math.PI }, reefer: { ...TRUCK_ROW, yaw: Math.PI }, livehaul: { x: TRUCK_ROW.x + 3.5, z: TRUCK_ROW.z, yaw: Math.PI } },
+    homes: { bicycle: { x: 17.6, z: -7.7, yaw: 0.5 }, motorcycle: { x: 19.6, z: -7.3, yaw: 0.45 }, pickup: { x: 23.4, z: -5.9, yaw: 0.2 }, livehaul: { x: TRUCK_ROW.x - 4.3, z: TRUCK_ROW.z, yaw: Math.PI - 0.1 }, truck: { ...TRUCK_ROW, yaw: Math.PI + 0.1 }, reefer: { x: TRUCK_ROW.x + 4.3, z: TRUCK_ROW.z, yaw: Math.PI + 0.3 } },
     spare: { x: 21, z: -5, yaw: 0 },
   },
   highlands: {

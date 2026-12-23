@@ -43,7 +43,7 @@ const road = (side: number, back: boolean, from = 6, to = ROAD_LENGTH - 4): Knot
 const spur = (up: boolean): Knot[] => { const list: Knot[] = []; for (let s = 9; s < SPUR_LENGTH - 5; s += 8) { const p = alongSpur(s, up ? -1.15 : 1.15); list.push([p.x, p.z, DIRT]); } return up ? list : list.reverse(); };
 const FROM_VALLEY: readonly Knot[] = [[25.6, -0.5, 5], [31, -0.7, FARM], [36, -0.2, FARM]], TO_VALLEY: readonly Knot[] = [[36, -0.6, FARM], [30, -0.9, FARM], [25, -0.6, 4]];
 /** Vuelta en el patio de la otra granja: ahí sube cajas y deja costales. */
-const VALLEY_LOOP: readonly Knot[] = [[20, -0.7, 3], [16.9, 1.6, 2], [18.9, 5, 1.4], [21.2, 2.4, 2]], SIERRA_LOOP: readonly Knot[] = [[307.6, 289.5, 4], [303.6, 296.4, 2], [308, 302.6, 1.4], [312.4, 297, 2], [310.6, 289, 4]];
+const VALLEY_LOOP: readonly Knot[] = [[20, 0.3, 3], [16.4, 2.9, 2], [13.2, 5.9, 1.6], [14.2, 8.7, 1.4], [16.2, 7.4, 1.6], [17, 4, 2], [19.8, 0.7, 3]], SIERRA_LOOP: readonly Knot[] = [[308.6, 289.5, 4], [306.9, 295.2, 2], [309.4, 300.4, 1.4], [312.4, 296, 2], [310.6, 289, 4]];
 const INTO_TOWN: readonly Knot[] = [[648, -28.4, TOWN], [690, -28.4, TOWN], [728, -28.3, 7]], OUT_OF_TOWN: readonly Knot[] = [[712, -31.6, TOWN], [680, -31.6, TOWN], [648, -31.6, TOWN]];
 
 /** Ida y vuelta entre el patio de una granja y la ciudad, siempre por su carril. Puede pasar por la otra granja o seguir hasta la capital. */
@@ -52,17 +52,18 @@ export class HaulRoute {
   readonly #back: readonly Stop[];
   constructor(home: Pose, region: RegionId, detour: boolean, capital: boolean) {
     const ahead = (d: number, speed = 3): Knot => [home.x + Math.sin(home.yaw) * d, home.z + Math.cos(home.yaw) * d, speed], start: Knot = [home.x, home.z, 1.6], sierra = region === "highlands", across = home.z > 6 && !sierra;
-    const leave: Knot[] = sierra ? [start, ahead(4.5), [310.2, 291.5, 5]] : across ? [start, ahead(4), [21, 3.4, 3], [22.4, 0.4, 4], ...FROM_VALLEY] : [start, ahead(3), ...FROM_VALLEY];
+    const leave: Knot[] = sierra ? [start, ahead(7), [309.4, home.z - 6.4, 5]] : across ? [start, ahead(4), [7.6 + home.x * 0.48, 7.2, 3], [17, 3, 3], [20.6, 0.9, 4], ...FROM_VALLEY] : [start, ahead(3), ...FROM_VALLEY];
     // Al llegar a la carretera desde la sierra se toma hacia la ciudad, o hacia el valle si hay que pasar por allá
     const toRoad: Knot[] = sierra ? (detour ? [...spur(false), ...road(1, true, 6, JUNCTION - 8), ...TO_VALLEY, ...VALLEY_LOOP, ...FROM_VALLEY, ...road(-1, false)] : [...spur(false), ...road(-1, false, JUNCTION + 9)])
       : detour ? [...road(-1, false, 6, JUNCTION - 8), ...spur(true), ...SIERRA_LOOP, ...spur(false), ...road(-1, false, JUNCTION + 9)] : road(-1, false);
     const arrive: Knot[] = capital ? [[741, -28.3, 7]] : [[736, -28.6, 4], [739.2, -31, 3], [736.4, -33, 3], [UNLOADING.x, UNLOADING.z, 1.4]];
     this.#out = chain({ ...trace([...leave, ...toRoad, ...INTO_TOWN, ...arrive]), reverse: false });
     const depart: Knot[] = capital ? [[741, -31.6, 7]] : [[UNLOADING.x, UNLOADING.z, 1.6], [724, -32.4, 5]];
-    // De regreso se pasa de largo y se entra en reversa a su lugar
-    const past: Knot = sierra ? [309.6, home.z + 6.6, 1.4] : across ? [17.2, 0.4, 1.4] : [19.8, -0.6, 1.4], swing: Knot = sierra ? [311.4, home.z + 1.3, BACKING] : across ? [home.x - 0.6, 3.4, BACKING] : [22.4, -1, BACKING];
-    const inbound: Knot[] = sierra ? [...road(1, true, JUNCTION + 8), ...spur(true), [309, 293, 4]] : [...road(1, true), ...TO_VALLEY];
-    this.#back = chain({ ...trace([...depart, ...OUT_OF_TOWN, ...inbound, past]), reverse: false }, { ...trace([[past[0], past[1], BACKING], swing, ahead(2.4), [home.x, home.z, 1.2]], true), reverse: true });
+    // De regreso se pasa de largo y se entra en reversa a su lugar. El que duerme junto al lago no cabe de una: retrocede de más y avanza
+    const tight = across && home.x < 12, past: readonly Knot[] = sierra ? [[309.6, home.z + 6.6, 1.4]] : tight ? [[21.3, 1.6, 3], [17.6, 5, 2.4], [12, 9.8, 2], [5.2, 12.2, 1.4]] : across ? [[21.3, 1.4, 3], [18.2, 4.1, 2.4], [14.4, 7.2, 2], [home.x < 16 ? 9.4 : home.x - 6.2, home.x < 16 ? 9.4 : 8, 1.4]] : [[19.8, -0.6, 1.4]];
+    const [px, pz] = past.at(-1) as Knot, back: readonly Knot[] = sierra ? [[311.4, home.z + 1.3, BACKING], ahead(2.4)] : tight ? [[8, 13.9, BACKING], [9.9, 16.2, BACKING]] : across ? [[home.x - (home.x < 16 ? 1.9 : 2.6), home.x < 16 ? 9.6 : 9.2, BACKING], ahead(3.2)] : [[22.4, -1, BACKING], ahead(2.4)], end: Knot = [home.x, home.z, 1.2];
+    const inbound: Knot[] = sierra ? [...road(1, true, JUNCTION + 8), ...spur(true), [309, 293, 4]] : [...road(1, true), ...TO_VALLEY], deep: Knot = ahead(-2.4, 1.2);
+    this.#back = chain({ ...trace([...depart, ...OUT_OF_TOWN, ...inbound, ...past]), reverse: false }, { ...trace([[px, pz, BACKING], ...back, tight ? deep : end], true), reverse: true }, ...(tight ? [{ ...trace([deep, end]), reverse: false }] : []));
   }
 
   /** Dónde va a cierta parte del trayecto. */

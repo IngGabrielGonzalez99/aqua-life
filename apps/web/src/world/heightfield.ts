@@ -36,8 +36,11 @@ export const SILO = { x: 22.6, z: -20.2, yaw: 0.3 } as const;
 export const TRUCK = { x: 30.6, z: 3.1, yaw: 0.06 } as const;
 /** Sala de proceso, entre el potrero y el llano. */
 export const PLANT = { x: 37.2, z: 26.4, yaw: Math.PI - 0.1 } as const;
-/** Donde se estacionan los camiones, del otro lado de la vereda. */
-export const TRUCK_ROW = { x: 20.4, z: 12 } as const;
+/** Donde se estacionan los camiones, del otro lado de la vereda: con siete metros libres al frente para salir de una vez. */
+export const TRUCK_ROW = { x: 14.9, z: 15 } as const;
+/** Claro donde nunca crece nada alto. No se mueve con la fila: así el resto del monte conserva su lugar. */
+export const CLEARING = { x: 20.4, z: 12 } as const;
+export const inTruckRow = (x: number, z: number, margin = 0): boolean => Math.hypot((x - TRUCK_ROW.x) / 1.6, z - TRUCK_ROW.z + 1.5) < 5 + margin;
 /** Patio frente a la casa donde se guardan los vehículos. */
 export const YARD = { x: 21, z: -5.6 } as const;
 export const WATER_LEVEL = 0;

@@ -63,6 +63,15 @@ export class Drive {
     this.#settle(Math.min(dt, 0.1));
   }
 
+  /** Cabe aquí sin tocar nada, con las ruedas en terreno firme. */
+  fits(x: number, z: number, yaw: number): boolean {
+    const reach = Math.max(0, (this.#def.lengthM - this.#def.widthM) / 2), y = this.y;
+    this.y = this.#ground.floorAt(x, z, Number.POSITIVE_INFINITY);
+    const free = this.#trouble(x, z, yaw, reach) === 0 && this.#overlap(x, z, yaw, reach) < 0.01;
+    this.y = y;
+    return free;
+  }
+
   get topSpeed(): number { return this.#top; }
   get kmh(): number { return Math.abs(this.speed) * 3.6; }
 
@@ -84,11 +93,15 @@ export class Drive {
     else if (throttle < 0) this.speed = Math.max(-reverse, this.speed - h.accel * 0.6 * on.grip * dt);
     else slow(on.drag + Math.abs(this.speed) * 0.09);
     // La pendiente ayuda o cuesta; parado, los frenos sostienen
-    if (Math.abs(this.speed) > 0.4) this.speed -= G * Math.sin(this.pitch) * (throttle > 0 ? 0.24 : 0.5) * dt;
+    if (Math.abs(this.speed) > 0.4) {
+      const slope = G * Math.sin(this.pitch), pulling = throttle !== 0 && !this.braking && !pushing;
+      // Con el motor empujando, ni la peor cuesta lo detiene del todo: sube despacio, también en reversa
+      this.speed -= (pulling && slope * throttle > 0 ? Math.sign(slope) * Math.min(Math.abs(slope) * 0.24, h.accel * 0.35 * on.grip) : slope * (throttle > 0 ? 0.24 : 0.5)) * dt;
+    }
     if (this.speed > this.#top * 1.12) slow(4);
 
     // Dirección: a más velocidad el agarre limita la curva
-    const v = Math.abs(this.speed), reach = clamp(input.steer, -1, 1);
+    const v = Math.abs(this.speed), reach = clamp(input.steer, -1, 1), heading = this.yaw;
     this.steer = damp(this.steer, reach, Math.abs(reach) < Math.abs(this.steer) ? 9 : 4.6, dt);
     const grip = h.grip * on.grip * (input.handbrake ? 0.8 : 1), radius = Math.max(h.turnRadiusM, (v * v) / grip), rate = (this.speed / radius) * this.steer;
     this.yaw += rate * dt;
@@ -97,13 +110,13 @@ export class Drive {
 
     const step = this.speed * dt, fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), ox = this.x, oz = this.z;
     this.x += fx * step; this.z += fz * step;
-    this.#collide(ox, oz, fx, fz);
+    this.#collide(ox, oz, heading, step, fx, fz);
     this.travelled += Math.hypot(this.x - ox, this.z - oz);
     if (this.surface === "field") this.offroad += Math.hypot(this.x - ox, this.z - oz);
     this.#settle(dt);
   }
 
-  #collide(ox: number, oz: number, fx: number, fz: number): void {
+  #collide(ox: number, oz: number, heading: number, step: number, fx: number, fz: number): void {
     const h = this.#def, ground = this.#ground, r = h.widthM / 2, reach = Math.max(0, h.lengthM / 2 - r);
     let mx = 0, mz = 0;
     for (const k of reach > 0.3 ? [reach, 0, -reach] : [0]) {
@@ -118,11 +131,37 @@ export class Drive {
       this.x += mx; this.z += mz;
       if (into > 0.05) { this.impact = Math.max(this.impact, Math.abs(this.speed) * into); this.speed *= into > 0.6 ? -0.12 : 1 - into * 0.6; }
     }
-    if ([reach, -reach].some((k) => ground.blocksWheels(this.x + fx * k, this.y, this.z + fz * k) || ground.floorAt(this.x + fx * k, this.z + fz * k, this.y + 0.3) - this.y > 0.75 + Math.abs(k) * 0.55)) {
-      this.x = ox; this.z = oz;
+    // Solo se detiene lo que empeora: así siempre se puede salir por donde se entró, aunque una punta haya quedado metida
+    const touched = mx !== 0 || mz !== 0;
+    const before = this.#trouble(ox, oz, heading, reach) + 1e-6, pinned = touched ? Math.max(0.03, this.#overlap(ox, oz, heading, reach)) : 0;
+    if (this.#trouble(this.x, this.z, this.yaw, reach) > before || (touched && this.#overlap(this.x, this.z, this.yaw, reach) > pinned)) {
+      // Entre dos obstáculos los empujones se pelean: si derecho sale, sale derecho
+      const sx = ox + Math.sin(heading) * step, sz = oz + Math.cos(heading) * step;
+      if (touched && this.#trouble(sx, sz, heading, reach) <= before && this.#overlap(sx, sz, heading, reach) <= pinned) { this.x = sx; this.z = sz; this.yaw = heading; return; }
+      this.x = ox; this.z = oz; this.yaw = heading;
       this.impact = Math.max(this.impact, Math.abs(this.speed) * 0.7);
       this.speed *= -0.2;
     }
+  }
+
+  /** Qué tan metidas están las puntas donde no deben: agua, fuera del terreno o un talud que no se trepa. Cuenta igual de bajada: si no, se caería a donde ya no hay regreso. */
+  #trouble(x: number, z: number, yaw: number, reach: number): number {
+    const ground = this.#ground, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    let wet = 0;
+    const [front, rear] = [reach, -reach].map((k) => {
+      const px = x + fx * k, pz = z + fz * k;
+      if (ground.blocksWheels(px, this.y, pz)) wet += 10;
+      return ground.floorAt(px, pz, this.y + 0.3);
+    }) as [number, number];
+    return wet + Math.max(0, Math.abs(front - rear) / 2 - 0.45 - reach * 0.6);
+  }
+
+  /** Metros que la carrocería sigue encima de un obstáculo después de que la empujaron: atravesada entre dos, crecería sin remedio. */
+  #overlap(x: number, z: number, yaw: number, reach: number): number {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    let sum = 0;
+    for (const k of reach > 0.3 ? [reach, 0, -reach] : [0]) { const px = x + fx * k, pz = z + fz * k, out = this.#ground.push(px, pz, this.#def.widthM / 2); sum += Math.hypot(out.x - px, out.z - pz); }
+    return sum;
   }
 
   /** Asienta las ruedas en el terreno: altura, cabeceo y, con cuatro ruedas, ladeo. */
