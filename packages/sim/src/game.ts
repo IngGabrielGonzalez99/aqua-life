@@ -20,6 +20,8 @@ import { rollFish } from "./fishing/bite.ts";
 import type { HookedFish } from "./fishing/bite.ts";
 import { startFight, stepFight } from "./fishing/fight.ts";
 import type { FightState } from "./fishing/fight.ts";
+import { addRod, heldItem, hold, isSlot, newBag, place, placeFree, prune } from "./inventory/bag.ts";
+import type { Bag } from "./inventory/bag.ts";
 import { ageCargo, canCarry, cargoKg, driveKm, gearKg, getVehicle, isAt, moveCrates, newTravel, newVehicle, serviceCents, travelView } from "./vehicles/vehicles.ts";
 import type { TravelState, VehicleState } from "./vehicles/vehicles.ts";
 import { airTemperature, rollWeather, WEATHER_BLOCK_HOURS } from "./world/weather.ts";
@@ -27,7 +29,7 @@ import type {
   CapitalQuote, CatchRecord, CatchStack, CommandError, Commands, CommerceView, DayAccount, DealView, FishingState, GameEvents, LostReason, MarketView, MoneyReason, SaleQuote, SaleShares, SaveFile, Simulation, TimeSpeed, Weather,
 } from "./contracts/simulation.ts";
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 const STEP_SECONDS = 1 / 30;
 /** Tope por llamada: si la pestaña estuvo dormida, el juego se pausa en vez de saltar horas. */
 const MAX_ADVANCE_SECONDS = 0.5;
@@ -51,12 +53,8 @@ interface GameState {
   speed: TimeSpeed;
   weather: Weather;
   moneyCents: number;
-  catch: CatchStack[];
+  bag: Bag;
   nextStackId: number;
-  rodId: string;
-  backpackId: string | null;
-  baits: Record<string, number>;
-  activeBait: string | null;
   log: Record<string, CatchRecord>;
   markets: Record<string, MarketSlot>;
   farm: FarmState;
@@ -75,7 +73,7 @@ interface GameState {
 function newState(seed: number): GameState {
   return {
     rng: seed, totalMinutes: START_MINUTE, speed: 1, weather: "clear", moneyCents: economy.startingMoney * 100,
-    catch: [], nextStackId: 1, rodId: "rod_basic", backpackId: null, baits: {}, activeBait: null, log: {}, markets: {}, farm: newFarm(), sierra: newFarm("highlands"), sierraCrew: newCrew(), travel: newTravel(), commerce: newCommerce(0), crew: newCrew(), rivalSales: [], accounts: [],
+    bag: newBag(), nextStackId: 1, log: {}, markets: {}, farm: newFarm(), sierra: newFarm("highlands"), sierraCrew: newCrew(), travel: newTravel(), commerce: newCommerce(0), crew: newCrew(), rivalSales: [], accounts: [],
     ledger: { earnedCents: 0, spentCents: 0, soldKg: 0, today: { day: 0, earnedCents: 0, spentCents: 0 } },
   };
 }
@@ -84,23 +82,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Las partidas anteriores a la versión 7 llevaban una sola caña y sus cosas sueltas. */
+function oldBag(old: Record<string, unknown>): unknown {
+  const bag = { ...newBag(), catch: old["catch"], backpackId: old["backpackId"], baits: old["baits"], activeBait: old["activeBait"] }, { rodId, farm } = old;
+  if (typeof rodId !== "string") throw new Error("Guardado dañado: rodId");
+  if (rodId !== bag.rodId) addRod(bag as Bag, rodId);
+  if (isRecord(farm) && isRecord(farm["equipment"]) && farm["equipment"]["test_kit"]) placeFree(bag as Bag, "test_kit");
+  return bag;
+}
+
+function checkBag(bag: Bag): void {
+  const text = (v: unknown): boolean => v === null || typeof v === "string", good = Array.isArray(bag.catch) && Array.isArray(bag.rods) && bag.rods.includes(bag.rodId) && Array.isArray(bag.bar) && bag.bar.every(text)
+    && isRecord(bag.baits) && text(bag.backpackId) && text(bag.activeBait) && (bag.held === null || isSlot(bag.held));
+  if (!good) throw new Error("Guardado dañado: bag");
+}
+
 /** Rechaza un guardado dañado antes de que contamine la partida. */
 function parseSave(save: SaveFile): GameState {
   const fresh = newState(0);
-  // La versión 1 es anterior a la granja, la 2 a los vehículos, la 3 al comercio, la 4 al personal y la 5 a la sierra: se añade lo que falta
+  // La versión 1 es anterior a la granja, la 2 a los vehículos, la 3 al comercio, la 4 al personal, la 5 a la sierra y la 6 al inventario: se añade lo que falta
   const old = isRecord(save.state) ? { ...(save.version < 2 ? { farm: newFarm() } : {}), ...(save.version < 3 ? { travel: newTravel() } : {}),
-    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}), ...(save.version < 5 ? { crew: newCrew() } : {}), ...(save.version < 6 ? { sierra: newFarm("highlands"), sierraCrew: newCrew() } : {}) } : {};
+    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}), ...(save.version < 5 ? { crew: newCrew() } : {}), ...(save.version < 6 ? { sierra: newFarm("highlands"), sierraCrew: newCrew() } : {}), ...(save.version < 7 ? { bag: oldBag(save.state) } : {}) } : {};
   const state = isRecord(save.state) ? { ...save.state, ...old } : save.state;
-  if (![1, 2, 3, 4, 5, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
+  if (![1, 2, 3, 4, 5, 6, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
   for (const key of Object.keys(fresh) as (keyof GameState)[]) {
     const expected = fresh[key];
     const actual = state[key];
-    const nullable = key === "backpackId" || key === "activeBait";
-    const valid = nullable ? actual === null || typeof actual === "string"
-      : typeof actual === typeof expected && Array.isArray(actual) === Array.isArray(expected) && actual !== null;
+    const valid = typeof actual === typeof expected && Array.isArray(actual) === Array.isArray(expected) && actual !== null;
     if (!valid || (typeof actual === "number" && !Number.isFinite(actual))) throw new Error(`Guardado dañado: ${key}`);
   }
   const clean = structuredCloneJson(state as unknown as GameState);
+  checkBag(clean.bag);
   if (save.version < 6) {
     // Campos que nacen con la segunda granja
     Object.assign(clean.farm, { region: "valley", batch: null, dryUntil: 0 });
@@ -132,20 +144,26 @@ export function createSimulation(options: { readonly seed: number } | { readonly
 
   const date = () => toCalendar(state.totalMinutes, economy.calendar);
   const rod = (): RodDef => {
-    const item = itemById.get(state.rodId);
-    if (item?.kind !== "rod") throw new Error(`Caña desconocida: ${state.rodId}`);
+    const item = itemById.get(state.bag.rodId);
+    if (item?.kind !== "rod") throw new Error(`Caña desconocida: ${state.bag.rodId}`);
     return item;
   };
+  const bestRod = (): RodDef => state.bag.rods.map((id) => itemById.get(id)).filter((item) => item?.kind === "rod").reduce((best, item) => (item.tier > best.tier ? item : best), rod());
+  /** Lo que puede ir en la barra: cañas propias, carnada que quede y el estuche del agua. */
+  const owns = (itemId: string): boolean => state.bag.rods.includes(itemId) || (state.bag.baits[itemId] ?? 0) > 0 || (itemId === "test_kit" && (state.farm.equipment[itemId] ?? 0) > 0);
+  const holdable = (itemId: string | null): boolean => itemId === null || itemById.get(itemId)?.kind !== "bait";
+  prune(state.bag, owns);
+  if (!holdable(heldItem(state.bag))) state.bag.held = null;
   const backpack = (): BackpackDef | null => {
-    const item = state.backpackId === null ? undefined : itemById.get(state.backpackId);
+    const item = state.bag.backpackId === null ? undefined : itemById.get(state.bag.backpackId);
     return item?.kind === "backpack" ? item : null;
   };
   const bait = (): BaitDef | null => {
-    const item = state.activeBait === null ? undefined : itemById.get(state.activeBait);
+    const item = state.bag.activeBait === null ? undefined : itemById.get(state.bag.activeBait);
     return item?.kind === "bait" ? item : null;
   };
   const capacityKg = (): number => backpack()?.capacityKg ?? fishingDef.backpackKg;
-  const usedKg = (): number => state.catch.reduce((sum, c) => sum + c.weightKg, 0);
+  const usedKg = (): number => state.bag.catch.reduce((sum, c) => sum + c.weightKg, 0);
   const standOpen = (): boolean => {
     const [open, close] = fishingDef.standHours;
     const { hour } = date();
@@ -214,7 +232,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (state.sierraCrew.workers.length > 0) stepCrew(state.sierraCrew, sierraHost, at, rng);
     }
     const life = fishingDef.freshnessHours * 60 * (backpack()?.freshnessFactor ?? 1);
-    if (state.catch.length > 0) state.catch = state.catch.map((c) => ({ ...c, freshness: Math.max(0, c.freshness - minutes / life) }));
+    if (state.bag.catch.length > 0) state.bag.catch = state.bag.catch.map((c) => ({ ...c, freshness: Math.max(0, c.freshness - minutes / life) }));
     if (Math.floor(before.hour / WEATHER_BLOCK_HOURS) !== Math.floor(after.hour / WEATHER_BLOCK_HOURS) || before.day !== after.day) {
       const weather = rollWeather(after.season, after.hour, rng);
       if (weather !== state.weather) { state.weather = weather; bus.emit("weather.changed", { weather }); }
@@ -362,11 +380,12 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   }
 
   function spendBait(): void {
-    if (state.activeBait === null) return;
-    const left = (state.baits[state.activeBait] ?? 0) - 1;
-    if (left > 0) { state.baits[state.activeBait] = left; return; }
-    state.baits = Object.fromEntries(Object.entries(state.baits).filter(([id]) => id !== state.activeBait));
-    state.activeBait = null;
+    if (state.bag.activeBait === null) return;
+    const left = (state.bag.baits[state.bag.activeBait] ?? 0) - 1;
+    if (left > 0) { state.bag.baits[state.bag.activeBait] = left; return; }
+    state.bag.baits = Object.fromEntries(Object.entries(state.bag.baits).filter(([id]) => id !== state.bag.activeBait));
+    state.bag.activeBait = null;
+    prune(state.bag, owns);
   }
 
   const fishingView = (): FishingState => {
@@ -400,7 +419,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     if (from === "farm") return state.farm.crates;
     if (from === "sierra") return state.sierra.crates;
     if (from !== "pack") return state.travel.owned[from]?.cargo.crates ?? [];
-    return state.catch.map((c) => ({ id: c.stackId, speciesId: c.speciesId, kg: c.weightKg, avgG: getSpecies(c.speciesId).farm?.harvestG ?? c.weightKg * 1000, freshness: c.freshness, sick: false }));
+    return state.bag.catch.map((c) => ({ id: c.stackId, speciesId: c.speciesId, kg: c.weightKg, avgG: getSpecies(c.speciesId).farm?.harvestG ?? c.weightKg * 1000, freshness: c.freshness, sick: false }));
   }
   /** Qué cajas se venden y cuáles se quedan. */
   function splitGoods(from: string, shares: SaleShares): { sold: Crate[]; left: Crate[] } {
@@ -475,20 +494,20 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   function buyItem(itemId: string, factor: number, store: (itemId: string) => void): Result<void, CommandError> {
     const item = itemById.get(itemId);
     if (item === undefined) return fail("unknown_id");
-    if (item.kind === "rod" && item.tier <= rod().tier) return fail("already_owned");
+    if (item.kind === "rod" && item.tier <= bestRod().tier) return fail("already_owned");
     if (item.kind === "backpack" && item.tier <= (backpack()?.tier ?? 0)) return fail("already_owned");
     if (item.kind === "equipment" && item.role === "kit" && state.farm.equipment[item.id]) return fail("already_owned");
     if (fishing.phase !== "idle") return fail("wrong_state");
     const cost = Math.round(item.price * factor) * 100;
     if (state.moneyCents < cost) return fail("not_enough_money");
     changeMoney(-cost, "purchase");
-    if (item.kind === "rod") state.rodId = item.id;
-    else if (item.kind === "backpack") state.backpackId = item.id;
-    else if (item.kind === "equipment" && item.role === "kit") state.farm.equipment = { ...state.farm.equipment, [item.id]: 1 };
+    if (item.kind === "rod") addRod(state.bag, item.id);
+    else if (item.kind === "backpack") state.bag.backpackId = item.id;
+    else if (item.kind === "equipment" && item.role === "kit") { state.farm.equipment = { ...state.farm.equipment, [item.id]: 1 }; placeFree(state.bag, item.id); }
     else if (item.kind === "equipment") store(item.id);
     else {
-      state.baits = { ...state.baits, [item.id]: (state.baits[item.id] ?? 0) + item.uses };
-      state.activeBait ??= item.id;
+      state.bag.baits = { ...state.bag.baits, [item.id]: (state.bag.baits[item.id] ?? 0) + item.uses };
+      state.bag.activeBait ??= item.id;
     }
     inventoryChanged();
     return ok(undefined);
@@ -539,6 +558,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (fishing.phase !== "idle") return fail("wrong_state");
       if (state.travel.driving !== null) return fail("wrong_state");
       if (state.farm.hands !== null) return fail("hands_full");
+      if (heldItem(state.bag) !== state.bag.rodId) return fail("no_rod");
       if (!(depthM > 0.2) || !(distanceM > 0) || distanceM > rod().castM + 1) return fail("not_available_here");
       if (state.speed > 1) state.speed = 1;
       const { minSeconds, maxSeconds } = fishingDef.wait;
@@ -565,7 +585,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const { fish } = fishing;
       if (keep) {
         if (usedKg() + fish.weightKg > capacityKg()) return fail("not_enough_space");
-        state.catch.push({ stackId: `c${state.nextStackId++}`, speciesId: fish.speciesId, weightKg: fish.weightKg, freshness: 1 });
+        state.bag.catch.push({ stackId: `c${state.nextStackId++}`, speciesId: fish.speciesId, weightKg: fish.weightKg, freshness: 1 });
         inventoryChanged();
       }
       fishing = { phase: "idle" };
@@ -577,25 +597,41 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       return ok(undefined);
     },
     "inventory.discard": ({ stackId }) => {
-      const index = state.catch.findIndex((c) => c.stackId === stackId);
+      const index = state.bag.catch.findIndex((c) => c.stackId === stackId);
       if (index < 0) return fail("unknown_id");
-      state.catch.splice(index, 1);
+      state.bag.catch.splice(index, 1);
       inventoryChanged();
       return ok(undefined);
     },
+    "inventory.hold": ({ slot }) => {
+      if (slot !== null && !isSlot(slot)) return fail("unknown_id");
+      if (fishing.phase !== "idle") return fail("wrong_state");
+      if (state.farm.hands !== null) return fail("hands_full");
+      // La carnada va al anzuelo, no a la mano
+      if (slot !== null && !holdable(state.bag.bar[slot] ?? null)) return fail("nothing_to_do");
+      hold(state.bag, slot);
+      return ok(undefined);
+    },
+    "inventory.arrange": ({ slot, itemId }) => {
+      if (!isSlot(slot) || (itemId !== null && !owns(itemId))) return fail("unknown_id");
+      if (fishing.phase !== "idle") return fail("wrong_state");
+      place(state.bag, slot, itemId);
+      if (!holdable(heldItem(state.bag))) hold(state.bag, null);
+      return ok(undefined);
+    },
     "inventory.useBait": ({ itemId }) => {
-      if (itemId !== null && !(state.baits[itemId] ?? 0)) return fail("unknown_id");
-      state.activeBait = itemId;
+      if (itemId !== null && !(state.bag.baits[itemId] ?? 0)) return fail("unknown_id");
+      state.bag.activeBait = itemId;
       return ok(undefined);
     },
     "shop.sellCatch": ({ stackIds }) => {
       if (!standOpen()) return fail("closed");
       const wanted = new Set(stackIds);
-      const stacks = state.catch.filter((c) => wanted.has(c.stackId));
+      const stacks = state.bag.catch.filter((c) => wanted.has(c.stackId));
       if (stacks.length === 0 || stacks.length !== wanted.size) return fail("unknown_id");
       const { cents, markets } = priceCatch(stacks);
       state.markets = markets;
-      state.catch = state.catch.filter((c) => !wanted.has(c.stackId));
+      state.bag.catch = state.bag.catch.filter((c) => !wanted.has(c.stackId));
       const kg = stacks.reduce((sum, c) => sum + c.weightKg, 0);
       state.ledger.soldKg += kg;
       changeMoney(cents, "sale", "pueblo", kg);
@@ -954,7 +990,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       state.markets = offer.markets;
       if (from === "farm") state.farm.crates = offer.left;
       else if (from === "sierra") state.sierra.crates = offer.left;
-      else if (from === "pack") { const kept = new Set(offer.left.map((c) => c.id)); state.catch = state.catch.filter((c) => kept.has(c.stackId)); inventoryChanged(); }
+      else if (from === "pack") { const kept = new Set(offer.left.map((c) => c.id)); state.bag.catch = state.bag.catch.filter((c) => kept.has(c.stackId)); inventoryChanged(); }
       else { const v = state.travel.owned[from]; if (v) v.cargo.crates = offer.left; }
       settleSale(offer.cents, offer.kg, buyerId);
       return ok(undefined);
@@ -1197,7 +1233,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     },
     quoteCatch(stackIds) {
       const wanted = new Set(stackIds);
-      return priceCatch(state.catch.filter((c) => wanted.has(c.stackId))).cents;
+      return priceCatch(state.bag.catch.filter((c) => wanted.has(c.stackId))).cents;
     },
     quoteSale(buyerId, from, shares): SaleQuote { const { cents, kg, refused } = offerFor(buyerId, from, shares); return { cents, kg, refused }; },
     quoteCapital(vehicleId, shares): CapitalQuote {
@@ -1213,8 +1249,8 @@ export function createSimulation(options: { readonly seed: number } | { readonly
         totalMinutes: state.totalMinutes, date: now, speed: state.speed, weather: state.weather,
         airTempC: airTemperature(economy.climateC.valley[now.season], now.hour + now.minute / 60, state.weather),
         moneyCents: state.moneyCents, standOpen: standOpen(),
-        inventory: { usedKg: usedKg(), capacityKg: capacityKg(), catch: state.catch },
-        gear: { rodId: state.rodId, backpackId: state.backpackId, baits: state.baits, activeBait: state.activeBait },
+        inventory: { usedKg: usedKg(), capacityKg: capacityKg(), catch: state.bag.catch },
+        gear: { rodId: state.bag.rodId, rods: state.bag.rods, bestRodId: bestRod().id, bar: state.bag.bar, held: state.bag.held, inHand: state.farm.hands === null ? heldItem(state.bag) : null, backpackId: state.bag.backpackId, baits: state.bag.baits, activeBait: state.bag.activeBait },
         fishing: fishingView(), farm: farmView(state.farm, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes, "valley"), hasLiveTank("valley")), crew: crewView(state.crew, "valley", now.day, state.totalMinutes),
         sierra: { farm: farmView(state.sierra, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes, "highlands"), hasLiveTank("highlands")), crew: crewView(state.sierraCrew, "highlands", now.day, state.totalMinutes), coldKg: coldCapacityKg(state.commerce, state.totalMinutes, "highlands"), airTempC: airTemperature(economy.climateC.highlands[now.season], now.hour + now.minute / 60, state.weather) },
         travel: travelView(state.travel, vehiclesOut(), cityOpen(), during(city.fuelHours)), buyerHere: buyerHere(), commerce: commerceView(), log: state.log,

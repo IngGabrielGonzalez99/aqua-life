@@ -3,6 +3,7 @@ import { company, crew as rules, economy, species } from "@aqua/content";
 import type { RoleId, ShiftId, TaskId } from "@aqua/content";
 import { createSimulation } from "@aqua/sim";
 import type { CrewLogEntry, CrewLogKind, GameSnapshot, SaveFile, Simulation } from "@aqua/sim";
+import { flattenBag } from "./old-save.ts";
 
 interface Person { id: string; name: string; role: RoleId; trait: string; skills: Record<string, number>; pace: number; care: number; wage: number; shift: ShiftId; resting: boolean; tasks: TaskId[]; mood: number; guidedUntil: number; workedToday: boolean; job: { task: TaskId; siteId: string | null; until: number } | null; mistakes: number; done: number }
 interface Pond { readyAt: number; tempC: number; pollution: number; speciesId: string | null; count: number; avgG: number; stress: number; stocked: number; gutKg: number; feedKg: number; sick: number; deadCount: number; exchangedAt: number; [key: string]: unknown }
@@ -329,6 +330,7 @@ describe("la granja sin el jugador", () => {
   it("abre partidas de la versión 4, anteriores al personal", () => {
     const save = structuredClone(createSimulation({ seed: 2 }).save()) as unknown as { version: number; state: Record<string, unknown> };
     save.version = 4;
+    flattenBag(save.state);
     delete save.state["crew"];
     const { crew } = createSimulation({ save: save as unknown as SaveFile }).snapshot();
     expect(crew.workers).toEqual([]);

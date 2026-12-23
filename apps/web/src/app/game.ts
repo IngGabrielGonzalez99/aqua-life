@@ -32,7 +32,7 @@ import type { BookTab, PanelHost, PanelName } from "../ui/panels.ts";
 import { createBuildings, glassMaterial } from "../world/buildings.ts";
 import type { Buildings } from "../world/buildings.ts";
 import { Colliders } from "../world/colliders.ts";
-import { fryBagModel, sackGeometry } from "../world/farm-models.ts";
+import { fryBagModel, kitCaseModel, sackGeometry } from "../world/farm-models.ts";
 import { Fleet } from "../vehicles/fleet.ts";
 import { isTruck } from "../vehicles/trucks.ts";
 import { EastWorld, VALLEY_STOP } from "../world/east.ts";
@@ -136,6 +136,8 @@ export class Game {
   #primary = false;
   #thunder = 8;
   #rodId = "";
+  #kitOut = false;
+  readonly #thumbnails: ReadonlyMap<string, string>;
   #backpackId: string | null | undefined = undefined;
   #calmAfterCatch = 0;
   #handsKey = "";
@@ -198,8 +200,9 @@ export class Game {
     this.rig = new CameraRig(camera, this.#colliders);
     this.fishing = new FishingView(scene, this.#hero, (x, z) => (inSierra(x, z) ? this.#lagoon : this.#lake), this.#drops, this.#colliders);
     this.#input = new Input(canvas);
+    this.#thumbnails = renderThumbnails(renderer);
     this.#host = {
-      sim: () => this.sim, thumbnails: renderThumbnails(renderer), settings: () => this.#settings, persistent: this.#storage.persistent,
+      sim: () => this.sim, thumbnails: this.#thumbnails, settings: () => this.#settings, persistent: this.#storage.persistent,
       changeSettings: (patch) => { this.#changeSettings(patch); }, close: () => { this.#closePanel(); }, saveNow: () => this.#save(), toTitle: () => { void this.#toTitle(); },
       resolveCatch: (keep) => { this.#resolveCatch(keep); }, sound: (name) => { this.#audio[name](); }, farmSound: (name) => { this.#audio[name](); },
       feed: (siteId, kg) => { this.#closePanel(); this.#startToss(siteId, kg); },
@@ -631,7 +634,13 @@ export class Game {
     this.#primary = down;
     const { phase } = this.sim.snapshot().fishing;
     if (phase === "idle") {
-      if (this.#toss || this.sim.snapshot().farm.hands) return;
+      const s = this.sim.snapshot(), { inHand, rodId } = s.gear;
+      if (this.#toss || s.farm.hands) return;
+      if (inHand !== rodId) {
+        if (down && inHand === "test_kit") this.#measure(s);
+        else if (down && this.#facesWater(s)) { const key = this.#rodKey(s); this.#hud.notify(key === null ? "Pon la caña en la barra desde la mochila, con I" : `Saca la caña con la tecla ${key}`); }
+        return;
+      }
       if (!down) this.fishing.release();
       else if (!this.fishing.busy && this.#calmAfterCatch <= 0) this.fishing.startAim();
     } else if (down && (phase === "waiting" || phase === "bite")) this.sim.dispatch("fishing.hook", {});
@@ -639,12 +648,13 @@ export class Game {
 
   #onAction(action: Action): void {
     if (this.mode === "catch") { if (action === "interact") this.#resolveCatch(true); else if (action === "release") this.#resolveCatch(false); return; }
-    if (this.mode === "panel") { if (action === "menu" || (action === "notebook" && this.#panels.open === "notebook")) this.#closePanel(); return; }
+    if (this.mode === "panel") { if (action === "menu" || ((action === "notebook" || action === "bag") && this.#panels.open === "notebook")) this.#closePanel(); else if (action.startsWith("slot")) this.#panels.slotKey(Number(action.slice(4)) - 1); return; }
     if (this.mode !== "play") return;
     const s = this.sim.snapshot();
     switch (action) {
       case "menu": this.#openPanel("menu"); break;
       case "notebook": this.#openPanel("notebook"); break;
+      case "bag": this.#openPanel("notebook", "pack"); break;
       case "feed": {
         const stop = this.#riding === null ? this.#busStop() : null;
         if (stop?.[1]) this.#bus(stop[1]); else if (this.#riding === null) this.#quickFeed(s); else if (this.#atPump()) this.#openShop("fuel"); else if (this.#atRoadEnd()) this.#openShop("capital");
@@ -654,14 +664,43 @@ export class Game {
       case "cargo": { const id = this.#riding ?? this.#reachVehicle(2.4); if (id !== null) this.#openCargo(id); break; }
       case "cancel": if (s.farm.hands) this.#dropHands(s); else if (this.fishing.busy && !this.fishing.casting) { this.sim.dispatch("fishing.cancel", {}); this.fishing.reset(); } break;
       case "interact": this.#interact(s); break;
-      case "speed1": case "speed2": case "speed3": {
-        const speed: TimeSpeed = action === "speed1" ? 1 : action === "speed2" ? 3 : 6;
+      case "slot1": case "slot2": case "slot3": case "slot4": case "slot5": this.#takeSlot(s, Number(action.slice(4)) - 1); break;
+      case "speed": {
+        const speed: TimeSpeed = s.speed === 1 ? 3 : s.speed === 3 ? 6 : 1;
         if (!this.sim.dispatch("time.setSpeed", { speed }).ok) this.#hud.notify(this.#riding === null ? "Recoge la línea para acelerar el tiempo" : "Al manejar, el tiempo va a su paso normal");
         break;
       }
       case "release": break;
     }
   }
+
+  /** Tecla de la barra: toma lo de ese espacio, o lo guarda si ya estaba en la mano. La carnada va directo al anzuelo. */
+  #takeSlot(s: GameSnapshot, slot: number): void {
+    if (this.#riding !== null || this.#toss) return;
+    const { gear } = s, id = gear.bar[slot] ?? null, item = items.find((i) => i.id === id), refuse = (why: string): void => { this.#audio.refuse(); this.#hud.notify(why); };
+    if (this.fishing.busy) { refuse("Recoge la línea para cambiar lo que traes en la mano"); return; }
+    if (item?.kind === "bait") {
+      const off = gear.activeBait === item.id;
+      if (this.#do(this.sim.dispatch("inventory.useBait", { itemId: off ? null : item.id }))) { this.#audio.tap(); this.#hud.showHeld(off ? "Anzuelo solo" : `Carnada: ${item.name.toLowerCase()}`); }
+      return;
+    }
+    if (s.farm.hands) { refuse("Tienes las manos ocupadas"); return; }
+    const free = gear.held === slot && id !== null;
+    if (!this.#do(this.sim.dispatch("inventory.hold", { slot: free ? null : slot }))) return;
+    this.#audio.tap();
+    this.#hud.showHeld(free || !item ? "Manos libres" : item.name);
+  }
+
+  /** Mide el estanque de enfrente con el estuche en la mano. */
+  #measure(s: GameSnapshot): void {
+    const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), pond = allPonds(s).find((p) => p.siteId === siteId);
+    if (pond?.phase !== "ready") { this.#hud.notify("Acércate a un estanque con agua para medirla"); return; }
+    this.#audio.tap();
+    this.#hud.notify(`${pond.name}: ${pond.water.tempC.toFixed(1)} °C, oxígeno ${pond.water.o2.toFixed(1)} mg/L`, 3.4);
+  }
+
+  /** Tecla que saca la caña, o nulo si no está en la barra. */
+  #rodKey(s: GameSnapshot): string | null { const slot = s.gear.bar.indexOf(s.gear.rodId); return slot < 0 ? null : String(slot + 1); }
 
   #shopOpen(s: GameSnapshot, shop: ShopId): boolean {
     const range = shop === "market" ? market.stall.hours : market.buyers.find((b) => b.id === BUYER_AT[shop])?.hours;
@@ -779,12 +818,16 @@ export class Game {
     if (this.mode === "title") return;
     const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding);
     this.#hud.drive(drive ? this.#vehicle(this.#riding) : null, drive?.kmh ?? 0);
+    this.#hud.quickbar(s, this.#riding === null && !this.fishing.busy && this.mode !== "catch", this.#thumbnails);
     this.#hud.update(s, this.#region === "highlands" ? s.sierra.airTempC : s.airTempC, currentGoal(s), this.mode === "play" ? this.#hints(s) : [], this.fishing.aiming ? this.fishing.charge : null);
   }
 
   #syncGear(s: GameSnapshot): void {
     if (s.gear.rodId !== this.#rodId) { this.#rodId = s.gear.rodId; this.#hero.rod?.setModel(s.gear.rodId); }
     if (s.gear.backpackId !== this.#backpackId) { this.#backpackId = s.gear.backpackId; this.#hero.setBackpack(s.gear.backpackId !== null); }
+    this.#hero.rodOut = s.gear.inHand === s.gear.rodId;
+    const kit = s.gear.inHand === "test_kit";
+    if (kit !== this.#kitOut) { this.#kitOut = kit; this.#hero.setTool(kit ? kitCaseModel() : null, "pail"); }
     this.#syncHands(s);
   }
 
@@ -918,8 +961,13 @@ export class Game {
     const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), pond = allPonds(s).find((p) => p.siteId === siteId);
     if (pond) return this.#pondHints(s, pond);
     if (hands) return [{ key: "Q", text: hands.kind === "feed" ? "Tirar el costal" : "Soltar la bolsa" }];
-    if (this.#facesWater(s)) return [{ key: "Clic", text: "Mantén para lanzar la línea" }];
-    return Object.keys(s.log).length === 0 ? [{ key: "W A S D", text: "Caminar" }, { key: "Mayús", text: "Correr" }, { key: "I", text: "Libreta" }] : [];
+    if (s.gear.inHand === "test_kit") return [{ key: "Clic", text: "Medir el agua de un estanque" }];
+    if (this.#facesWater(s)) {
+      const key = this.#rodKey(s);
+      if (s.gear.inHand === s.gear.rodId) return [{ key: "Clic", text: "Mantén para lanzar la línea" }, ...(key === null ? [] : [{ key, text: "Guardar la caña" }])];
+      return [key === null ? { key: "I", text: "Poner la caña en la barra" } : { key, text: "Sacar la caña" }];
+    }
+    return Object.keys(s.log).length === 0 ? [{ key: "W A S D", text: "Caminar" }, { key: "Mayús", text: "Correr" }, { key: "I", text: "Mochila" }] : [];
   }
 
   #pondHints(s: GameSnapshot, pond: GameSnapshot["farm"]["ponds"][number]): Hint[] {
@@ -928,7 +976,7 @@ export class Game {
     const { lot } = pond, { hands } = s.farm;
     if (!lot) return [{ key: "E", text: hands?.kind === "fry" ? `Soltar ${hands.count} ${plural(hands.speciesId, hands.count)}` : `Revisar el ${pond.name.toLowerCase()}` }];
     const name = species.find((sp) => sp.id === lot.speciesId)?.name ?? "";
-    return [{ key: "E", text: `${name}, ${lot.count} de ${grams(lot.avgG)}` }, ...(lot.roomKg > lot.dailyKg * 0.12 && !hands ? [{ key: "F", text: "Dar de comer" }] : [])];
+    return [{ key: "E", text: `${name}, ${lot.count} de ${grams(lot.avgG)}` }, ...(lot.roomKg > lot.dailyKg * 0.12 && !hands ? [{ key: "F", text: "Dar de comer" }] : []), ...(s.gear.inHand === "test_kit" ? [{ key: "Clic", text: "Medir el agua" }] : [])];
   }
 
   #facesWater(s: GameSnapshot): boolean {

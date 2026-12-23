@@ -84,8 +84,9 @@ try {
   assert.ok((await snapshot()).moneyCents > poor, "Vender no pagó");
   await page.click("text=Comprar >> nth=0");
   await shot("tienda-comprar");
-  // El dinero inicial no alcanza para la caña: se pesca lo que falte
-  assert.ok(await page.locator("[data-focus=buy-rod_fiber]").isDisabled(), "La caña no debe alcanzarse el primer día");
+  // El dinero inicial no alcanza para la caña: se pesca lo que falte. Con peces grandes puede alcanzar desde la primera venta
+  assert.ok(poor < 75_000, "La caña no debe alcanzarse sin vender");
+  assert.equal(await page.locator("[data-focus=buy-rod_fiber]").isDisabled(), (await snapshot()).moneyCents < 75_000, "El botón de la caña no corresponde al dinero");
   await page.click("[data-focus=buy-bait_corn]");
   assert.equal((await snapshot()).gear.activeBait, "bait_corn", "La carnada no se compró");
   await page.keyboard.press("Escape");
@@ -100,7 +101,7 @@ try {
 
   await page.keyboard.press("Escape");
   await shot("menu");
-  await page.click("text=Guardar");
+  await page.click("[data-focus=save]");
   const saved = await snapshot();
   await game.reload();
   const loaded = await snapshot();

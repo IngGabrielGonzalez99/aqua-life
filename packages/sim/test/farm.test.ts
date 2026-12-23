@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { items, species } from "@aqua/content";
 import { createSimulation, speciesIn } from "@aqua/sim";
 import type { GameEvents, PondView, SaveFile, Simulation } from "@aqua/sim";
+import { flattenBag } from "./old-save.ts";
 
 type Ready = Extract<PondView, { phase: "ready" }>;
 const SITE = "site_old";
@@ -229,6 +230,7 @@ describe("granja", () => {
   it("abre partidas de la versión 1, anteriores a la granja", () => {
     const current = structuredClone(createSimulation({ seed: 3 }).save()) as unknown as { version: number; state: Record<string, unknown> };
     current.version = 1;
+    flattenBag(current.state);
     delete current.state["farm"];
     const sim = createSimulation({ save: current as unknown as SaveFile });
     expect(sim.snapshot().farm.ponds.every((p) => p.phase === "wild")).toBe(true);

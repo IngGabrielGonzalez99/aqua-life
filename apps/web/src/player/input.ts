@@ -1,5 +1,5 @@
-export type Action = "interact" | "notebook" | "menu" | "cancel" | "speed1" | "speed2" | "speed3" | "release" | "feed" | "cargo" | "horn";
-const ACTIONS: Readonly<Record<string, Action>> = { KeyE: "interact", KeyI: "notebook", Tab: "notebook", Escape: "menu", KeyQ: "cancel", KeyR: "release", KeyF: "feed", KeyC: "cargo", KeyH: "horn", Digit1: "speed1", Digit2: "speed2", Digit3: "speed3" };
+export type Action = "interact" | "notebook" | "menu" | "cancel" | "bag" | "speed" | `slot${1 | 2 | 3 | 4 | 5}` | "release" | "feed" | "cargo" | "horn";
+const ACTIONS: Readonly<Record<string, Action>> = { KeyE: "interact", KeyI: "bag", Tab: "notebook", Escape: "menu", KeyQ: "cancel", KeyR: "release", KeyF: "feed", KeyC: "cargo", KeyH: "horn", KeyT: "speed", Digit1: "slot1", Digit2: "slot2", Digit3: "slot3", Digit4: "slot4", Digit5: "slot5" };
 /** Franja del borde que sigue girando la cámara cuando no se puede capturar el ratón. */
 const EDGE = 0.05;
 

@@ -110,7 +110,7 @@ try {
 
   if (runs("laguna")) {
     // En la laguna se pesca igual que en el lago, con las especies de agua fría
-    await openEmpire(game, { canals: 0, edit: (s) => { s.gear = { ...s.gear, rodId: "rod_fiber" }; } });
+    await openEmpire(game, { canals: 0, edit: (s) => { Object.assign(s.bag, { rods: ["rod_basic", "rod_fiber"], rodId: "rod_fiber", bar: ["rod_fiber", null, null, null, null] }); } });
     await place(...PIER_END, Math.PI / 2); await step(0.6); await prompt("lanzar"); await page.mouse.move(640, 360);
     let landed = null;
     for (let attempt = 0; attempt < 14 && !landed; attempt++) {

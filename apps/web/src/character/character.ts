@@ -60,6 +60,8 @@ export class Character {
   #toss = 0;
   #tossAt = 0;
   #backpack: Object3D | null = null;
+  /** La caña está en la mano. Guardada, los brazos quedan libres. */
+  rodOut = true;
   #phase = 0;
   #time = Math.random() * 10;
   #reel = 0;
@@ -162,7 +164,7 @@ export class Character {
     this.#toss = damp(this.#toss, stance === "toss" ? 1 : 0, 12, dt);
     this.#tossAt = effort;
     this.carryAnchor.position.set(0, bones.hips.position.y + 0.2 + Math.abs(swing) * 0.01, 0.31);
-    const free = stance !== "carry" && stance !== "toss";
+    const free = this.rodOut && stance !== "carry" && stance !== "toss";
     if (this.rod) this.rod.group.visible = free;
     if (this.rod && free) this.#poseRod(dt, input, swing, run);
     else if (this.#grip === "pole") this.#posePole(dt, swing);

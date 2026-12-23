@@ -5,6 +5,7 @@ import type { CandidateView, CommandError, GameSnapshot, Place, SaleShares, Simu
 import { DEFAULTS } from "../app/settings.ts";
 import type { Settings } from "../app/settings.ts";
 import { h, money, weight } from "./dom.ts";
+import { BagPanel, freshnessWord } from "./bag-panel.ts";
 import { FarmPanels } from "./farm-panels.ts";
 import type { PanelKit } from "./farm-panels.ts";
 import { CrewPanels } from "./crew-panels.ts";
@@ -16,7 +17,6 @@ import type { ShopId } from "../world/city.ts";
 const NAMES = new Map(species.map((s) => [s.id, s.name]));
 const WATERS = [["valley", "Lago del valle"], ["highlands", "Laguna de la sierra"]] as const;
 const SEASONS = { spring: "Primavera", summer: "Verano", autumn: "Otoño", winter: "Invierno" } as const;
-const freshnessWord = (f: number): string => (f > 0.8 ? "Recién sacado" : f > 0.5 ? "Fresco" : f > 0.2 ? "Pierde frescura" : "Ya casi no sirve");
 const hourRange = ([a, b]: readonly [number, number]): string => `de ${a}:00 a ${b}:00`;
 const ERRORS: Readonly<Partial<Record<CommandError, string>>> = { closed: "A esta hora está cerrado.", not_enough_money: "Todavía no te alcanza.", already_owned: "Ya tienes una igual o mejor.", not_enough_space: "No hay espacio para tanto.", hands_full: "Tienes las manos ocupadas.", too_soon: "Hay que esperar un poco más.", no_vehicle: "Pesa demasiado para llevarlo a pie: acerca un vehículo.", vehicle_out: "Lo trae tu chofer: espera a que vuelva.", no_fuel: "No tiene combustible.", nothing_to_do: "No hay nada que hacer ahí.", too_little: "No alcanza para lo que pide.", too_many: "Ya llegaste al límite de tu nivel de empresa.", sick: "No acepta pescado enfermo.", not_fresh: "Lo quiere más fresco.", too_small: "Lo quiere más grande.", wrong_form: "No compra esa presentación.", no_papers: "Primero hay que subir de nivel la empresa.", not_available_here: "Aquí no se puede.", no_credit: "La cooperativa ya no te fía hasta la próxima cosecha." };
 
@@ -63,6 +63,7 @@ export class Panels {
   readonly #host: PanelHost;
   #shopTab: "sell" | "buy" | "farm" = "sell";
   #bookTab: BookTab = "pack";
+  readonly #bag: BagPanel;
   readonly #farm: FarmPanels;
   readonly #travel: TravelPanels;
   readonly #market: MarketPanels;
@@ -75,6 +76,7 @@ export class Panels {
   constructor(host: PanelHost) {
     this.#host = host;
     const kit: PanelKit = { host, run: (r) => this.#run(r), redraw: () => { this.#draw(); }, picture: (id, name) => this.#picture(id, name), close: (text) => this.#close(text), itemRow: (id, s) => { const item = items.find((i) => i.id === id); return item ? this.#itemRow(item, s) : h("div"); }, message: () => this.#message, say: (text) => { this.#message = text; this.#draw(); } };
+    this.#bag = new BagPanel(kit);
     this.#farm = new FarmPanels(kit);
     this.#market = new MarketPanels(kit);
     this.#company = new CompanyPanels(kit);
@@ -96,6 +98,7 @@ export class Panels {
     this.open = name;
     this.#message = "";
     this.#unselected.clear();
+    this.#bag.reset();
     this.#farm.reset();
     this.#travel.reset();
     this.#market.reset();
@@ -105,6 +108,9 @@ export class Panels {
     this.#host.sound("paper");
     this.#draw(true);
   }
+
+  /** Tecla de la barra con la mochila abierta. */
+  slotKey(slot: number): void { if (this.open === "notebook" && this.#bookTab === "pack") this.#bag.assign(this.#host.sim().snapshot(), slot); }
 
   hide(): void { this.open = null; this.root.replaceChildren(); }
 
@@ -169,7 +175,7 @@ export class Panels {
 
   #itemRow(item: ItemDef, s: GameSnapshot): HTMLElement {
     const tierOf = (id: string | null): number => { const item = items.find((i) => i.id === id); return item && "tier" in item ? item.tier : 0; };
-      const spare = item.kind === "equipment" ? (s.farm.equipment[item.id] ?? 0) : 0, owned = (item.kind === "equipment" && item.role === "kit" && spare > 0) || (item.kind === "rod" && item.tier <= tierOf(s.gear.rodId)) || (item.kind === "backpack" && item.tier <= tierOf(s.gear.backpackId));
+      const spare = item.kind === "equipment" ? (s.farm.equipment[item.id] ?? 0) : 0, owned = (item.kind === "equipment" && item.role === "kit" && spare > 0) || (item.kind === "rod" && item.tier <= tierOf(s.gear.bestRodId)) || (item.kind === "backpack" && item.tier <= tierOf(s.gear.backpackId));
       const short = item.price * 100 - s.moneyCents, have = item.kind === "bait" ? (s.gear.baits[item.id] ?? 0) : 0;
       const label = owned ? "Ya lo tienes" : short > 0 ? `Te faltan ${money(short + 99)}` : `Comprar por $${item.price.toLocaleString("es-MX")}`;
       const detail = item.kind === "rod" ? ` Alcanza ${item.castM} m.` : have > 0 ? ` Te quedan ${have}.` : spare > 0 && !owned ? ` Tienes ${spare} sin instalar, junto a la bodega.` : "";
@@ -186,27 +192,10 @@ export class Panels {
   }
 
   #notebook(s: GameSnapshot): HTMLElement {
-    const body = { pack: () => this.#pack(s), company: () => this.#company.notebook(s), fish: () => this.#species(s), ponds: () => this.#farm.notebook(s), crew: () => this.#crew.notebook(s), market: () => this.#market.prices(s), deals: () => this.#market.deals(s), vehicles: () => this.#travel.vehicles(s), map: () => this.#travel.map(s), accounts: () => this.#market.accounts(s), calendar: () => this.#calendar(s) }[this.#bookTab]();
+    const body = { pack: () => this.#bag.draw(s), company: () => this.#company.notebook(s), fish: () => this.#species(s), ponds: () => this.#farm.notebook(s), crew: () => this.#crew.notebook(s), market: () => this.#market.prices(s), deals: () => this.#market.deals(s), vehicles: () => this.#travel.vehicles(s), map: () => this.#travel.map(s), accounts: () => this.#market.accounts(s), calendar: () => this.#calendar(s) }[this.#bookTab]();
     return h("section", { class: "panel paper notebook", "aria-label": "Libreta" },
       h("header", {}, h("h2", {}, "Libreta"), this.#tabs([["pack", "Mochila"], ["company", "Empresa"], ["fish", "Peces"], ["ponds", "Estanques"], ["crew", "Personal"], ["market", "Mercado"], ["deals", "Pedidos"], ["vehicles", "Vehículos"], ["map", "Mapa"], ["accounts", "Cuentas"], ["calendar", "Calendario"]], this.#bookTab, (tab) => { this.#bookTab = tab; })),
       h("div", { class: "body" }, ...body), h("footer", {}, h("span", {}, this.#message), this.#close("Cerrar")));
-  }
-
-  #pack(s: GameSnapshot): HTMLElement[] {
-    const sim = this.#host.sim(), { catch: fish, usedKg, capacityKg } = s.inventory, baits = items.filter((i) => i.kind === "bait" && (s.gear.baits[i.id] ?? 0) > 0), rod = items.find((i) => i.id === s.gear.rodId), pack = items.find((i) => i.id === s.gear.backpackId);
-    return [
-      h("h3", { class: "section" }, "Equipo"), h("p", {}, `${rod?.name ?? ""}, ${pack ? pack.name.toLowerCase() : "mochila de lona"}.`),
-      h("h3", { class: "section" }, "Carnada"),
-      ...(baits.length === 0 ? [h("p", {}, "Pescas con anzuelo solo. En el puesto venden carnada para atraer ciertas especies.")] : baits.map((b) => {
-        const active = s.gear.activeBait === b.id;
-        return h("div", { class: "row carry" }, this.#picture(b.id, b.name), h("div", {}, h("strong", {}, b.name), h("small", {}, b.description)), h("span", { class: "num" }, `${s.gear.baits[b.id] ?? 0}`), h("button", { "data-focus": `bait-${b.id}`, class: active ? "" : "main", onclick: () => { this.#host.sound("tap"); this.#run(sim.dispatch("inventory.useBait", { itemId: active ? null : b.id })); } }, active ? "Quitar del anzuelo" : "Poner en el anzuelo"));
-      })),
-      h("h3", { class: "section" }, `Pescado, ${usedKg.toFixed(1)} de ${capacityKg} kg`),
-      ...(fish.length === 0 ? [h("p", {}, "La mochila está vacía.")] : fish.map((c) => {
-        const name = NAMES.get(c.speciesId) ?? c.speciesId;
-        return h("div", { class: "row carry" }, this.#picture(c.speciesId, name), h("div", {}, h("strong", {}, name), h("small", {}, freshnessWord(c.freshness))), h("span", { class: "num" }, weight(c.weightKg)), h("button", { class: "plain", "data-focus": `drop-${c.stackId}`, onclick: () => { this.#host.sound("tap"); this.#run(sim.dispatch("inventory.discard", { stackId: c.stackId })); } }, "Tirar"));
-      })),
-    ];
   }
 
   #species(s: GameSnapshot): HTMLElement[] {
@@ -237,7 +226,7 @@ export class Panels {
       h("span", {}, "Calidad gráfica"), h("div", { class: "choice" }, ...([["low", "Ligera"], ["medium", "Media"], ["high", "Alta"]] as const).map(([id, label]) => h("button", { "aria-pressed": String(settings.quality === id), "data-focus": `q-${id}`, onclick: () => { this.#host.sound("tap"); this.#host.changeSettings({ quality: id }); this.#draw(); } }, label))),
       h("span", {}, "Cuadros por segundo"), h("div", { class: "choice" }, ...([[false, "Ocultar"], [true, "Mostrar"]] as const).map(([on, label]) => h("button", { "aria-pressed": String(settings.showFps === on), "data-focus": `fps-${String(on)}`, onclick: () => { this.#host.sound("tap"); this.#host.changeSettings({ showFps: on }); this.#draw(); } }, label)))),
       h("p", { style: "margin-top:1rem" }, h("button", { class: "plain", onclick: () => { this.#host.changeSettings(DEFAULTS); this.#draw(); } }, "Restablecer opciones"))];
-    const controls = (): HTMLElement[] => [h("div", { class: "keys" }, ...([["W A S D", "Caminar"], ["Mayús", "Correr"], ["Ratón", "Mirar. También con las flechas"], ["Rueda", "Acercar o alejar la cámara"], ["Clic o espacio", "Mantén para apuntar y suelta para lanzar. Al picar, clava y recoge"], ["Q", "Recoger la línea, o dejar lo que cargas"], ["E", "Hablar, entrar, revisar un estanque, guardar el pez"], ["F", "Dar la ración recomendada junto a un estanque, o tomar el autobús al segundo destino"], ["F al manejar", "Cargar gasolina, o salir a la capital desde el letrero"], ["E en un vehículo", "Subir o bajar"], ["W A S D al manejar", "Acelerar, girar, frenar y dar reversa"], ["Espacio al manejar", "Freno de mano"], ["C", "Ver y mover la carga del vehículo"], ["H", "Claxon o timbre"], ["I o Tab", "Libreta"], ["1 2 3", "Velocidad del tiempo: normal, ×3 y ×6"], ["Esc", "Menú"]] as const).flatMap(([k, text]) => [h("span", {}, h("kbd", {}, k)), h("span", {}, text)]))];
+    const controls = (): HTMLElement[] => [h("div", { class: "keys" }, ...([["W A S D", "Caminar"], ["Mayús", "Correr"], ["Ratón", "Mirar. También con las flechas"], ["Rueda", "Acercar o alejar la cámara"], ["Clic o espacio", "Mantén para apuntar y suelta para lanzar. Al picar, clava y recoge"], ["Q", "Recoger la línea, o dejar lo que cargas"], ["E", "Hablar, entrar, revisar un estanque, guardar el pez"], ["F", "Dar la ración recomendada junto a un estanque, o tomar el autobús al segundo destino"], ["F al manejar", "Cargar gasolina, o salir a la capital desde el letrero"], ["E en un vehículo", "Subir o bajar"], ["W A S D al manejar", "Acelerar, girar, frenar y dar reversa"], ["Espacio al manejar", "Freno de mano"], ["C", "Ver y mover la carga del vehículo"], ["H", "Claxon o timbre"], ["1 a 5", "Barra rápida: sacar la caña u otra cosa. La misma tecla la guarda"], ["I", "Mochila"], ["Tab", "Libreta"], ["T", "Velocidad del tiempo: normal, ×3 y ×6"], ["Esc", "Menú"]] as const).flatMap(([k, text]) => [h("span", {}, h("kbd", {}, k)), h("span", {}, text)]))];
     return h("section", { class: "panel paper", "aria-label": "Menú" },
       h("header", {}, h("h2", {}, "En pausa"), this.#tabs([["options", "Opciones"], ["controls", "Controles"]], this.#menuTab, (tab) => { this.#menuTab = tab; })),
       h("div", { class: "body" }, ...(this.#menuTab === "options" ? options() : controls())),

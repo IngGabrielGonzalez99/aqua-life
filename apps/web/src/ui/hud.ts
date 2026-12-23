@@ -1,4 +1,6 @@
 import type { FishingState, GameSnapshot, VehicleView } from "@aqua/sim";
+import { BAR_SLOTS } from "@aqua/sim";
+import { slotFace } from "./bag-panel.ts";
 import { clock, h, icon, ICONS, money } from "./dom.ts";
 import type { Goal } from "./goals.ts";
 
@@ -39,6 +41,10 @@ export class Hud {
   readonly #ride = h("strong");
   readonly #meters = (["Combustible", "Estado", "Carga"] as const).map((label) => { const fill = h("i"), bar = h("span", { class: "bar" }, fill), value = h("span", { class: "num" }); return { label, fill, bar, value, root: h("div", { class: "meter" }, h("span", {}, label), bar, value) }; });
   readonly #dash = h("div", { class: "dash paper", hidden: true }, this.#speed, h("div", {}, this.#ride, h("div", { class: "unit" }, "km/h")), ...this.#meters.map((m) => m.root));
+  readonly #slots = Array.from({ length: BAR_SLOTS }, (_, i) => { const face = h("span", { class: "face" }); return { face, root: h("div", { class: "slot" }, h("b", { class: "slot-key" }, String(i + 1)), face) }; });
+  readonly #bar = h("div", { class: "quickbar paper" }, ...this.#slots.map((s) => s.root));
+  readonly #held = h("div", { class: "held", role: "status" });
+  #heldTimer = 0;
   readonly #last = new Map<string, string>();
   #noticeTimer = 0;
 
@@ -48,7 +54,7 @@ export class Hud {
       h("div", { class: "tag tag-time paper" }, this.#time, h("div", {}, this.#date, this.#weather), this.#weatherIcon),
       h("div", { class: "tag tag-money paper" }, this.#money), packTag,
       h("div", { class: "goal paper" }, this.#goalTitle, this.#goalText, this.#goalBar),
-      this.#fps, this.#dash, this.#notice, this.#charge, this.#gauge, this.#prompt,
+      this.#fps, this.#dash, this.#notice, this.#charge, this.#gauge, this.#prompt, this.#bar, this.#held,
     );
     this.#buildGauge();
   }
@@ -98,6 +104,24 @@ export class Hud {
     this.#text(this.#word, "word", f.tension < 0.085 ? "Floja" : f.tension < 0.69 ? (f.running ? "Aguanta" : "Recoge") : f.tension < 0.88 ? "Cuidado" : "¡Suelta!");
     this.#text(this.#far, "far", `a ${Math.max(1, f.distanceM).toFixed(0)} m`);
     this.#gauge.classList.toggle("danger", f.tension >= 0.88);
+  }
+
+  /** Barra rápida. Se esconde al manejar y con la línea en el agua, cuando no se puede cambiar de mano. */
+  quickbar({ gear }: GameSnapshot, shown: boolean, pictures: ReadonlyMap<string, string>): void {
+    this.#set("bar", String(shown), () => { this.#bar.hidden = this.#held.hidden = !shown; this.root.classList.toggle("with-bar", shown); });
+    this.#slots.forEach(({ face, root }, i) => {
+      const id = gear.bar[i] ?? null, count = id === null ? null : gear.baits[id] ?? null, on = gear.held === i;
+      this.#set(`slot${i}`, `${id ?? ""}|${count ?? ""}|${id === null && on}`, () => { face.replaceChildren(...slotFace(id, pictures, count), ...(id === null && on ? [icon(ICONS.hand)] : [])); });
+      this.#set(`slotOn${i}`, `${on}|${id !== null && gear.activeBait === id}`, () => { root.classList.toggle("on", on); root.classList.toggle("hooked", id !== null && gear.activeBait === id); });
+    });
+  }
+
+  /** Nombre de lo que se acaba de tomar, un momento sobre la barra. */
+  showHeld(name: string): void {
+    window.clearTimeout(this.#heldTimer);
+    this.#held.textContent = name;
+    this.#held.classList.add("on");
+    this.#heldTimer = window.setTimeout(() => { this.#held.classList.remove("on"); }, 1600);
   }
 
   /** Tablero del vehículo que se maneja. */

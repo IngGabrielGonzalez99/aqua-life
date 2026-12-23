@@ -11,6 +11,7 @@ export * from "./economy/market.ts";
 export * from "./fishing/bite.ts";
 export * from "./fishing/fight.ts";
 export * from "./world/weather.ts";
+export { BAR_SLOTS } from "./inventory/bag.ts";
 export { gearKg, performanceOf } from "./vehicles/vehicles.ts";
 export type { Performance } from "./vehicles/vehicles.ts";
 export * from "./game.ts";

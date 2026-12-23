@@ -95,7 +95,7 @@ try {
     const start = await snapshot(), kinds = new Map();
     await page.evaluate(() => { window.aqua.sim.on("crew.report", (e) => { (window.kinds ??= []).push(e.kind); }); });
     await place(17, -5.6, 0.6);
-    await page.keyboard.press("Digit3");
+    await page.keyboard.press("KeyT"); await page.keyboard.press("KeyT");
     await step(130, 1 / 15);
     await shot("7-primer-dia");
     for (let day = 0; day < 7; day++) await page.evaluate(() => { const { sim } = window.aqua; sim.dispatch("time.sleep", {}); });

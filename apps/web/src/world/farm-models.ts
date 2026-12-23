@@ -100,6 +100,11 @@ export function kitModel(): Mesh {
   return solid(p);
 }
 
+/** El mismo estuche cerrado, colgando de la mano. */
+export function kitCaseModel(): Mesh {
+  return solid([box([0.1, 0.22, 0.34], [0, -0.17, 0], PAL.teal), box([0.106, 0.02, 0.345], [0, -0.12, 0], PAL.cream), box([0.02, 0.05, 0.02], [0, -0.04, -0.06], PAL.trunk), box([0.02, 0.05, 0.02], [0, -0.04, 0.06], PAL.trunk), box([0.024, 0.022, 0.15], [0, -0.012, 0], PAL.trunk)]);
+}
+
 /** Bolsa de oxígeno con alevines, para llevar en brazos. */
 export function fryBagModel(speciesId: string): Group {
   const plastic = new MeshStandardMaterial({ color: "#cfe6e4", transparent: true, opacity: 0.34, roughness: 0.12, depthWrite: false }), group = new Group();

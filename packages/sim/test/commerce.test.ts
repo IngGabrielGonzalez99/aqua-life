@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { economy, farm, market, species } from "@aqua/content";
 import { createSimulation } from "@aqua/sim";
 import type { GameEvents, SaveFile, Simulation } from "@aqua/sim";
+import { flattenBag } from "./old-save.ts";
 
 interface Deal { id: string; clientId: string; speciesId: string; kg: number; every: number; deliveries: number; minG: number; minFresh: number; centsPerKg: number }
 interface Draft {
@@ -258,6 +259,7 @@ describe("guardado y cuentas", () => {
   it("una partida de la fase anterior abre con mercado nuevo y conserva lo suyo", () => {
     const old = structuredClone(createSimulation({ seed: 1 }).save()) as unknown as { version: number; state: Record<string, unknown> };
     old.version = 3;
+    flattenBag(old.state);
     old.state["moneyCents"] = 123_400;
     old.state["totalMinutes"] = 20 * DAY + 9 * 60;
     delete old.state["commerce"]; delete old.state["rivalSales"]; delete old.state["accounts"];

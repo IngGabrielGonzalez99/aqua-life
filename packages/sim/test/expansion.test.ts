@@ -3,6 +3,7 @@ import { city, company as companyDef, economy, farm as farmDef, market, species 
 import type { ProductForm } from "@aqua/content";
 import { createSimulation } from "@aqua/sim";
 import type { GameSnapshot, SaveFile, Simulation } from "@aqua/sim";
+import { flattenBag } from "./old-save.ts";
 
 interface Crate { id: string; speciesId: string; kg: number; avgG: number; freshness: number; sick: boolean; form?: ProductForm }
 interface Farm { storeKg: number; ponds: Record<string, Record<string, unknown>>; crates: Crate[]; dryUntil: number; batch: object | null }
@@ -155,6 +156,7 @@ describe("la sierra", () => {
   it("una partida de la Fase 5 abre con la sierra cerrada y lo suyo intacto", () => {
     const old = structuredClone(start((s) => { s.farm.crates = [crate("carp", 12)]; s.travel.owned.pickup = vehicle(); }).save()) as unknown as { version: number; state: Record<string, unknown> & Draft };
     old.version = 5;
+    flattenBag(old.state);
     for (const key of ["sierra", "sierraCrew"]) Reflect.deleteProperty(old.state, key);
     for (const key of ["batch", "dryUntil", "region"]) Reflect.deleteProperty(old.state.farm, key);
     Reflect.deleteProperty(old.state.commerce, "company");

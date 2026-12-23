@@ -1,5 +1,12 @@
 # Progreso
 
+## Mejora: inventario y barra rápida (pedida por Gabriel el 2026-12-22, pendiente de validar)
+
+- **Desarrollado:** barra de cinco espacios (teclas 1 a 5), caña que se guarda y se saca, manos libres, estuche del agua en la mano, cañas que se conservan y mochila en casillas con arrastrar, clic o teclas.
+- **Controles:** I abre la mochila, Tab la libreta y T cambia la velocidad del tiempo.
+- **Pruebas:** `packages/sim/test/inventory.test.ts` y `tools/playtest/inventory.mjs`.
+- **Sigue:** cooperativo para dos, con un jugador de anfitrión. Lo personal ya está separado en el guardado; falta repartir pesca, manos y vehículo por jugador, y la conexión.
+
 ## Fase 6: expansión y profundidad (entregada el 2026-12-22, pendiente de validar)
 
 1. **Desarrollado:** una segunda granja en la sierra con cuatro canales de agua corriente, arroyo repartido con compuertas, laguna, cabaña, bodega y personal propio; tres especies nuevas (trucha de cría, matalote y trucha dorada); tres camiones (carga, refrigerado y peces vivos); viaje a la capital; filete, ahumado y pez vivo, cada uno con su mercado; sala de fileteado, ahumadero, cuarto frío de la sierra y un estanque grande en el llano; Caja Popular con cuatro niveles de empresa, préstamos, impuestos, concesión de agua y Sello Agua Limpia; Fonda El Encinal; autobús de tres paradas; pestaña Empresa, comparación de vehículos y mapa de la sierra.

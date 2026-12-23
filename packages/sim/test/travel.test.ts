@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { city, economy, farm, vehicles } from "@aqua/content";
 import { createSimulation, performanceOf } from "@aqua/sim";
 import type { GameEvents, GameSnapshot, SaveFile, Simulation, VehicleView } from "@aqua/sim";
+import { flattenBag } from "./old-save.ts";
 
-interface Draft { moneyCents: number; totalMinutes: number; farm: Record<string, unknown>; travel: { owned: Record<string, { fuelL: number; condition: number }> }; catch: unknown[] }
+interface Draft { moneyCents: number; totalMinutes: number; farm: Record<string, unknown>; travel: { owned: Record<string, { fuelL: number; condition: number }> }; bag: { catch: unknown[] } }
 const HERE = { x: 1, z: 2, yaw: 0 };
 
 /** Partida a las 9 de la mañana con el dinero y los cambios que pida la prueba. */
@@ -200,7 +201,7 @@ describe("ciudad", () => {
   });
 
   it("también compra lo que se pesca en el lago", () => {
-    const sim = start((s) => { s.catch = [{ stackId: "c1", speciesId: "gar", weightKg: 3, freshness: 1 }]; });
+    const sim = start((s) => { s.bag.catch = [{ stackId: "c1", speciesId: "gar", weightKg: 3, freshness: 1 }]; });
     expect(sim.quoteSale("ciudad", "pack", { gar: 1 }).cents).toBeGreaterThan(sim.quoteCatch(["c1"]) * 1.3);
     expect(sim.dispatch("market.sell", { buyerId: "ciudad", from: "pack", shares: { gar: 1 } }).ok).toBe(true);
     expect(sim.snapshot().inventory.catch).toHaveLength(0);
@@ -227,6 +228,7 @@ describe("ciudad", () => {
     expect(createSimulation({ save: sim.save() }).snapshot()).toEqual(sim.snapshot());
     const old = structuredClone(createSimulation({ seed: 1 }).save()) as unknown as { version: number; state: Record<string, unknown> };
     old.version = 2;
+    flattenBag(old.state);
     delete old.state["travel"];
     expect(createSimulation({ save: old as unknown as SaveFile }).snapshot().travel.vehicles.map((v) => v.id)).toEqual(["bicycle"]);
   });

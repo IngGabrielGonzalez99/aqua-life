@@ -66,3 +66,10 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 60. **El dinero del tramo final se frena con mercado e inversión, no con castigos.** La demanda por especie tiene un tope, así que ganar más exige otra especie, otra presentación u otra plaza.
 61. **La sierra contrata desde su propio tablón.** Quien se contrata en la sierra trabaja ahí; desde la libreta se le puede cambiar de granja.
 62. **Guardado versión 6.** Añade la segunda granja, su equipo, los niveles de empresa y dónde duerme cada vehículo. Las versiones 1 a 5 se abren.
+
+63. **Barra de cinco espacios, y vacío significa manos libres.** La caña se guarda con la misma tecla que la saca o pasando a un espacio vacío. Sin caña en la mano no se puede lanzar.
+64. **El límite de la mochila sigue siendo el peso.** Las casillas ordenan, no limitan. Un tope de casillas habría cambiado la economía ya equilibrada.
+65. **Las cañas se conservan.** Antes, comprar una borraba la anterior. No se venden cañas peores que la mejor que se tiene.
+66. **La carnada va al anzuelo, no a la mano.** Su tecla la pone o la quita sin guardar la caña.
+67. **La velocidad del tiempo pasa a la tecla T.** Los números quedaron para la barra.
+68. **Lo personal va junto en `bag`.** Pescado, cañas, carnada, barra y mochila salieron del estado general para que en cooperativo cada quien tenga lo suyo. Guardado versión 7; las versiones 1 a 6 se abren.

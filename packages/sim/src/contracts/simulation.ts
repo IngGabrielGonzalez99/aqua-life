@@ -35,6 +35,7 @@ export type CommandError =
   | "unknown_id"
   | "hands_full"
   | "hands_empty"
+  | "no_rod"
   | "too_soon"
   | "nothing_to_do"
   | "no_credit"
@@ -73,6 +74,10 @@ export interface Commands {
   "fishing.resolve": { readonly keep: boolean };
   "fishing.cancel": Record<string, never>;
   "inventory.discard": { readonly stackId: string };
+  /** Toma en la mano lo que haya en ese espacio de la barra. Vacío o nulo: manos libres. */
+  "inventory.hold": { readonly slot: number | null };
+  /** Cambia lo que va en un espacio de la barra. Nulo lo deja vacío. */
+  "inventory.arrange": { readonly slot: number; readonly itemId: string | null };
   "inventory.useBait": { readonly itemId: string | null };
   "shop.sellCatch": { readonly stackIds: readonly string[] };
   "shop.buy": { readonly itemId: string };
@@ -364,7 +369,8 @@ export interface GameSnapshot {
   readonly moneyCents: number;
   readonly standOpen: boolean;
   readonly inventory: { readonly usedKg: number; readonly capacityKg: number; readonly catch: readonly CatchStack[] };
-  readonly gear: { readonly rodId: string; readonly backpackId: string | null; readonly baits: Readonly<Record<string, number>>; readonly activeBait: string | null };
+  readonly gear: { /** La caña que se usa. */ readonly rodId: string; readonly rods: readonly string[]; /** La mejor que se tiene, aunque esté guardada. */ readonly bestRodId: string;
+    readonly bar: readonly (string | null)[]; readonly held: number | null; /** Artículo en la mano, o nulo con las manos libres u ocupadas en otra cosa. */ readonly inHand: string | null; readonly backpackId: string | null; readonly baits: Readonly<Record<string, number>>; readonly activeBait: string | null };
   readonly fishing: FishingState;
   readonly farm: FarmView;
   /** La granja de la sierra. Existe siempre; se puede usar con la concesión. */

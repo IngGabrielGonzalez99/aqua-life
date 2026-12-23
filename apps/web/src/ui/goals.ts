@@ -116,7 +116,7 @@ export function currentGoal(s: GameSnapshot): Goal {
   if (travel?.urgent) return travel;
   if (trade?.urgent) return trade;
   if (farm?.urgent) return farm;
-  if (s.gear.rodId === "rod_basic" && s.farm.ponds.every((p) => p.phase === "wild")) return saving("rod_fiber", "Estrena una caña de fibra", "Llega más lejos y aguanta más.");
+  if (s.gear.bestRodId === "rod_basic" && s.farm.ponds.every((p) => p.phase === "wild")) return saving("rod_fiber", "Estrena una caña de fibra", "Llega más lejos y aguanta más.");
   if (farm) return farm;
   if (crew) return crew;
   if (travel && !s.travel.visitedCity) return travel;
@@ -128,7 +128,7 @@ export function currentGoal(s: GameSnapshot): Goal {
   if (firm && (s.commerce.company.level >= 1 || !travel || s.commerce.company.next?.ready)) return firm;
   if (travel) return travel;
   if (firm) return firm;
-  if (s.gear.rodId === "rod_fiber") return saving("rod_carbon", "Ahorra para la caña de carbono", "La necesitas para los peces grandes.");
+  if (s.gear.bestRodId === "rod_fiber") return saving("rod_carbon", "Ahorra para la caña de carbono", "La necesitas para los peces grandes.");
   if (s.log["gar"] === undefined) return { title: "Encuentra al pejelagarto", text: "Sale en lo hondo, entre las 17:00 y las 23:00. Prueba con el señuelo.", progress: null };
   if (caught < 6) return { title: "Completa la libreta", text: `Conoces ${caught} de las 6 especies del lago. Cambia de hora, de fondo y de carnada.`, progress: caught / 6 };
   return { title: "El lago ya no tiene secretos", text: "Conoces las seis especies. Ahora, a romper tus récords.", progress: 1 };
