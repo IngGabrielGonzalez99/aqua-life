@@ -44,3 +44,15 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 40. **La cosecha se vende por especie y por partes.** Se elige nada, un cuarto, la mitad, tres cuartos o todo. Con kilos exactos la hoja se volvía un formulario.
 41. **Guardado versión 4.** Añade comercio y cuentas por día. Las versiones 1 a 3 se abren.
 42. **Mapa en dos escalas.** Con ocho locales, los números se encimaban en el mapa del valle; la ciudad tiene su propio plano.
+
+43. **El personal usa las mismas reglas que el jugador.** Sirve, cosecha, vende y maneja con las funciones que ya existían; no hay una «producción automática» aparte. Por eso sus errores se ven en el agua y en los peces.
+44. **La simulación decide y el cliente actúa.** Un trabajo dura minutos de juego y termina aunque nadie lo mire. Los cuerpos caminan hacia donde ese trabajo ocurre. Con la granja lejos, al dormir o al cargar, aparecen ya en su sitio.
+45. **Cuatro puestos, no tres.** El diseño no tenía quién transportara la mercancía, que el documento original sí pide. Se añadió el chofer.
+46. **Salarios más bajos que en el diseño inicial.** Ayudante 100, técnico 160, chofer 150 y encargado 240 pesos (antes 120, 240 y 450). Con los anteriores, un equipo completo perdía dinero con tres estanques.
+47. **Supervisar es una visita al día.** Orientar divide los errores entre cuatro durante 24 horas. Un encargado lo hace por ti: es la razón para contratarlo.
+48. **El equipo obedece instrucciones, no planes.** Dónde vender, cuánto alimento guardar, qué dinero no tocar y qué resembrar. Un editor de rutinas sería más potente y casi nadie lo usaría.
+49. **Una reserva que nadie toca.** El equipo no compra nada si el dinero baja de ella. Evita que la automatización quiebre una partida mientras el jugador pesca.
+50. **Renunciar tiene aviso.** Piden aumento varios días antes, el ánimo se ve en la libreta y solo se van si ganan menos del 72 % de lo que valen o si no cobran.
+51. **Caminos sobre una cuadrícula de 70 cm.** Se recalcula cada cuatro segundos cuando alguien necesita ruta, así rodean estanques recién excavados y vehículos mal estacionados.
+52. **El vehículo que lleva el chofer no se puede usar ni remolcar.** Anda de verdad en la carretera, con su carga, y se le puede ver pasar.
+53. **Guardado versión 5.** Añade al personal. Las versiones 1 a 4 se abren.

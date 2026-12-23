@@ -1,5 +1,32 @@
 # Progreso
 
+## Fase 5: personal y automatización (en validación)
+
+1. **Desarrollado:** cuatro puestos (ayudante, técnico, chofer y encargado) y nueve tareas; candidatos con habilidades, ritmo, responsabilidad y manera de ser; tablón de avisos junto al puesto; tres turnos; salario, ánimo, aumentos y renuncias; errores que se notan en los peces, el agua y el dinero; orientación en persona o por el encargado; instrucciones para vender, surtir, cosechar y resembrar; bitácora. Todos se ven: llegan a pie, caminan a cada estanque y usan cubeta, red, sonda, tablilla o bolsa de alevines. El chofer maneja tu vehículo hasta San Jacinto y regresa.
+2. **Operativo:** contratar, orientar, cambiar turno, orden de tareas y salario, dar descanso, despedir, dar instrucciones y dejar que el negocio siga solo mientras pescas, viajas o duermes. Las partidas de las Fases 1 a 4 se abren.
+3. **Pruebas:** 144 automáticas, 26 de ellas del personal; recorridos en Chrome de pesca, un lote completo, los viajes, el mercado y el nuevo del personal (equipo, viaje del chofer y una semana sin jugador), sin avisos de consola; 40 granjas simuladas por cada combinación de equipo.
+4. **Errores encontrados y corregidos:** la gente aprendía más rápido de lo que se le podía pagar y renunciaba; el chofer salía con la caja vacía; el encargado compraba alimento caro mientras el chofer lo traía barato; un equipo novato ganaba igual que uno experto; los salarios del diseño hacían perder dinero con tres estanques; las metas pedían tareas que el equipo ya hacía; los avisos de pago se encimaban al amanecer.
+5. **Pendiente:**
+   - Confirmar con una persona que el ritmo de contratar se siente bien y que los errores se entienden.
+   - Medir cuadros por segundo con seis trabajadores en la computadora de Gabriel.
+   - Al cruzarse, dos trabajadores pueden rozarse un instante.
+   - Con dos estanques un equipo completo cuesta más de lo que produce. Es intencional y el tablón lo advierte para el encargado.
+   - El tramo final todavía acumula dinero demasiado rápido. Se corrige en la Fase 6.
+6. **Criterio de aceptación:** «La granja opera una semana sin el jugador». Cumplido: en el juego pasó siete días sola, cosechó y resembró tres veces, vendió en la ciudad, nadie renunció y ganó dinero. La misma semana sin personal se pierde.
+7. **Siguiente:** ajustes de la prueba de Gabriel y, con su visto bueno, Fase 6: expansión.
+
+| Granja sin jugador, por día | Ventas | Salarios | Otros gastos | Ganancia |
+| --- | --- | --- | --- | --- |
+| 2 estanques, ayudante y encargado | $380 | $331 | $261 | −$203 |
+| 3 estanques, ayudante y chofer con camioneta | $835 | $262 | $486 | $95 |
+| 4 estanques, ayudante y chofer | $1,681 | $262 | $900 | $527 |
+| 4 estanques, los cuatro puestos | $2,084 | $683 | $876 | $544 |
+
+| Presupuesto | Límite | Granja sin personal | Granja con seis personas |
+| --- | --- | --- | --- |
+| Llamadas de dibujo | 200 | 166 | unas 180 |
+| Triángulos dibujados, con sombras y reflejo | 600,000 visibles | 846,000 (unos 450,000 visibles) | unos 870,000 |
+
 ## Fase 4: economía y comercialización (validada por Gabriel el 2026-12-22)
 
 1. **Desarrollado:** cinco formas de vender (don Chuy en la granja, La Perla, Central de Abastos, El Portal y un puesto propio en el mercado municipal), cada una con su precio, su horario, sus exigencias y lo que aguanta comprar; pedidos con contrato y reputación; dos granjas que compiten; cuatro temporadas de venta al año e imprevistos; cuarto frío y silo; tres lugares nuevos en San Jacinto; libreta con precios de dos semanas, pedidos, cuentas y plano de la ciudad; sonido del mercado.

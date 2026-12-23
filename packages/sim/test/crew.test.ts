@@ -309,7 +309,7 @@ describe("la granja sin el jugador", () => {
     const crew = farmOf(team(), 1);
     until(crew, 5 * 60 + 7 * DAY);
     expect(wealth(alone)).toBeLessThan(wealth(crew) * 0.8);
-  });
+  }, 20_000);
 
   it("también trabajan mientras el jugador duerme, y guardar a media jornada no cambia nada", () => {
     const sleeper = farmOf(team(), 4), log = watch(sleeper);

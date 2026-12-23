@@ -21,8 +21,8 @@
   "roles": [
     { "id": "helper", "name": "Ayudante", "description": "Alimenta, cosecha, resiembra y limpia.", "tasks": ["feed", "harvest", "stock", "clean", "pack"], "odds": 0.45 },
     { "id": "technician", "name": "Técnico", "description": "Cuida el agua, cura a los peces y empaca.", "tasks": ["health", "water", "pack", "feed"], "odds": 0.2 },
-    { "id": "driver", "name": "Chofer", "description": "Lleva la cosecha a San Jacinto y regresa con alimento.", "tasks": ["haul", "harvest", "clean"], "odds": 0.2 },
-    { "id": "manager", "name": "Encargado", "description": "Reduce los errores de todos y mantiene surtida la bodega.", "tasks": ["manage", "water", "health"], "odds": 0.15 }
+    { "id": "driver", "name": "Chofer", "description": "Lleva la cosecha a San Jacinto y regresa con alimento. Necesita tu moto o tu camioneta.", "tasks": ["haul", "harvest", "clean"], "odds": 0.2 },
+    { "id": "manager", "name": "Encargado", "description": "Reduce los errores de todos y surte la bodega. Conviene con tres estanques o más.", "tasks": ["manage", "water", "health"], "odds": 0.15 }
   ],
   "traits": [
     { "id": "steady", "name": "Constante", "text": "Hace lo suyo sin que se lo repitan.", "pace": 1, "care": 0.12 },

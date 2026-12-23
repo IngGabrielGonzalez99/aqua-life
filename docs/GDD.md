@@ -84,11 +84,14 @@ Todos se conducen en 3D. El peso de la carga cambia aceleración y frenado, y el
 
 | Puesto | Salario por día ($) | Tareas |
 | --- | --- | --- |
-| Ayudante | 120 | Alimentar, limpiar, cosechar |
-| Técnico | 240 | Vigilar agua, detectar enfermedades, clasificar |
-| Encargado | 450 | Organizar turnos, repartir y reducir errores del equipo |
+| Ayudante | 100 | Alimentar, cosechar, resembrar, limpiar, empacar |
+| Técnico | 160 | Vigilar agua, detectar y tratar enfermedades, clasificar y empacar |
+| Chofer | 150 | Llevar la cosecha a la ciudad, entregar pedidos, traer alimento |
+| Encargado | 240 | Orientar al equipo, pedir alimento, vender en la granja |
 
 Cada persona tiene habilidad, experiencia, productividad y responsabilidad. La probabilidad de error baja con la experiencia y sube con la sobrecarga. Los errores son visibles: un estanque sin alimentar o una ración doble.
+
+Se contrata en el tablón junto al puesto de doña Meche. Hay tres turnos (mañana, tarde y noche, que paga 25 % más) y hasta seis personas. Orientar a alguien, en persona o por medio del encargado, divide sus errores entre cuatro durante un día. El salario se paga al amanecer; quien gana mucho menos de lo que sabe, o no cobra, termina por irse.
 
 ## Especies y simulación acuícola
 

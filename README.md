@@ -1,6 +1,6 @@
 # Aqua Life: Fishing & Aquaculture Simulator
 
-Simulador 3D de pesca, acuicultura y negocio. Estado: **Fase 4 (economía y comercialización)**, en validación.
+Simulador 3D de pesca, acuicultura y negocio. Estado: **Fase 5 (personal y automatización)**, en validación.
 
 ## Uso
 
@@ -12,12 +12,12 @@ npm run dev        # abre el juego en http://localhost:5173
 npm run build      # versión para publicar en apps/web/dist
 npm run build:archivo  # todo el juego en un solo HTML, en apps/web/dist-archivo
 npm run check      # tipos, estilo y pruebas
-npm run balance    # simula 200 partidas por perfil y muestra el ritmo de la economía
+npm run balance    # simula 200 partidas por perfil y granjas en manos del personal
 ```
 
 Controles: WASD para caminar, Mayús para correr, ratón para mirar, clic o espacio para lanzar, clavar y recoger, Q para recoger sin pescar o soltar lo que cargas, E para interactuar y para subir o bajar de un vehículo, C para ver su carga, H para el claxon, espacio como freno de mano al manejar, F para dar la ración recomendada junto a un estanque, I para la libreta, 1 a 3 para el tiempo y Esc para el menú.
 
-El recorrido automático necesita la versión compilada: `npm run build && npm run playtest -- capturas` para la pesca y `node tools/playtest/farm.mjs capturas` para un lote completo. `node tools/playtest/city.mjs capturas` maneja los viajes a la ciudad, `node tools/playtest/market.mjs capturas` vende con cada comprador y `node tools/playtest/cost.mjs` mide lo que cuesta dibujar cada lugar.
+El recorrido automático necesita la versión compilada: `npm run build && npm run playtest -- capturas` para la pesca y `node tools/playtest/farm.mjs capturas` para un lote completo. `node tools/playtest/city.mjs capturas` maneja los viajes a la ciudad, `node tools/playtest/crew.mjs capturas` contrata, orienta y deja la granja sola una semana, `node tools/playtest/market.mjs capturas` vende con cada comprador y `node tools/playtest/cost.mjs` mide lo que cuesta dibujar cada lugar.
 
 Para volver a generar el cuadro de estilo:
 

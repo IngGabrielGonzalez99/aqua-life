@@ -21,7 +21,7 @@ El simulador decide qué ocurre; el cliente lo muestra. Un cliente solo puede ha
 | Inventory | `sim/src/inventory` | Forma de los datos en el contrato; Fase 1 |
 | Fishing | `sim/src/fishing` | Comandos, estados y eventos en el contrato; Fase 1 |
 | Aquaculture | `sim/src/aquaculture` | Crecimiento, oxígeno y contaminación implementados; integración en Fase 2 |
-| NPC and Worker | `sim/src/workers` | Fase 5 |
+| NPC and Worker | Reglas en `sim/src/crew`; cuerpos y caminos en `apps/web/src/crew` | Implementado en la Fase 5. `crew.ts` decide tareas, errores, ánimo y salarios sin saber dónde está cada quien; `host.ts` es lo único que le da acceso a la granja, el dinero y los vehículos |
 | Vehicle | Reglas en `sim/src/vehicles`; física en el cliente | Implementado en la Fase 3. `apps/web/src/vehicles/drive.ts` mueve sin depender de Three.js |
 | World and Environment | Clima en `sim/src/world`; terreno en el cliente | Fase 1 |
 | Rendering | `apps/web/src/render` | Fase 1 |
