@@ -118,7 +118,33 @@ const fragmentColor = /* glsl */ `#include <color_fragment>
     #elif defined( SURFACE_GRASS )
       sLeaf = 1.; sRough = .95; shift = -uWet * .12;
     #else
-      vec4 t = texture2D(uGrain, flatUv * 5.); shift = (t.r - .5) * .1; sHeight = t.r; sBump = .06; sRough = .84;
+      // Personas: cada tela, la piel y el cabello traen su propia trama. Lo fino se apaga antes de que titile a lo lejos
+      float code = 16.;
+      #ifdef USE_COLOR_ALPHA
+        code = floor(vColor.a * 16. + .5);
+      #endif
+      float u = side == 0 ? vSpot.z : vSpot.x, v = side == 1 ? vSpot.z : vSpot.y, grainSize = max(fwidth(vSpot.x), max(fwidth(vSpot.y), fwidth(vSpot.z)));
+      vec4 soft = texture2D(uGrain, flatUv * 1.6);
+      #define SEEN(period) (1. - smoothstep(period * .22, period * .5, grainSize))
+      if (code > 14.5 && code < 15.5) { shift = (soft.b - .5) * .07; sRough = .58; sGloss = .1; }
+      else if (code > 13.5 && code < 14.5) { float turn = atan(vSpot.x, vSpot.z); vec4 t = texture2D(uGrain, vec2(turn * .56, v * .55)), lock = texture2D(uGrain, vec2(turn * .16, v * .3)); shift = (t.r - .5) * .5 * SEEN(.008) + (lock.r - .5) * .4; sRough = .5 + .2 * lock.r; sGloss = .2; }
+      else if (code > 12.5 && code < 13.5) { vec4 t = texture2D(uGrain, flatUv * 3.4); shift = (soft.b - .5) * .4 + (t.r - .5) * .16; sHeight = t.a; sBump = .07; sRough = .5 + .25 * soft.b; sGloss = .22; }
+      else if (code > 11.5 && code < 12.5) { vec4 t = texture2D(uGrain, vec2(u * 6., v * 1.4)); shift = sin((u + v) * 1500.) * .1 * SEEN(.0042) + (t.r - .5) * .3 * SEEN(.007) + (soft.b - .5) * .34; sRough = .9; }
+      else if (code > 10.5 && code < 11.5) { float rib = abs(fract(u / .0105) - .5) * 2., loop = abs(fract(v / .009 + rib * .55) - .5) * 2.; sHeight = (1. - rib * rib) * .85 + loop * .12; shift = (sHeight - .6) * .26 * SEEN(.0105) + (soft.b - .5) * .14; sBump = .1 * SEEN(.0105); sRough = .95; }
+      else if (code > 9.5 && code < 10.5) {
+        // Cuadros de leñador: franjas anchas oscuras que se cruzan y un hilo claro
+        vec2 cell = vec2(fract(u / .058 + .5), fract(v / .066)), wide = smoothstep(.27, .24, abs(cell - .5)), thread = smoothstep(.035, .02, abs(abs(cell - .5) - .37)) * SEEN(.01);
+        diffuseColor.rgb *= mix(1., .5, wide.x) * mix(1., .56, wide.y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .62, .44), max(thread.x, thread.y) * .24);
+        shift = sin((u - v) * 1400.) * .07 * SEEN(.0045) + (soft.b - .5) * .18; sRough = .92;
+      }
+      else if (code > 8.5 && code < 9.5) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.77, .7, .56), smoothstep(.23, .25, abs(fract(v / .046) - .5))); shift = (texture2D(uGrain, flatUv * 5.).r - .5) * .1 + (soft.b - .5) * .16; sRough = .92; }
+      else if (code > 7.5 && code < 8.5) { float ring = side == 1 ? length(vSpot.xz) : v, turn = atan(vSpot.x, vSpot.z) * .1, over = sin(ring * 900.) * sin(turn * 900. + floor(ring * 143.2) * 3.14159); shift = over * .17 * SEEN(.007) + (soft.b - .5) * .3; sHeight = over; sBump = .035 * SEEN(.007); sRough = .82; }
+      else if (code > 6.5 && code < 7.5) { sRough = .16; sGloss = .55; }
+      else if (code > 5.5 && code < 6.5) { shift = (soft.b - .5) * .12; sRough = .4 + .2 * soft.b; sGloss = .3; }
+      else if (code > 4.5 && code < 5.5) { shift = (soft.b - .5) * .2; sRough = .34; sMetal = .4; sGloss = .9; sTint = .8; }
+      else if (code < 3.5) { vec2 cell = vec2(u / .019 + floor(v / .0165) * .5, v / .0165); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .72, .6), smoothstep(.2, .13, length(fract(cell) - .5)) * SEEN(.017)); shift = (soft.b - .5) * .2; sRough = .9; }
+      else if (code < 4.5) { vec4 t = texture2D(uGrain, flatUv * 4.); shift = (t.r - .5) * .14 + (soft.b - .5) * .2; sRough = .98; }
+      else { vec4 t = texture2D(uGrain, flatUv * 5.); shift = (t.r - .5) * .11 * SEEN(.004) + (soft.b - .5) * .2; sHeight = t.r; sBump = .02; sRough = .9; }
     #endif
     diffuseColor.rgb *= 1. + shift;
     #if ! defined( SURFACE_CLOTH )

@@ -1,9 +1,10 @@
 import { Color, Group, MathUtils, PointLight, Vector3 } from "three";
 import { city, company, items, market, species } from "@aqua/content";
-import type { RegionId } from "@aqua/content";
-import { createSimulation } from "@aqua/sim";
+import type { Look, RegionId } from "@aqua/content";
+import { createSimulation, newLook } from "@aqua/sim";
 import type { CommandError, CrewLogEntry, DeathCause, GameSnapshot, Place, SaveFile, Simulation, TimeSpeed, VehicleView } from "@aqua/sim";
 import { GameAudio } from "../audio/audio.ts";
+import { neighbor, outfitOf } from "../character/casting.ts";
 import { Character } from "../character/character.ts";
 import { FishingView } from "../fishing/fishing-view.ts";
 import { LegendShadow } from "../fishing/legend-shadow.ts";
@@ -20,7 +21,7 @@ import { PAL } from "../render/palette.ts";
 import { Sky } from "../render/sky.ts";
 import { Stage } from "../render/stage.ts";
 import { settleContacts, surface } from "../render/surface.ts";
-import { portraitStudio } from "../render/portraits.ts";
+import { Photographer, portraitStudio } from "../render/portraits.ts";
 import { renderThumbnails } from "../render/thumbnails.ts";
 import { Water } from "../render/water.ts";
 import { solid } from "../render/geometry.ts";
@@ -57,6 +58,7 @@ import { CABIN_DOOR, REGIONS, regionAt } from "../world/regions.ts";
 import { createTerrain } from "../world/terrain.ts";
 import { createVegetation } from "../world/vegetation.ts";
 import type { Vegetation } from "../world/vegetation.ts";
+import { Wardrobe } from "../wardrobe/wardrobe.ts";
 import { loadSettings, saveSettings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { BrowserStorage } from "./storage.ts";
@@ -87,7 +89,7 @@ const SHOP_HINT: Readonly<Record<ShopId, string>> = { feed: "Comprar en la forra
 /** Comprador que atiende en cada local, para saber su horario. */
 const BUYER_AT: Readonly<Partial<Record<ShopId, string>>> = { fish: "ciudad", portal: "portal", central: "central", fonda: "fonda" };
 
-type Mode = "title" | "play" | "panel" | "catch" | "sleep";
+type Mode = "title" | "play" | "panel" | "catch" | "sleep" | "dress";
 
 export class Game {
   readonly stage: Stage;
@@ -155,6 +157,14 @@ export class Game {
   #backpackId: string | null | undefined = undefined;
   #calmAfterCatch = 0;
   #handsKey = "";
+  /** Aspecto que lleva puesto el modelo. */
+  #worn: Look | null = null;
+  /** El creador se arma la primera vez que se abre. */
+  #wardrobe: Wardrobe | null = null;
+  readonly #photographer: Photographer;
+  #selfie: { readonly look: Look; readonly url: string } | null = null;
+  /** Todavía no hay partida en curso: portada, o creador de una nueva. Nada se guarda. */
+  #idle = true;
   #toss: { siteId: string; kg: number; time: number; thrown: number } | null = null;
   #dark = 0;
   /** Granja donde anda el jugador. En la carretera y la ciudad cuenta como el valle. */
@@ -198,9 +208,9 @@ export class Game {
     this.#crews = { valley: new CrewScene(scene, valley, REGIONS.valley, this.#colliders, this.#farms.valley, this.#fleet), highlands: new CrewScene(scene, this.#sierraRoot, REGIONS.highlands, this.#colliders, this.#farms.highlands, this.#fleet) };
     this.#people = new People(scene, this.#colliders, this.#east.spots);
     this.#life = new Life(scene, this.#water, this.#drops, this.#buildings.boat);
-    this.#hero = new Character({ shirt: PAL.shirt, trousers: PAL.jean, boots: PAL.leather, skin: PAL.skin, hair: PAL.hair, hat: PAL.straw, apron: null, bun: false, build: 1 }, true);
-    this.#merchant = new Character({ shirt: PAL.teal, trousers: PAL.trunk, boots: PAL.leather, skin: new Color("#9c6644"), hair: new Color("#4a423d"), hat: null, apron: PAL.cream, bun: true, build: 1.14 }, false);
-    this.#buyer = new Character({ shirt: PAL.cream, trousers: PAL.leather, boots: PAL.trunk, skin: new Color("#8f5d3e"), hair: new Color("#5a534d"), hat: PAL.wood, apron: null, bun: false, build: 1.12 }, false);
+    this.#hero = new Character(outfitOf(newLook()), { detail: "fine", rod: true });
+    this.#merchant = new Character(neighbor({ shirt: PAL.teal, trousers: PAL.trunk, boots: PAL.leather, skin: new Color("#9c6644"), hair: new Color("#4a423d"), hat: null, apron: PAL.cream, bun: true, build: 1.14 }));
+    this.#buyer = new Character(neighbor({ shirt: PAL.cream, trousers: PAL.leather, boots: PAL.trunk, skin: new Color("#8f5d3e"), hair: new Color("#5a534d"), hat: PAL.wood, apron: null, bun: false, build: 1.12 }));
     scene.add(this.#hero.root, this.#merchant.root, this.#buyer.root, this.#fill);
     const b = BUYER_SPOT;
     this.#buyer.root.position.set(b.x, groundHeight(b.x, b.z), b.z);
@@ -218,6 +228,7 @@ export class Game {
     this.#input = new Input(canvas);
     this.#padFocus = new PadFocus(ui);
     this.#thumbnails = renderThumbnails(renderer);
+    this.#photographer = new Photographer(renderer, 200, 220);
     this.#host = {
       sim: () => this.sim, thumbnails: this.#thumbnails, settings: () => this.#settings, persistent: this.#storage.persistent, trial: () => this.#slot === "prueba",
       changeSettings: (patch) => { this.#changeSettings(patch); }, close: () => { this.#closePanel(); }, saveNow: () => this.#save(), toTitle: () => { void this.#toTitle(); },
@@ -231,6 +242,8 @@ export class Game {
       playerAt: () => this.#here(), delivery: () => { this.#fleet.sync(this.sim.snapshot().travel); const d = this.#east.spots.delivery; return this.#fleet.nearest(d.x, d.z, 1.2) === null ? d : { ...d, x: d.x - 4.4 }; },
       tow: (id, to) => { void this.#tow(id, to); }, capitalTrip: (id, shares) => { void this.#capitalTrip(id, shares); },
       portrait: portraitStudio(renderer), showWorker: (id, inPerson) => { this.#panels.showWorker(id, inPerson); }, showCrew: () => { this.#panels.show("notebook", "crew"); },
+      selfPortrait: () => { const { look } = this.sim.snapshot(); if (this.#selfie?.look !== look) this.#selfie = { look, url: this.#photographer.shoot(outfitOf(look), { crop: "bust", yaw: 0.3 }) }; return this.#selfie.url; },
+      dressUp: () => { this.#panels.hide(); this.#dressUp(() => { this.#openPanel("notebook", "pack"); }); },
     };
     this.#panels = new Panels(this.#host);
     ui.append(this.#hud.root, this.#card, this.#panels.root, this.#cover, this.#veil);
@@ -273,13 +286,13 @@ export class Game {
   }
 
   /** Guarda lo que se pueda cuando algo falla sin remedio. */
-  rescue(): void { if (this.mode !== "title") void this.#save(); }
+  rescue(): void { if (!this.#idle) void this.#save(); }
 
   // ---------- Portada, partidas y guardado ----------
 
   #drawCover(confirming = false, problem = ""): void {
     const s = this.sim.snapshot(), hasSave = this.#saved !== null, trial = this.#slot === "prueba";
-    const start = (fresh: boolean) => (): void => { this.#audio.unlock(); this.#begin(fresh); };
+    const start = (fresh: boolean) => (): void => { this.#audio.unlock(); if (fresh) this.#create(); else this.#begin(null); };
     const buttons = confirming
       ? [h("button", { class: "main", onclick: start(true) }, "Sí, empezar de cero"), h("button", { onclick: () => { this.#drawCover(); } }, "No, volver")]
       : hasSave ? [h("button", { class: "main", onclick: start(false) }, "Continuar"), h("button", { onclick: () => { this.#drawCover(true); } }, "Nueva partida")]
@@ -293,8 +306,26 @@ export class Game {
     this.#cover.querySelector("button")?.focus();
   }
 
-  #begin(fresh: boolean): void {
-    if (fresh) { void this.#storage.remove(this.#slot); this.#renew(); this.#sky.snap(this.sim.snapshot().weather); }
+  /** Partida nueva: primero se elige quién la juega. La anterior no se borra hasta que lo confirme. */
+  #create(): void {
+    this.#fitting({ look: newLook(), title: "¿Quién llega al lago?", about: "Elige un personaje o ármalo a tu gusto. Después podrás cambiarlo en casa.", confirm: "Empezar así", cancel: "Volver", done: (look) => { this.#begin(look); }, back: () => { this.#setMode("title"); this.#drawCover(); } }, "who");
+  }
+  /** A media partida: en casa, o desde la mochila. */
+  #dressUp(after: () => void): void {
+    this.#fitting({ look: this.sim.snapshot().look, title: "Cambiarte", about: "No cuesta nada y no cambia cómo pescas.", confirm: "Listo", cancel: "Dejarlo como estaba", done: (look) => { this.#do(this.sim.dispatch("player.dress", { look })); this.#hud.root.hidden = false; after(); void this.#save(); }, back: () => { this.#hud.root.hidden = false; after(); } }, "top");
+  }
+  #fitting(...[fitting, tab]: Parameters<Wardrobe["open"]>): void {
+    if (!this.#wardrobe) { this.#wardrobe = new Wardrobe(this.stage.renderer, fitting.look, (name) => { this.#audio[name](); }); this.#cover.after(this.#wardrobe.root); }
+    this.#cover.replaceChildren();
+    this.#hud.root.hidden = true;
+    this.#setMode("dress");
+    this.#wardrobe.open(fitting, tab);
+  }
+
+  /** Sigue la partida guardada o, con un aspecto, empieza otra desde cero. */
+  #begin(look: Look | null): void {
+    if (look) { void this.#storage.remove(this.#slot); this.#renew(); this.sim.dispatch("player.dress", { look }); this.#sky.snap(this.sim.snapshot().weather); }
+    this.#idle = false;
     this.#restore();
     this.#cover.replaceChildren();
     this.#hud.root.hidden = false;
@@ -330,6 +361,7 @@ export class Game {
 
   async #toTitle(): Promise<void> {
     await this.#save();
+    this.#idle = true;
     this.#panels.hide();
     this.#hud.root.hidden = true;
     this.#setMode("title");
@@ -338,7 +370,7 @@ export class Game {
 
   async #save(): Promise<boolean> {
     this.#autosave = 0;
-    if (this.mode !== "title") this.sim.dispatch("world.place", { at: this.#here(), inCity: inCity(this.player.position.x, this.player.position.z) });
+    if (!this.#idle) this.sim.dispatch("world.place", { at: this.#here(), inCity: inCity(this.player.position.x, this.player.position.z) });
     const save = this.sim.save();
     try { await this.#storage.write(this.#slot, save); this.#saved = save; return this.#storage.persistent; } catch (error) { console.warn("No se pudo guardar", error); return false; }
   }
@@ -455,8 +487,8 @@ export class Game {
     this.#input.onAction = (action) => { this.#onAction(action); };
     this.#input.onCycle = (step) => { this.#cycleSlot(step); };
     this.#input.onLockLost = () => { if (this.mode === "play") this.#openPanel("menu"); };
-    document.addEventListener("visibilitychange", () => { audio.setMuted(document.hidden); if (document.hidden && this.mode !== "title") void this.#save(); });
-    window.addEventListener("pagehide", () => { if (this.mode !== "title") void this.#save(); });
+    document.addEventListener("visibilitychange", () => { audio.setMuted(document.hidden); if (document.hidden && !this.#idle) void this.#save(); });
+    window.addEventListener("pagehide", () => { if (!this.#idle) void this.#save(); });
   }
 
   #changeSettings(patch: Partial<Settings>): void {
@@ -468,7 +500,7 @@ export class Game {
 
   /** Ajusta la imagen al equipo. En automático baja también el nivel de detalle y lo recuerda para la próxima vez. */
   govern(seconds: number): void {
-    const s = this.#settings, lower = this.stage.govern(seconds, s.quality === "auto" && this.mode !== "title");
+    const s = this.#settings, lower = this.stage.govern(seconds, s.quality === "auto" && this.mode !== "title" && this.mode !== "dress");
     if (lower === null) return;
     this.#settings = { ...s, autoQuality: lower };
     saveSettings(this.#settings);
@@ -714,6 +746,8 @@ export class Game {
     if (toss.time > HANDFULS * TOSS_SECONDS) this.#toss = null;
   }
 
+  /** Frente a la puerta de la casa, o de la cabaña si ya es suya. */
+  #atHome(s: GameSnapshot): boolean { return !this.fishing.busy && (this.#near(this.#buildings.doorPoint, 1.7) || (s.commerce.company.highlands && this.#near(CABIN_DOOR, 1.7))); }
   #near(point: { x: number; z: number }, radius: number): boolean { return Math.hypot(point.x - this.player.position.x, point.z - this.player.position.z) < radius; }
 
   #onPrimary(down: boolean): void {
@@ -738,6 +772,7 @@ export class Game {
   #onAction(action: Action): void {
     if (this.mode === "catch") { if (action === "interact") this.#resolveCatch(true); else if (action === "release") this.#resolveCatch(false); return; }
     if (this.mode === "panel") { if (action === "menu" || ((action === "notebook" || action === "bag") && this.#panels.open === "notebook")) this.#closePanel(); else if (action.startsWith("slot")) this.#panels.slotKey(Number(action.slice(4)) - 1); return; }
+    if (this.mode === "dress") { if (action === "menu") this.#wardrobe?.cancel(); return; }
     if (this.mode !== "play") return;
     const s = this.sim.snapshot();
     switch (action) {
@@ -746,7 +781,7 @@ export class Game {
       case "bag": this.#openPanel("notebook", "pack"); break;
       case "feed": {
         const stop = this.#riding === null ? this.#busStop() : null;
-        if (stop?.[1]) this.#bus(stop[1]); else if (this.#riding === null) this.#quickFeed(s); else if (this.#jammed) void this.#backToRoad(); else if (this.#atPump()) this.#openShop("fuel"); else if (this.#atRoadEnd()) this.#openShop("capital");
+        if (stop?.[1]) this.#bus(stop[1]); else if (this.#riding === null && this.#atHome(s)) this.#dressUp(() => { this.#setMode("play"); }); else if (this.#riding === null) this.#quickFeed(s); else if (this.#jammed) void this.#backToRoad(); else if (this.#atPump()) this.#openShop("fuel"); else if (this.#atRoadEnd()) this.#openShop("capital");
         break;
       }
       case "horn": if (this.#riding !== null) this.#audio.horn(this.#riding); break;
@@ -916,6 +951,7 @@ export class Game {
   update(dt: number): void {
     this.#time += dt;
     this.#listenPad(dt);
+    if (this.mode === "dress") { this.#wardrobe?.update(dt, this.#input.pad.look.x); return; }
     this.#calmAfterCatch = Math.max(0, this.#calmAfterCatch - dt);
     if (this.mode === "play" || this.mode === "catch") {
       if (this.mode === "play" && this.sim.snapshot().fishing.phase === "reeling") this.sim.dispatch("fishing.reel", { pulling: this.#primary });
@@ -938,6 +974,7 @@ export class Game {
   }
 
   #syncGear(s: GameSnapshot): void {
+    if (s.look !== this.#worn) { this.#worn = s.look; this.#hero.dress(outfitOf(s.look)); }
     if (s.gear.rodId !== this.#rodId) { this.#rodId = s.gear.rodId; this.#hero.rod?.setModel(s.gear.rodId); }
     if (s.gear.backpackId !== this.#backpackId) { this.#backpackId = s.gear.backpackId; this.#hero.setBackpack(s.gear.backpackId !== null); }
     const rodOut = s.gear.inHand === s.gear.rodId;
@@ -1071,8 +1108,8 @@ export class Game {
     if (stop) return stop.map((to, i) => ({ key: i === 0 ? "E" : "F", text: `Autobús a ${to === "city" ? city.name : REGION_NAME[to]}, $${city.bus.price}` }));
     if (hands && this.#near(this.#buildings.counterPoint, 2.1) && !s.standOpen) return [];
     if (this.#near(this.#buildings.counterPoint, 2.1)) return [{ key: "E", text: s.standOpen ? "Hablar con doña Meche" : "El puesto abre a las 6:00" }];
-    if (this.#near(this.#buildings.doorPoint, 1.7)) return [{ key: "E", text: "Dormir hasta las 6:00" }];
-    if (this.#near(CABIN_DOOR, 1.7)) return [{ key: "E", text: s.commerce.company.highlands ? "Dormir en la cabaña hasta las 6:00" : "Cabaña cerrada" }];
+    if (this.#near(this.#buildings.doorPoint, 1.7)) return [{ key: "E", text: "Dormir hasta las 6:00" }, { key: "F", text: "Cambiarte" }];
+    if (this.#near(CABIN_DOOR, 1.7)) return s.commerce.company.highlands ? [{ key: "E", text: "Dormir en la cabaña hasta las 6:00" }, { key: "F", text: "Cambiarte" }] : [{ key: "E", text: "Cabaña cerrada" }];
     if (this.#near(this.#crew.boardPoint, 1.7)) return [{ key: "E", text: s.crew.board.length > 0 ? "Ver quién busca trabajo" : "Tablón de avisos" }];
     const mate = this.#workerNear(), worker = allWorkers(s).find((w) => w.id === mate);
     if (worker) return [{ key: "E", text: worker.guided || worker.role === "manager" ? `Hablar con ${firstName(worker.name)}` : `Orientar a ${firstName(worker.name)}` }];
@@ -1106,7 +1143,10 @@ export class Game {
   }
 
   async warm(): Promise<void> { await this.stage.warm(); }
-  render(): void { this.stage.render(this.#water, this.#sky.night); }
+  render(): void {
+    if (this.mode === "dress" && this.#wardrobe) this.stage.renderRoom(this.#wardrobe.scene, this.#wardrobe.camera);
+    else this.stage.render(this.#water, this.#sky.night);
+  }
 
   /** Cifras del último cuadro, para medir el presupuesto. */
   stats(): { triangles: number; calls: number; visibleTriangles: number } {

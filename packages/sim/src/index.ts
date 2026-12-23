@@ -12,6 +12,7 @@ export * from "./fishing/bite.ts";
 export * from "./fishing/fight.ts";
 export { isHere, newLegends } from "./fishing/legends.ts";
 export * from "./world/weather.ts";
+export { changeLook, isReplaced, LOOK_FIELDS, lookChoices, newLook, randomLook } from "./player/look.ts";
 export { BAR_SLOTS } from "./inventory/bag.ts";
 export { gearKg, performanceOf } from "./vehicles/vehicles.ts";
 export type { Performance } from "./vehicles/vehicles.ts";

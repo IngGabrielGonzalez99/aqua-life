@@ -10,7 +10,8 @@ import itemsJson from "./data/items.json" with { type: "json" };
 import companyJson from "./data/company.json" with { type: "json" };
 import crewJson from "./data/crew.json" with { type: "json" };
 import legendsJson from "./data/legends.json" with { type: "json" };
-import type { CityDef, CompanyDef, CrewDef, EconomyDef, FarmDef, FishingDef, ItemDef, LegendDef, MarketDef, PondDef, SpeciesDef, VehicleDef } from "./types.ts";
+import wardrobeJson from "./data/wardrobe.json" with { type: "json" };
+import type { CityDef, CompanyDef, CrewDef, EconomyDef, FarmDef, FishingDef, ItemDef, LegendDef, MarketDef, PondDef, SpeciesDef, VehicleDef, WardrobeDef } from "./types.ts";
 
 export type * from "./types.ts";
 
@@ -27,3 +28,4 @@ export const city = cityJson as unknown as CityDef;
 export const market = marketJson as unknown as MarketDef;
 export const company = companyJson as unknown as CompanyDef;
 export const crew = crewJson as unknown as CrewDef;
+export const wardrobe = wardrobeJson as unknown as WardrobeDef;

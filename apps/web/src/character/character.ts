@@ -1,9 +1,8 @@
 import { Euler, Group, MathUtils, Quaternion, Vector3 } from "three";
 import type { Mesh, Object3D } from "three";
-import { box, cylinder, solid } from "../render/geometry.ts";
-import { PAL } from "../render/palette.ts";
-import { createBody } from "./body.ts";
-import type { Body, Outfit } from "./body.ts";
+import { createBody, dressBody } from "./body.ts";
+import type { Body, Detail, Outfit } from "./body.ts";
+import { backpackModel } from "./pack.ts";
 import { touchGround } from "../render/surface.ts";
 import { solveTwoBone } from "./ik.ts";
 import { Rod } from "./rod.ts";
@@ -13,6 +12,7 @@ const ARM = [0.281, 0.25] as const, LEG = [0.42, 0.4] as const;
 const ANKLE = 0.09;
 /** Junto al hombro derecho, por detrás. */
 const BACK = new Vector3(-0.24, 1.42, -0.12), STOW_SECONDS = 0.32;
+const BLINK_SECONDS = 0.17, LID_CLOSED = 0.92;
 
 export type Stance = "ride" | "free" | "aim" | "cast" | "wait" | "reel" | "show" | "counter" | "carry" | "toss" | "sweep" | "probe" | "note";
 /** Cómo se sostiene una herramienta: mango largo a dos manos, tablilla o cubeta colgando. */
@@ -37,16 +37,6 @@ export interface RidePose { readonly hips: Vector3; readonly lean: number; reado
 
 const q = new Quaternion(), e = new Euler(), target = new Vector3(), pole = new Vector3(), tmp = new Vector3();
 
-/** Mochila en el espacio del pecho: también sirve para la imagen de la tienda. */
-export function backpackModel(large: boolean): Mesh {
-  const s = large ? 1.18 : 1, cloth = large ? PAL.teal : PAL.leather;
-  return solid([
-    box([0.27 * s, 0.34 * s, 0.13 * s], [0, 0.03, -0.2 * s], cloth), box([0.28 * s, 0.09, 0.15 * s], [0, 0.19 * s, -0.2 * s], cloth.clone().multiplyScalar(0.8)), box([0.2 * s, 0.14 * s, 0.05], [0, -0.04, -0.28 * s], cloth.clone().multiplyScalar(0.88)),
-    cylinder(0.05 * s, 0.05 * s, 0.3 * s, 8, [0, 0.27 * s, -0.19 * s], large ? PAL.cream : PAL.straw, [0, 0, Math.PI / 2]),
-    ...[-0.095, 0.095].flatMap((x) => [box([0.032, 0.24, 0.018], [x, 0.09, 0.142], PAL.trunk), box([0.12, 0.028, 0.015], [x * 1.55, -0.04, 0.118], PAL.trunk, [0, Math.sign(x) * 0.55, Math.sign(x) * -0.35]), box([0.036, 0.018, 0.27], [x, 0.215, 0], PAL.trunk)]),
-  ]);
-}
-
 /** Cuerpo con animación por procedimiento: pasos con cinemática inversa y manos que siguen a la caña. */
 export class Character {
   readonly root = new Group();
@@ -64,7 +54,7 @@ export class Character {
   #carry = 0;
   #toss = 0;
   #tossAt = 0;
-  #backpack: Object3D | null = null;
+  #backpack: Mesh | null = null;
   /** La caña está en la mano. Guardada, los brazos quedan libres. */
   rodOut = true;
   #phase = 0;
@@ -80,19 +70,38 @@ export class Character {
   #rodPitch = 1.05; #rodYaw = 0; #two = 0; #show = 0; #counter = 0;
   readonly #bend = new Vector3();
 
-  constructor(outfit: Outfit, withRod: boolean) {
-    this.#body = createBody(outfit);
+  readonly #detail: Detail;
+  #large: boolean | null = null;
+  /** Parpadeo y mirada: cuánto falta para el siguiente y hacia dónde ven los ojos. */
+  #blinkIn = 1 + Math.random() * 3; #glanceIn = 1; readonly #eyes = { x: 0, y: 0, toX: 0, toY: 0 };
+
+  constructor(outfit: Outfit, { detail = "plain", rod = false }: { readonly detail?: Detail; readonly rod?: boolean } = {}) {
+    this.#detail = detail;
+    this.#body = createBody(outfit, detail);
     this.root.add(this.#body.mesh);
-    this.rod = withRod ? new Rod() : null;
+    this.rod = rod ? new Rod() : null;
     if (this.rod) this.root.add(this.rod.group);
     this.root.add(this.catchAnchor, this.carryAnchor, this.#toolAnchor);
   }
 
   onFootfall(handler: (side: 0 | 1) => void): void { this.#footfall = handler; }
 
+  /** Cambia de aspecto en el acto, sin perder postura, mochila ni caña. */
+  dress(outfit: Outfit): void {
+    dressBody(this.#body, outfit, this.#detail);
+    if (this.#large !== null) this.setBackpack(this.#large);
+  }
+
+  /** Ojos abiertos y al frente: para las fotos. */
+  lookAhead(): void { const { lids, eyeL, eyeR } = this.#body.bones; for (const bone of [lids, eyeL, eyeR]) bone.rotation.set(0, 0, 0); this.root.updateMatrixWorld(true); }
+
+  dispose(): void { this.#body.mesh.geometry.dispose(); this.#body.mesh.skeleton.dispose(); this.#backpack?.geometry.dispose(); }
+
   setBackpack(large: boolean): void {
     this.#backpack?.removeFromParent();
-    const pack = backpackModel(large);
+    this.#backpack?.geometry.dispose();
+    this.#large = large;
+    const pack = backpackModel(large, this.#body.outfit);
     this.#body.bones.chest.add(pack);
     this.#backpack = pack;
   }
@@ -111,6 +120,7 @@ export class Character {
   #rotate(bone: Object3D, x: number, y: number, z: number): void { bone.quaternion.copy(q.setFromEuler(e.set(x, y, z, "YXZ"))); }
 
   update(dt: number, input: MotionInput): void {
+    this.#look(dt);
     if (input.ride) { this.#rideOn(dt, input.ride); return; }
     const { bones, mesh } = this.#body, { stance, speed, effort } = input;
     touchGround(this.root.position, 0.34);
@@ -199,6 +209,17 @@ export class Character {
     if (this.#grip !== "pole" || this.#work < 0.05) this.#poseLeft(swing, run);
     if (this.#grip === "board") this.#poseBoard(t);
     mesh.updateMatrixWorld(true);
+  }
+
+  /** Los ojos nunca se quedan quietos: saltan de un punto a otro y parpadean, casi siempre al cambiar de mirada. */
+  #look(dt: number): void {
+    const { lids, eyeL, eyeR } = this.#body.bones, eyes = this.#eyes;
+    this.#blinkIn -= dt; this.#glanceIn -= dt;
+    if (this.#glanceIn <= 0) { this.#glanceIn = 0.7 + Math.random() * 2.6; eyes.toX = (Math.random() - 0.5) * 0.44; eyes.toY = (Math.random() - 0.5) * 0.16; if (Math.abs(eyes.toX - eyes.x) > 0.22) this.#blinkIn = Math.min(this.#blinkIn, 0.05); }
+    if (this.#blinkIn <= -BLINK_SECONDS) this.#blinkIn = 2 + Math.random() * 3.6;
+    eyes.x = damp(eyes.x, eyes.toX, 38, dt); eyes.y = damp(eyes.y, eyes.toY, 38, dt);
+    eyeL.rotation.set(eyes.y, eyes.x, 0); eyeR.rotation.set(eyes.y, eyes.x, 0);
+    lids.rotation.x = this.#blinkIn < 0 ? LID_CLOSED * Math.sin((-this.#blinkIn / BLINK_SECONDS) * Math.PI) ** 0.6 : eyes.y * 0.5;
   }
 
   #rideOn(dt: number, ride: RidePose): void {

@@ -14,7 +14,7 @@ import { homeOf } from "../world/regions.ts";
 import type { RegionPlace } from "../world/regions.ts";
 import { DETAIL_LAYER } from "../world/vegetation.ts";
 import { HaulRoute, UNLOADING } from "./haul-route.ts";
-import { bucketModel, clipboardModel, netModel, noticeBoardModel, outfitOf, paperModel, probeModel } from "./looks.ts";
+import { bucketModel, clipboardModel, netModel, noticeBoardModel, crewOutfit, paperModel, probeModel } from "./looks.ts";
 import { Pathing } from "./pathing.ts";
 import type { Point } from "./pathing.ts";
 
@@ -77,7 +77,7 @@ export class CrewScene {
     for (const [id, b] of this.#bodies) if (!crew.workers.some((w) => w.id === id && w.role === b.look)) { b.character.root.removeFromParent(); this.#colliders.setMoving(`persona-t${id}`, null); this.#bodies.delete(id); }
     for (const w of crew.workers) {
       if (this.#bodies.has(w.id)) continue;
-      const character = new Character(outfitOf(w), false);
+      const character = new Character(crewOutfit(w));
       character.root.traverse((o) => { o.layers.set(DETAIL_LAYER); });
       this.#scene.add(character.root);
       this.#bodies.set(w.id, { id: w.id, look: w.role, character, at: new Vector3(this.#place.gate.x, 0, this.#place.gate.z), yaw: this.#place.gate.yaw + Math.PI, speed: 0, path: [], goal: "", stuck: 0, tool: "", fresh: true, gone: true, clock: Math.random() * 3, throws: 0, poured: "", trip: "", shown: 0 });

@@ -1,24 +1,25 @@
 import { Color, MathUtils, Vector3 } from "three";
 import type { Object3D } from "three";
 import { Character } from "../character/character.ts";
-import type { Outfit } from "../character/body.ts";
+import { neighbor } from "../character/casting.ts";
+import type { Neighbor } from "../character/casting.ts";
 import { angleDelta } from "../player/player.ts";
 import { PAL } from "../render/palette.ts";
 import type { CitySpots, KeeperId, ShopId } from "./city.ts";
 import type { Colliders } from "./colliders.ts";
 
 const hex = (c: string): Color => new Color(c), SKINS = ["#b07a55", "#9c6644", "#8f5d3e", "#c08a64"].map(hex), HAIRS = ["#2c221d", "#1f1a18", "#5a534d", "#3d2a20"].map(hex);
-const outfit = (shirt: string, trousers: string, i: number, extra: Partial<Outfit> = {}): Outfit => ({ shirt: hex(shirt), trousers: hex(trousers), boots: PAL.trunk, skin: SKINS[i % 4] as Color, hair: HAIRS[(i * 3) % 4] as Color, hat: null, apron: null, bun: false, build: 1, ...extra });
-const KEEPERS: Readonly<Record<KeeperId, Outfit>> = {
+const outfit = (shirt: string, trousers: string, i: number, extra: Partial<Neighbor> = {}): Neighbor => ({ shirt: hex(shirt), trousers: hex(trousers), boots: PAL.trunk, skin: SKINS[i % 4] as Color, hair: HAIRS[(i * 3) % 4] as Color, hat: null, apron: null, bun: false, build: 1, ...extra });
+const KEEPERS: Readonly<Record<KeeperId, Neighbor>> = {
   feed: outfit("#c9b27a", "#4a5a3c", 1, { hat: PAL.straw, build: 1.12 }), gear: outfit("#5f7f94", "#3b3a40", 2, { apron: hex("#7a4a30"), build: 1.05 }), fish: outfit("#e8e0cc", "#4a4f58", 0, { apron: hex("#dfe7e4"), bun: true, build: 1.1 }),
   fuel: outfit("#b8402e", "#2f3a4a", 3, { hat: hex("#b8402e") }), dealer: outfit("#e4dcc6", "#37424f", 0, { build: 1.08 }),
   market: outfit("#b3475a", "#4d4038", 1, { apron: hex("#dfe7e4"), bun: true, build: 1.06 }), portal: outfit("#f0ead8", "#33383d", 2, { apron: hex("#8c3f2b"), hat: hex("#f0ead8") }), central: outfit("#8a9a5a", "#4a4236", 3, { hat: PAL.straw, build: 1.18 }),
   office: outfit("#dfe3e2", "#2f3c4c", 0, { bun: true, build: 1.02 }), fonda: outfit("#7f9a6a", "#4a3a34", 1, { apron: hex("#e6d3ae"), bun: true, build: 1.14 }),
 };
 /** Vendedores de los demás puestos del mercado: dan ambiente. */
-const VENDORS: readonly Outfit[] = [outfit("#d08a4a", "#54483a", 2, { apron: hex("#7fa04a"), bun: true }), outfit("#6a8f9c", "#3f3a35", 0, { hat: PAL.straw, build: 1.1 }), outfit("#c98a96", "#4d5b52", 3, { bun: true, apron: hex("#e6dcc4") })];
+const VENDORS: readonly Neighbor[] = [outfit("#d08a4a", "#54483a", 2, { apron: hex("#7fa04a"), bun: true }), outfit("#6a8f9c", "#3f3a35", 0, { hat: PAL.straw, build: 1.1 }), outfit("#c98a96", "#4d5b52", 3, { bun: true, apron: hex("#e6dcc4") })];
 /** Vueltas a pie por las banquetas y la plaza. */
-const WALKS: readonly { readonly path: readonly (readonly [number, number])[]; readonly look: Outfit; readonly pace: number }[] = [
+const WALKS: readonly { readonly path: readonly (readonly [number, number])[]; readonly look: Neighbor; readonly pace: number }[] = [
   { path: [[663.5, -36.2], [696.5, -36.2], [696.5, -70.2], [663.5, -70.2]], look: outfit("#d8b45a", "#5b4a68", 1, { bun: true }), pace: 1.15 },
   { path: [[696, -69.4], [672, -65], [668, -48], [690, -41]], look: outfit("#6f8f6a", "#40464f", 2, { hat: PAL.straw, build: 1.06 }), pace: 0.95 },
   { path: [[646, -23.6], [735, -23.6]], look: outfit("#a34f35", "#3e4f63", 3), pace: 1.35 },
@@ -41,7 +42,7 @@ export class People {
   constructor(scene: Object3D, colliders: Colliders, spots: CitySpots) {
     this.#colliders = colliders;
     for (const id of Object.keys(KEEPERS) as KeeperId[]) {
-      const p = spots.keepers[id], body = new Character(KEEPERS[id], false);
+      const p = spots.keepers[id], body = new Character(neighbor(KEEPERS[id]));
       body.root.position.set(p.x, colliders.floorAt(p.x, p.z), p.z); body.root.rotation.y = p.yaw; body.root.visible = false;
       if (id === "fuel") colliders.addCircle(p.x, p.z, 0.28);
       this.#keepers.push({ id, body, yaw: p.yaw }); scene.add(body.root);
@@ -49,12 +50,12 @@ export class People {
     spots.vendors.forEach((p, i) => {
       const look = VENDORS[i];
       if (!look) return;
-      const body = new Character(look, false);
+      const body = new Character(neighbor(look));
       body.root.position.set(p.x, colliders.floorAt(p.x, p.z), p.z); body.root.rotation.y = p.yaw; body.root.visible = false;
       this.#vendors.push({ body, yaw: p.yaw }); scene.add(body.root);
     });
     WALKS.forEach((w, i) => {
-      const body = new Character(w.look, false), [x, z] = w.path[0] ?? [0, 0];
+      const body = new Character(neighbor(w.look)), [x, z] = w.path[0] ?? [0, 0];
       body.root.visible = false; scene.add(body.root);
       this.#walkers.push({ body, path: w.path, at: new Vector3(x, colliders.floorAt(x, z), z), pace: w.pace, id: `persona-${i}`, next: 1, yaw: 0, speed: 0, rest: 0 });
     });

@@ -1,4 +1,4 @@
-import type { ProductForm, RegionId, RoleId, Season, ShiftId, SkillId, StallLevel, TaskId, TellerId, WeatherId } from "@aqua/content";
+import type { Look, ProductForm, RegionId, RoleId, Season, ShiftId, SkillId, StallLevel, TaskId, TellerId, WeatherId } from "@aqua/content";
 import type { CalendarDate } from "../core/clock.ts";
 import type { DeathCause } from "../aquaculture/farm.ts";
 import type { Stage, WaterState } from "../aquaculture/growth.ts";
@@ -66,6 +66,8 @@ export interface Place { readonly x: number; readonly z: number; readonly yaw: n
 export interface Commands {
   "time.setSpeed": { readonly speed: TimeSpeed };
   "time.sleep": Record<string, never>;
+  /** Cambia el aspecto del jugador. No cuesta ni altera ninguna regla. */
+  "player.dress": { readonly look: Look };
   /** La profundidad la mide el cliente en su terreno; las reglas solo la usan para elegir especie. */
   "fishing.cast": { readonly distanceM: number; readonly depthM: number; /** Aguas donde cae el anzuelo. Sin decirlo, el lago del valle. */ readonly region?: RegionId; /** Pez legendario junto al que cayó, según el cliente. */ readonly legendId?: string | null };
   "fishing.hook": Record<string, never>;
@@ -378,6 +380,8 @@ export interface GameSnapshot {
   readonly weather: Weather;
   readonly airTempC: number;
   readonly moneyCents: number;
+  /** Cómo se ve el jugador. */
+  readonly look: Look;
   readonly standOpen: boolean;
   readonly inventory: { readonly usedKg: number; readonly capacityKg: number; readonly catch: readonly CatchStack[] };
   readonly gear: { /** La caña que se usa. */ readonly rodId: string; readonly rods: readonly string[]; /** La mejor que se tiene, aunque esté guardada. */ readonly bestRodId: string;

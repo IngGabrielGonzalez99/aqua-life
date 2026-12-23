@@ -1,0 +1,142 @@
+{
+  "cloths": [
+    {"id": "brick", "name": "Ladrillo", "hex": "#a34f35"},
+    {"id": "wine", "name": "Vino", "hex": "#7a3540"},
+    {"id": "orange", "name": "Naranja", "hex": "#c9682f"},
+    {"id": "mustard", "name": "Mostaza", "hex": "#c99a3a"},
+    {"id": "yellow", "name": "Amarillo", "hex": "#dba92b"},
+    {"id": "olive", "name": "Olivo", "hex": "#6f7346"},
+    {"id": "pine", "name": "Pino", "hex": "#3f5c49"},
+    {"id": "lagoon", "name": "Laguna", "hex": "#3f7d7d"},
+    {"id": "sky", "name": "Cielo", "hex": "#7fa3b5"},
+    {"id": "navy", "name": "Marino", "hex": "#2f4560"},
+    {"id": "plum", "name": "Ciruela", "hex": "#6a4a5e"},
+    {"id": "rose", "name": "Rosa viejo", "hex": "#b9737a"},
+    {"id": "cream", "name": "Crudo", "hex": "#d9cdb0"},
+    {"id": "white", "name": "Blanco", "hex": "#e3e2da"},
+    {"id": "stone", "name": "Piedra", "hex": "#7d7f7c"},
+    {"id": "charcoal", "name": "Carbón", "hex": "#3a3d42"},
+    {"id": "khaki", "name": "Caqui", "hex": "#a08a5c"},
+    {"id": "denim", "name": "Mezclilla", "hex": "#3e4f63"},
+    {"id": "faded", "name": "Mezclilla deslavada", "hex": "#6d86a0"},
+    {"id": "straw", "name": "Paja", "hex": "#cfae69"},
+    {"id": "honey", "name": "Miel", "hex": "#b3854a"},
+    {"id": "tan", "name": "Camello", "hex": "#8f6b4a"},
+    {"id": "leather", "name": "Cuero", "hex": "#59402e"},
+    {"id": "black", "name": "Negro", "hex": "#2a2a2c"}
+  ],
+  "choices": {
+    "build": [{"id": "slim", "name": "Delgada"}, {"id": "medium", "name": "Media"}, {"id": "broad", "name": "Robusta"}],
+    "figure": [{"id": "straight", "name": "Recta"}, {"id": "curved", "name": "Con curvas"}],
+    "face": [
+      {"id": "oval", "name": "Ovalado"},
+      {"id": "square", "name": "Cuadrado"},
+      {"id": "round", "name": "Redondo"},
+      {"id": "fine", "name": "Fino"},
+      {"id": "strong", "name": "Marcado"}
+    ],
+    "skin": [
+      {"id": "porcelain", "name": "Porcelana", "hex": "#e3b796"},
+      {"id": "sand", "name": "Arena", "hex": "#d3a07a"},
+      {"id": "wheat", "name": "Trigo", "hex": "#c08a64"},
+      {"id": "copper", "name": "Cobre", "hex": "#b07a55"},
+      {"id": "clay", "name": "Barro", "hex": "#9c6644"},
+      {"id": "walnut", "name": "Nogal", "hex": "#7f5236"},
+      {"id": "cocoa", "name": "Cacao", "hex": "#5f3b28"},
+      {"id": "ebony", "name": "Ébano", "hex": "#43291d"}
+    ],
+    "eyes": [
+      {"id": "dark", "name": "Oscuros", "hex": "#2e1c12"},
+      {"id": "brown", "name": "Cafés", "hex": "#5b3a22"},
+      {"id": "honey", "name": "Miel", "hex": "#8a5e24"},
+      {"id": "green", "name": "Verdes", "hex": "#4f6b3a"},
+      {"id": "blue", "name": "Azules", "hex": "#3f6a8a"},
+      {"id": "grey", "name": "Grises", "hex": "#66757a"}
+    ],
+    "hair": [
+      {"id": "bald", "name": "Sin cabello"},
+      {"id": "buzz", "name": "Rapado"},
+      {"id": "short", "name": "Corto"},
+      {"id": "quiff", "name": "Copete"},
+      {"id": "parted", "name": "De lado"},
+      {"id": "curly", "name": "Rizado"},
+      {"id": "afro", "name": "Afro"},
+      {"id": "bob", "name": "Melena"},
+      {"id": "long", "name": "Largo"},
+      {"id": "ponytail", "name": "Coleta"},
+      {"id": "braid", "name": "Trenza"},
+      {"id": "bun", "name": "Chongo"}
+    ],
+    "hairColor": [
+      {"id": "black", "name": "Negro", "hex": "#1f1a18"},
+      {"id": "coffee", "name": "Café oscuro", "hex": "#2c221d"},
+      {"id": "chestnut", "name": "Castaño", "hex": "#4a2e1e"},
+      {"id": "auburn", "name": "Caoba", "hex": "#6b3322"},
+      {"id": "copper", "name": "Cobrizo", "hex": "#96502a"},
+      {"id": "honey", "name": "Miel", "hex": "#8d6236"},
+      {"id": "blond", "name": "Rubio", "hex": "#bd9150"},
+      {"id": "silver", "name": "Plata", "hex": "#a8a49c"},
+      {"id": "grey", "name": "Entrecano", "hex": "#5f5a55"},
+      {"id": "teal", "name": "Verde laguna", "hex": "#2f6464"}
+    ],
+    "beard": [
+      {"id": "none", "name": "Sin barba"},
+      {"id": "stubble", "name": "De días"},
+      {"id": "mustache", "name": "Bigote"},
+      {"id": "goatee", "name": "Candado"},
+      {"id": "short", "name": "Recortada"},
+      {"id": "full", "name": "Cerrada"}
+    ],
+    "freckles": [{"id": "no", "name": "Sin pecas"}, {"id": "yes", "name": "Con pecas"}],
+    "glasses": [{"id": "none", "name": "Sin lentes"}, {"id": "black", "name": "Negros"}, {"id": "gold", "name": "Dorados"}, {"id": "tortoise", "name": "Carey"}]
+  },
+  "garments": {
+    "hat": [
+      {"id": "none", "name": "Sin sombrero", "colors": []},
+      {"id": "straw", "name": "De paja", "colors": ["straw", "honey", "cream", "tan"]},
+      {"id": "felt", "name": "De fieltro", "colors": ["tan", "charcoal", "leather", "olive", "wine"]},
+      {"id": "cap", "name": "Gorra", "colors": ["brick", "navy", "pine", "lagoon", "mustard", "charcoal", "cream"]},
+      {"id": "beanie", "name": "Gorro tejido", "colors": ["lagoon", "wine", "mustard", "charcoal", "cream", "orange"]},
+      {"id": "bucket", "name": "Pescador", "colors": ["khaki", "olive", "cream", "navy", "stone"]},
+      {"id": "bandana", "name": "Paliacate", "colors": ["brick", "navy", "pine", "plum", "mustard"]},
+      {"id": "skipper", "name": "Marinera", "colors": ["navy", "black", "cream", "wine"]}
+    ],
+    "top": [
+      {"id": "plaid", "name": "Camisa a cuadros", "colors": ["brick", "pine", "navy", "mustard", "plum", "stone"]},
+      {"id": "shirt", "name": "Camisa lisa", "colors": ["cream", "sky", "olive", "rose", "lagoon", "white", "brick"]},
+      {"id": "tee", "name": "Camiseta", "colors": ["white", "lagoon", "brick", "mustard", "charcoal", "rose", "pine"]},
+      {"id": "striped", "name": "Playera a rayas", "colors": ["navy", "brick", "pine", "charcoal", "lagoon"]},
+      {"id": "sweater", "name": "Suéter de cuello alto", "colors": ["cream", "navy", "wine", "olive", "orange", "stone"]},
+      {"id": "hoodie", "name": "Sudadera", "colors": ["plum", "lagoon", "charcoal", "mustard", "brick", "pine"]},
+      {"id": "raincoat", "name": "Impermeable", "colors": ["yellow", "orange", "olive", "navy", "lagoon"]}
+    ],
+    "layer": [
+      {"id": "none", "name": "Nada", "colors": []},
+      {"id": "vest", "name": "Chaleco de pesca", "colors": ["khaki", "olive", "navy", "charcoal", "orange"]},
+      {"id": "suspenders", "name": "Tirantes", "colors": ["wine", "leather", "navy", "mustard", "black"]},
+      {"id": "scarf", "name": "Pañuelo", "colors": ["brick", "mustard", "navy", "lagoon", "rose"]}
+    ],
+    "bottom": [
+      {"id": "jeans", "name": "Mezclilla", "colors": ["denim", "faded", "charcoal", "navy"]},
+      {"id": "work", "name": "De trabajo", "colors": ["olive", "khaki", "charcoal", "leather", "stone"]},
+      {"id": "shorts", "name": "Bermuda", "colors": ["khaki", "olive", "navy", "stone", "brick"]},
+      {"id": "overalls", "name": "Overol", "colors": ["denim", "faded", "olive", "tan"]},
+      {"id": "waders", "name": "Vadeador", "colors": ["olive", "pine", "khaki", "charcoal"], "replaces": ["shoes"]}
+    ],
+    "shoes": [
+      {"id": "boots", "name": "Botas de trabajo", "colors": ["leather", "tan", "black", "wine"]},
+      {"id": "wellies", "name": "Botas de hule", "colors": ["pine", "navy", "yellow", "black"]},
+      {"id": "sneakers", "name": "Tenis de lona", "colors": ["brick", "navy", "white", "black", "lagoon", "mustard"]}
+    ]
+  },
+  "presets": [
+    {"id": "mateo", "name": "Mateo", "about": "Heredó la casa vieja del lago.", "look": {"build": "medium", "figure": "straight", "face": "oval", "skin": "copper", "eyes": "brown", "hair": "short", "hairColor": "coffee", "beard": "none", "freckles": "no", "glasses": "none", "hat": "straw", "hatColor": "straw", "top": "plaid", "topColor": "brick", "layer": "none", "layerColor": "khaki", "bottom": "jeans", "bottomColor": "denim", "shoes": "boots", "shoesColor": "leather"}},
+    {"id": "lucia", "name": "Lucía", "about": "Guía de río. Nunca vuelve seca.", "look": {"build": "medium", "figure": "curved", "face": "fine", "skin": "wheat", "eyes": "green", "hair": "ponytail", "hairColor": "chestnut", "beard": "none", "freckles": "yes", "glasses": "none", "hat": "cap", "hatColor": "lagoon", "top": "tee", "topColor": "white", "layer": "vest", "layerColor": "khaki", "bottom": "shorts", "bottomColor": "olive", "shoes": "sneakers", "shoesColor": "brick"}},
+    {"id": "julian", "name": "Don Julián", "about": "Cuarenta años de marea y todavía madruga.", "look": {"build": "broad", "figure": "straight", "face": "strong", "skin": "clay", "eyes": "dark", "hair": "short", "hairColor": "silver", "beard": "full", "freckles": "no", "glasses": "none", "hat": "skipper", "hatColor": "navy", "top": "sweater", "topColor": "cream", "layer": "none", "layerColor": "navy", "bottom": "work", "bottomColor": "charcoal", "shoes": "wellies", "shoesColor": "navy"}},
+    {"id": "ines", "name": "Inés", "about": "Bióloga. Vino por un mes y se quedó.", "look": {"build": "slim", "figure": "curved", "face": "oval", "skin": "sand", "eyes": "honey", "hair": "bun", "hairColor": "auburn", "beard": "none", "freckles": "no", "glasses": "gold", "hat": "none", "hatColor": "navy", "top": "shirt", "topColor": "olive", "layer": "suspenders", "layerColor": "leather", "bottom": "work", "bottomColor": "khaki", "shoes": "boots", "shoesColor": "tan"}},
+    {"id": "amaru", "name": "Amaru", "about": "Conoce cada piedra de la sierra.", "look": {"build": "medium", "figure": "curved", "face": "square", "skin": "walnut", "eyes": "dark", "hair": "braid", "hairColor": "black", "beard": "none", "freckles": "no", "glasses": "none", "hat": "felt", "hatColor": "tan", "top": "sweater", "topColor": "wine", "layer": "scarf", "layerColor": "mustard", "bottom": "jeans", "bottomColor": "navy", "shoes": "boots", "shoesColor": "leather"}},
+    {"id": "tomas", "name": "Tomás", "about": "Dejó la oficina por una caña de bambú.", "look": {"build": "slim", "figure": "straight", "face": "fine", "skin": "porcelain", "eyes": "blue", "hair": "parted", "hairColor": "copper", "beard": "stubble", "freckles": "yes", "glasses": "tortoise", "hat": "none", "hatColor": "navy", "top": "striped", "topColor": "navy", "layer": "none", "layerColor": "navy", "bottom": "overalls", "bottomColor": "denim", "shoes": "sneakers", "shoesColor": "white"}},
+    {"id": "nadia", "name": "Nadia", "about": "La lluvia es su mejor clima.", "look": {"build": "medium", "figure": "curved", "face": "round", "skin": "ebony", "eyes": "dark", "hair": "afro", "hairColor": "black", "beard": "none", "freckles": "no", "glasses": "none", "hat": "none", "hatColor": "navy", "top": "raincoat", "topColor": "yellow", "layer": "none", "layerColor": "navy", "bottom": "jeans", "bottomColor": "denim", "shoes": "wellies", "shoesColor": "pine"}},
+    {"id": "beto", "name": "Beto", "about": "Si hay truchas, ya está adentro del agua.", "look": {"build": "broad", "figure": "straight", "face": "round", "skin": "copper", "eyes": "brown", "hair": "curly", "hairColor": "coffee", "beard": "mustache", "freckles": "no", "glasses": "none", "hat": "bucket", "hatColor": "olive", "top": "plaid", "topColor": "pine", "layer": "none", "layerColor": "khaki", "bottom": "waders", "bottomColor": "olive", "shoes": "boots", "shoesColor": "leather"}}
+  ]
+}

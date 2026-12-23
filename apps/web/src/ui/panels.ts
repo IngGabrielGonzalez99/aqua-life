@@ -68,6 +68,9 @@ export interface PanelHost {
   portrait(who: CandidateView): string;
   showWorker(workerId: string, inPerson: boolean): void;
   showCrew(): void;
+  /** Retrato del jugador como va vestido, y la pantalla para cambiarlo. */
+  selfPortrait(): string;
+  dressUp(): void;
 }
 
 export type PanelName = "shop" | "notebook" | "menu" | "pond" | "buyer" | "city" | "cargo" | "board" | "worker" | "plant";

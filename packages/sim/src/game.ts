@@ -1,5 +1,5 @@
 import { city, company as companyDef, crew as crewDef, economy, farm as farmDef, fishing as fishingDef, items, legends as legendDefs, market as marketDef, species } from "@aqua/content";
-import type { BackpackDef, BaitDef, LegendDef, RegionId, RodDef, SpeciesDef } from "@aqua/content";
+import type { BackpackDef, BaitDef, LegendDef, Look, RegionId, RodDef, SpeciesDef } from "@aqua/content";
 import { crateId, farmableSpecies, FARM_STEP_MINUTES, farmView, getSite, goodsKey, harvest, maxCount, newFarm, newPond, pondOf, regionOf, sackKg, sitesIn, speciesIn, stepFarm, stock, upkeepCents, volumeOf } from "./aquaculture/farm.ts";
 import type { Crate, FarmState, PondState } from "./aquaculture/farm.ts";
 import { MINUTES_PER_DAY, toCalendar } from "./core/clock.ts";
@@ -24,6 +24,7 @@ import { isHere, legendOf, legendsView, newLegends, recordLegend, scare, weigh }
 import type { LegendsState } from "./fishing/legends.ts";
 import { addRod, heldItem, hold, isSlot, newBag, place, placeFree, prune } from "./inventory/bag.ts";
 import type { Bag } from "./inventory/bag.ts";
+import { fixLook, isLook, newLook } from "./player/look.ts";
 import { ageCargo, canCarry, cargoKg, driveKm, gearKg, getVehicle, isAt, moveCrates, newTravel, newVehicle, serviceCents, travelView } from "./vehicles/vehicles.ts";
 import type { TravelState, VehicleState } from "./vehicles/vehicles.ts";
 import { airTemperature, rollWeather, WEATHER_BLOCK_HOURS } from "./world/weather.ts";
@@ -31,7 +32,7 @@ import type {
   CapitalQuote, CatchRecord, CatchStack, CommandError, Commands, CommerceView, DayAccount, DealView, FishingState, GameEvents, LostReason, MarketView, MoneyReason, SaleQuote, SaleShares, SaveFile, Simulation, TimeSpeed, Weather,
 } from "./contracts/simulation.ts";
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 const STEP_SECONDS = 1 / 30;
 /** Tope por llamada: si la pestaña estuvo dormida, el juego se pausa en vez de saltar horas. */
 const MAX_ADVANCE_SECONDS = 0.5;
@@ -58,6 +59,7 @@ interface GameState {
   speed: TimeSpeed;
   weather: Weather;
   moneyCents: number;
+  look: Look;
   bag: Bag;
   nextStackId: number;
   log: Record<string, CatchRecord>;
@@ -79,7 +81,7 @@ interface GameState {
 function newState(seed: number): GameState {
   return {
     rng: seed, totalMinutes: START_MINUTE, speed: 1, weather: "clear", moneyCents: economy.startingMoney * 100,
-    bag: newBag(), nextStackId: 1, log: {}, legends: newLegends(seed), markets: {}, farm: newFarm(), sierra: newFarm("highlands"), sierraCrew: newCrew(), travel: newTravel(), commerce: newCommerce(0), crew: newCrew(), rivalSales: [], accounts: [],
+    look: newLook(), bag: newBag(), nextStackId: 1, log: {}, legends: newLegends(seed), markets: {}, farm: newFarm(), sierra: newFarm("highlands"), sierraCrew: newCrew(), travel: newTravel(), commerce: newCommerce(0), crew: newCrew(), rivalSales: [], accounts: [],
     ledger: { earnedCents: 0, spentCents: 0, soldKg: 0, today: { day: 0, earnedCents: 0, spentCents: 0 } },
   };
 }
@@ -123,11 +125,11 @@ function checkLegends(l: LegendsState): void {
 /** Rechaza un guardado dañado antes de que contamine la partida. */
 function parseSave(save: SaveFile): GameState {
   const fresh = newState(0);
-  // La versión 1 es anterior a la granja, la 2 a los vehículos, la 3 al comercio, la 4 al personal, la 5 a la sierra, la 6 al inventario y la 7 a los peces legendarios: se añade lo que falta
+  // La versión 1 es anterior a la granja, la 2 a los vehículos, la 3 al comercio, la 4 al personal, la 5 a la sierra, la 6 al inventario, la 7 a los peces legendarios y la 8 al creador de personaje: se añade lo que falta
   const old = isRecord(save.state) ? { ...(save.version < 2 ? { farm: newFarm() } : {}), ...(save.version < 3 ? { travel: newTravel() } : {}),
-    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}), ...(save.version < 5 ? { crew: newCrew() } : {}), ...(save.version < 6 ? { sierra: newFarm("highlands"), sierraCrew: newCrew() } : {}), ...(save.version < 7 ? { bag: oldBag(save.state) } : {}), ...(save.version < 8 ? { legends: newLegends(Number(save.state["rng"]) || 0) } : {}) } : {};
+    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}), ...(save.version < 5 ? { crew: newCrew() } : {}), ...(save.version < 6 ? { sierra: newFarm("highlands"), sierraCrew: newCrew() } : {}), ...(save.version < 7 ? { bag: oldBag(save.state) } : {}), ...(save.version < 8 ? { legends: newLegends(Number(save.state["rng"]) || 0) } : {}), ...(save.version < 9 ? { look: newLook() } : {}) } : {};
   const state = isRecord(save.state) ? { ...save.state, ...old } : save.state;
-  if (![1, 2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
+  if (![1, 2, 3, 4, 5, 6, 7, 8, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
   for (const key of Object.keys(fresh) as (keyof GameState)[]) {
     const expected = fresh[key];
     const actual = state[key];
@@ -137,6 +139,7 @@ function parseSave(save: SaveFile): GameState {
   const clean = structuredCloneJson(state as unknown as GameState);
   checkBag(clean.bag);
   checkLegends(clean.legends);
+  clean.look = fixLook(clean.look);
   if (save.version < 6) {
     // Campos que nacen con la segunda granja
     Object.assign(clean.farm, { region: "valley", batch: null, dryUntil: 0 });
@@ -585,6 +588,11 @@ export function createSimulation(options: { readonly seed: number; readonly tria
     "time.setSpeed": ({ speed }) => {
       if (speed > 1 && (fishing.phase !== "idle" || state.travel.driving !== null)) return fail("wrong_state");
       state.speed = speed;
+      return ok(undefined);
+    },
+    "player.dress": ({ look }) => {
+      if (!isLook(look)) return fail("unknown_id");
+      state.look = { ...look };
       return ok(undefined);
     },
     "time.sleep": () => {
@@ -1307,7 +1315,7 @@ export function createSimulation(options: { readonly seed: number; readonly tria
       return {
         totalMinutes: state.totalMinutes, date: now, speed: state.speed, weather: state.weather,
         airTempC: airTemperature(economy.climateC.valley[now.season], now.hour + now.minute / 60, state.weather),
-        moneyCents: state.moneyCents, standOpen: standOpen(),
+        moneyCents: state.moneyCents, look: state.look, standOpen: standOpen(),
         inventory: { usedKg: usedKg(), capacityKg: capacityKg(), catch: state.bag.catch },
         gear: { rodId: state.bag.rodId, rods: state.bag.rods, bestRodId: bestRod().id, bar: state.bag.bar, held: state.bag.held, inHand: state.farm.hands === null ? heldItem(state.bag) : null, backpackId: state.bag.backpackId, baits: state.bag.baits, activeBait: state.bag.activeBait },
         fishing: fishingView(), farm: farmView(state.farm, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes, "valley"), hasLiveTank("valley")), crew: crewView(state.crew, "valley", now.day, state.totalMinutes),

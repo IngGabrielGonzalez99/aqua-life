@@ -154,6 +154,8 @@ export class GameAudio {
   stow(out: boolean): void { this.#burst({ type: "bandpass", from: out ? 700 : 1700, to: out ? 1900 : 600, q: 0.9, seconds: 0.2, level: 0.11, attack: 0.05 }); this.#tone(out ? 340 : 230, out ? 300 : 190, 0.05, 0.06, { type: "triangle", delay: out ? 0.02 : 0.2 }); }
   coins(): void { for (let i = 0; i < 5; i++) { const f = 2300 + Math.random() * 1500; this.#tone(f, f * 0.99, 0.16, 0.07, { delay: i * 0.055 + Math.random() * 0.02 }); this.#tone(f * 1.52, f * 1.5, 0.1, 0.035, { delay: i * 0.055 }); } }
   paper(): void { this.#burst({ type: "bandpass", from: 2600, to: 4200, q: 0.7, seconds: 0.16, level: 0.07, attack: 0.04 }); }
+  /** Obturador de cámara vieja: dos golpes de metal y el resorte. */
+  shutter(): void { this.#burst({ type: "bandpass", from: 3400, to: 1500, q: 1.4, seconds: 0.05, level: 0.3 }); this.#burst({ type: "bandpass", from: 2300, to: 900, q: 1.2, seconds: 0.08, level: 0.26, delay: 0.09 }); this.#tone(1650, 1180, 0.12, 0.05, { type: "triangle", delay: 0.1 }); }
   tap(): void { this.#tone(420, 260, 0.045, 0.08, { type: "triangle" }); }
   refuse(): void { this.#tone(190, 150, 0.14, 0.14, { type: "triangle" }); this.#tone(150, 120, 0.16, 0.12, { type: "triangle", delay: 0.12 }); }
   bag(): void { this.#burst({ type: "bandpass", from: 900, to: 380, seconds: 0.2, level: 0.2, attack: 0.03 }); this.#tone(110, 70, 0.12, 0.16, { delay: 0.06 }); }

@@ -2,6 +2,7 @@ import { Color, Vector3 } from "three";
 import type { Mesh } from "three";
 import type { RoleId } from "@aqua/content";
 import type { Outfit } from "../character/body.ts";
+import { neighbor } from "../character/casting.ts";
 import { beam, box, cylinder, solid } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 
@@ -12,11 +13,11 @@ const TROUSERS = ["#4a5a3c", "#3f4c5c", "#54483a", "#5b4a44"].map(hex);
 const SHIRTS: Readonly<Record<RoleId, readonly Color[]>> = { helper: ["#c98f3f", "#7f9a58", "#b5603f", "#d0b36a"].map(hex), technician: ["#3f7d86", "#4f8f8a"].map(hex), driver: ["#8d3f34", "#4d5f86"].map(hex), manager: ["#ece3cc", "#dcd6c2"].map(hex) };
 const pick = <T>(list: readonly T[], n: number): T => list[Math.abs(Math.floor(n)) % list.length] as T;
 
-export function outfitOf({ role, look, bun }: { readonly role: RoleId; readonly look: number; readonly bun: boolean }): Outfit {
-  return {
+export function crewOutfit({ role, look, bun }: { readonly role: RoleId; readonly look: number; readonly bun: boolean }): Outfit {
+  return neighbor({
     shirt: pick(SHIRTS[role], look), trousers: pick(TROUSERS, look / 7), boots: role === "manager" ? PAL.leather : PAL.trunk, skin: pick(SKINS, look / 3), hair: pick(HAIRS, look / 11), bun, build: 0.98 + ((look % 17) / 17) * 0.2,
     hat: role === "helper" ? PAL.straw : role === "manager" ? hex("#8b6a47") : role === "driver" && !bun ? hex("#2f4a5a") : null, apron: role === "technician" ? hex("#e3e6da") : null,
-  };
+  }, look);
 }
 
 /** Herramientas de mango largo: el mango corre hacia +Z desde la mano derecha. */

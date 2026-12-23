@@ -88,6 +88,12 @@ export class Stage {
   /** Compila los materiales de todo el mundo, también los de la ciudad y la sierra, para que nada se trabe al llegar. */
   async warm(): Promise<void> { await this.#post.compile(this.renderer, this.scene, this.camera); }
 
+  /** Otra escena con su propia cámara, con el mismo revelado: el estudio del creador. */
+  renderRoom(scene: Scene, camera: PerspectiveCamera): void {
+    this.renderer.info.reset();
+    this.#post.render(this.renderer, scene, camera, 0);
+  }
+
   render(water: Water, night: number): void {
     this.renderer.info.reset();
     this.camera.updateMatrixWorld();

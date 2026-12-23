@@ -34,7 +34,7 @@ export class BagPanel {
     const pack = items.find((i) => i.id === gear.backpackId), blanks = Math.max(0, CELLS - tiles.length);
     if (this.#picked !== null && !tiles.some((t) => t.id === this.#picked) && !inBar.has(this.#picked)) this.#picked = null;
     return [h("div", { class: "bag" },
-      h("div", { class: "worn" }, h("h3", { class: "section" }, "Equipado"),
+      h("div", { class: "worn" }, h("div", { class: "self" }, h("img", { class: "face", src: this.#kit.host.selfPortrait(), alt: "Tú" }), h("button", { "data-focus": "dress", onclick: () => { this.#kit.host.dressUp(); } }, "Cambiar de aspecto")), h("h3", { class: "section" }, "Equipado"),
         this.#worn("Caña", gear.rodId, null, (id) => { if (gear.rods.includes(id)) this.#useRod(s, id); }),
         this.#worn("Carnada", gear.activeBait, gear.activeBait === null ? null : count(gear.activeBait), (id) => { if (id in gear.baits) this.#useBait(id); }),
         h("div", { class: "worn-row" }, h("div", { class: "slot" }, ...(pack ? this.#face(pack.id, null) : [icon(ICONS.pack)])), h("p", {}, h("strong", {}, "Mochila"), pack ? pack.name : "De lona"))),

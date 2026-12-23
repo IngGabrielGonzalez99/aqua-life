@@ -3,7 +3,7 @@ import type { Object3D, WebGLRenderer } from "three";
 import type { ProductForm } from "@aqua/content";
 import { items, legends, market, species, vehicles } from "@aqua/content";
 import { vehicleModel } from "../vehicles/models.ts";
-import { backpackModel } from "../character/character.ts";
+import { backpackModel } from "../character/pack.ts";
 import { Rod } from "../character/rod.ts";
 import { createFish } from "../fishing/fish-model.ts";
 import { aeratorModel, coldRoomModel, crateGeometry, feederModel, kitModel, plantModel, sackGeometry, siloModel } from "../world/farm-models.ts";

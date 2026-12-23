@@ -345,3 +345,21 @@ export interface CrewDef {
   readonly orders: { readonly reserve: number; readonly feedSacks: number; /** Días de alimento que procuran tener, aunque el mínimo pedido sea menor. */ readonly feedDays: number };
   readonly names: readonly { readonly name: string; readonly bun: boolean }[];
 }
+
+// ---------- Aspecto del jugador ----------
+
+/** Lo que se elige de una lista. Los tonos traen su color. */
+export type TraitField = "build" | "figure" | "face" | "skin" | "eyes" | "hair" | "hairColor" | "beard" | "freckles" | "glasses";
+export type GarmentField = "hat" | "top" | "layer" | "bottom" | "shoes";
+export type LookField = TraitField | GarmentField | `${GarmentField}Color`;
+/** Aspecto completo: un identificador por campo. No cambia ninguna regla del juego. */
+export type Look = Readonly<Record<LookField, string>>;
+export interface ChoiceDef { readonly id: string; readonly name: string; readonly hex?: string }
+export interface GarmentDef { readonly id: string; readonly name: string; /** Telas en que existe. */ readonly colors: readonly string[]; /** Prendas que ya trae incluidas. */ readonly replaces?: readonly GarmentField[] }
+export interface WardrobeDef {
+  readonly cloths: readonly Required<ChoiceDef>[];
+  readonly choices: Readonly<Record<TraitField, readonly ChoiceDef[]>>;
+  readonly garments: Readonly<Record<GarmentField, readonly GarmentDef[]>>;
+  /** Personajes listos para elegir. El primero es el de siempre. */
+  readonly presets: readonly { readonly id: string; readonly name: string; readonly about: string; readonly look: Look }[];
+}
