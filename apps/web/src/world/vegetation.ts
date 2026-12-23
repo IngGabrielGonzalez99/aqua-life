@@ -175,9 +175,11 @@ export function createVegetation(scene: Object3D, far: Mesh, colliders: Collider
   for (const [x, z, k] of pines) colliders.addCircle(x, z, 0.35 * k, 1.6 * k);
   for (const [x, z, k] of leafy) colliders.addCircle(x, z, 0.38 * k, 2.6 * k);
 
+  // Los pinos lejanos no tienen tronco ni choque: donde se puede llegar a pie no se dibujan. Se quedan en el sorteo para no mover el resto del monte
+  const onFoot = (x: number, z: number): boolean => roadAt(x, z).d < 36;
   const ray = new Raycaster(), down = new Vector3(0, -1, 0);
   const onFar = pick(1100, [-200, 200, -215, 150], (x, z) => (Math.abs(x - 2) > 56 || Math.abs(z + 4) > 56) && fbm(x * 0.03, z * 0.03) > 0.42, 0.8, 1.5)
-    .flatMap(([x, z, k]): Spot[] => { ray.set(new Vector3(x, 200, z), down); const hit = ray.intersectObject(far)[0]; return hit && !coveredByFine(x, z) ? [[x, z, k, hit.point.y - 0.2]] : []; });
+    .flatMap(([x, z, k]): Spot[] => { ray.set(new Vector3(x, 200, z), down); const hit = ray.intersectObject(far)[0]; return hit && !coveredByFine(x, z) ? [[x, z, onFoot(x, z) ? 0 : k, hit.point.y - 0.2]] : []; });
   scatter([farPine(), farPine(), farPine()], onFar, { shadow: false, cell: 190 });
 
   const shoreRocks = pick(80, [-40, 34, -34, 22], (x, z) => { const d = lakeShape(x, z); return d > 0.93 && d < 1.07 && Math.hypot(x - 8, z - 1.5) > 4; }, 0.18, 0.75);

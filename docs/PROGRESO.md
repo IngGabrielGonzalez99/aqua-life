@@ -1,5 +1,11 @@
 # Progreso
 
+## Corrección: pino a media carretera (reportado por Gabriel el 2026-12-23)
+
+- **Falla:** un pino del bosque lejano, que es solo decorado, cayó en el arranque de la carretera a la ciudad. No tenía choque: los vehículos lo atravesaban y por eso las pruebas de rutas no lo vieron.
+- **Arreglo:** esos pinos ya no se dibujan donde se puede llegar a pie. El resto del monte queda en su sitio.
+- **Prueba nueva:** `tools/playtest/clear.mjs` revisa todo lo que se dibuja sobre la carretera y la terracería, tenga choque o no.
+
 ## Mejora: creador de personaje (pedida por Gabriel el 2026-12-23, pendiente de su opinión)
 
 - **Qué es:** al empezar una partida se elige quién llega al lago, en el estudio de un fotógrafo de pueblo con telón pintado a mano. Ocho personajes listos (Mateo, Lucía, Don Julián, Inés, Amaru, Tomás, Nadia y Beto) o uno propio: 8 tonos de piel, complexión, silueta, 5 rostros, ojos, 12 peinados, colores de cabello, barbas, lentes, pecas, 7 sombreros, 7 prendas de arriba, 3 para encima, 5 de abajo y 3 calzados, cada una con sus colores.
