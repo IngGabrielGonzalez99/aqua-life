@@ -1,6 +1,7 @@
 import type { Color } from "three";
 import { headOf, headRig, torsoOf, wrap } from "./frame.ts";
 import type { Shape } from "./frame.ts";
+import { hatLine } from "./headwear.ts";
 import { blend, one, rand, shade, span } from "./skin-builder.ts";
 import type { Look, Point, SkinBuilder, Weights } from "./skin-builder.ts";
 
@@ -41,14 +42,17 @@ export function addHair(b: SkinBuilder, shape: Shape, style: HairStyle, color: C
   if (style === "bald") return;
   const head = headOf(shape), cap = CAPS[style], columns = fine ? 34 : 18, rows = fine ? 11 : 6, look: Look = { color, rig: headRig, coat: "hair", smooth: 0.45, vary: 0.05 };
   const angles = span(0, PI * 2, columns).slice(0, -1).map(wrap), noise = angles.map(() => rand(-1, 1)), edge = angles.map((a, i) => hairline(a, cap.front, cap.nape) + (style === "buzz" ? 0.0006 : 0.0021) * ((i % 2 ? 1 : -1) * 0.6 + (noise[i] ?? 0) * 0.7) * (abs(a) > 1.12 && abs(a) < 1.95 ? 0.4 : 1));
+  // Con sombrero, una fila queda justo en su borde: arriba el cabello va aplastado y abajo recupera su cuerpo
+  const half = Math.round(rows * 0.45), line = angles.map((a, i) => min(0.97, ((TOP - hatLine(a)) / (TOP - (edge[i] ?? 1.7))) ** (1 / 1.7)));
+  const level = (i: number, r: number): number => { const at = line[i] ?? 1; return !covered ? r / rows : r <= half ? (at * r) / half : at + ((1 - at) * (r - half)) / (rows - half); };
   // Mechones: columnas vecinas suben y bajan un poco, y el tono cambia con ellas
   const thick = (i: number, v: number): number => {
     const a = angles[i] ?? 0, y = TOP - (TOP - (edge[i] ?? 1.7)) * v ** 1.7, t = cap.thick(a, v) + cap.rough * ((noise[i] ?? 0) * 0.8 + (i % 2 ? 0.7 : -0.7)) * step(v, 0.05, 0.3);
-    const least = abs(a) > 1.95 ? 0.0085 : 0.003;
-    return covered ? max(least, min(t, 0.0055 + max(0, t - 0.0055) * step(y, 1.714, 1.69))) : max(least, t);
+    const own = max(abs(a) > 1.95 ? 0.0085 : 0.003, t), hat = hatLine(a);
+    return covered ? 0.0008 + (min(own, 0.022) - 0.0008) * step(y, hat, hat - 0.03) : own;
   };
   const at = (i: number, v: number, off: number): Point => { const a = angles[i] ?? 0; return head(a, TOP - (TOP - (edge[i] ?? 1.7)) * v ** 1.7, off); };
-  const levels = span(0, 1, rows).map((v) => angles.map((_, i) => at(i, v, thick(i, v) * (v > 0.99 ? 0.72 : 1))));
+  const levels = Array.from({ length: rows + 1 }, (_, r) => angles.map((_a, i) => { const v = level(i, r); return at(i, v, thick(i, v) * (r === rows ? 0.72 : 1)); }));
   b.sheet([...levels, angles.map((_, i) => at(i, 1.012, -0.003))], true, { ...look, color: (r, i) => shade(color, (0.94 + 0.07 * ((i % 3) - 1) + (noise[i] ?? 0) * 0.05) * (r >= rows - 1 ? 0.86 : 1)) });
 
   if (style === "short" && !covered) for (let i = 0; i < (fine ? 26 : 10); i++) tuft(b, head, look, color, rand(-1, 1) * 1.5, rand(0.12, 0.62), 0.014, 0.024, 0.3);
@@ -62,17 +66,18 @@ export function addHair(b: SkinBuilder, shape: Shape, style: HairStyle, color: C
     const t = i / (fine ? 10 : 5), from = head(0.58, 1.752 + t * 0.034, 0.012), over = head(0.05 - t * 0.2, 1.758 + t * 0.03, 0.025), down = head(-0.62 - t * 0.3, 1.742 + t * 0.022, 0.022), end = head(-1.02 - t * 0.3, 1.722 + t * 0.012, 0.012);
     b.strand([from, over, down, end], [0.006, 0.0115, 0.011, 0.003], 6, { ...look, color: shade(color, rand(0.92, 1.1)) }, 0.7, SKULL);
   }
-  if (style === "curly") for (let i = 0; i < (fine ? 110 : 44); i++) {
-    const a = i * 2.39996, v = 0.1 + 0.88 * Math.sqrt((i + 0.5) / (fine ? 110 : 44)), w = wrap(a), y = TOP - (TOP - hairline(w, cap.front, cap.nape)) * v ** 1.7;
-    if (covered && y > 1.7) continue;
-    const r = rand(0.0095, 0.015);
-    b.ball(head(w, y, covered ? 0.006 : 0.019 - 0.005 * v), [r, r * rand(0.8, 1), r], 7, { ...look, color: shade(color, rand(0.85, 1.15)), smooth: 0.65 });
+  // Los rizos de atrás son más grandes: ahí hay más cabeza que cubrir
+  if (style === "curly") for (let i = 0; i < 110; i++) {
+    const a = i * 2.39996, v = 0.1 + 0.88 * Math.sqrt((i + 0.5) / 110), w = wrap(a), y = TOP - (TOP - hairline(w, cap.front, cap.nape)) * v ** 1.7;
+    if (covered && y > 1.688) continue;
+    const r = rand(0.0095, 0.015) * (1.25 - 0.3 * cos(w));
+    b.ball(head(w, y, covered ? 0.006 : 0.019 - 0.005 * v), [r, r * rand(0.8, 1), r], fine ? 7 : 5, { ...look, color: shade(color, rand(0.85, 1.15)), smooth: 0.65 });
   }
-  if (style === "afro") for (let i = 0; i < (fine ? 130 : 50); i++) {
-    const v = 0.06 + 0.94 * Math.sqrt((i + 0.5) / (fine ? 130 : 50)), w = wrap(i * 2.39996), y = TOP - (TOP - hairline(w, cap.front, cap.nape)) * v ** 1.7;
-    if (covered && y > 1.672) continue;
-    const r = rand(0.014, 0.02), off = cap.thick(w, v) - 0.006;
-    b.ball(head(w, y, covered ? min(off, 0.024) : off), [r, r, r], 7, { ...look, color: shade(color, rand(0.86, 1.12)), smooth: 0.65 });
+  if (style === "afro") for (let i = 0; i < 130; i++) {
+    const v = 0.06 + 0.94 * Math.sqrt((i + 0.5) / 130), w = wrap(i * 2.39996), y = TOP - (TOP - hairline(w, cap.front, cap.nape)) * v ** 1.7;
+    if (covered && y > 1.678) continue;
+    const r = rand(0.014, 0.02) * (1.2 - 0.25 * cos(w)), off = cap.thick(w, v) - 0.006;
+    b.ball(head(w, y, covered ? min(off, 0.019) : off), [r, r, r], fine ? 7 : 5, { ...look, color: shade(color, rand(0.86, 1.12)), smooth: 0.65 });
   }
 
   if (style === "bob" || style === "long") {
@@ -91,10 +96,12 @@ export function addHair(b: SkinBuilder, shape: Shape, style: HairStyle, color: C
   }
   if (style === "ponytail" || style === "braid" || style === "bun") {
     const band: Look = { color: shade(color, 0.45), rig: headRig, coat: "cloth", smooth: 0.5, vary: 0 };
+    // Con sombrero, el chongo y la cola se amarran más abajo, en la nuca
+    const low = covered ? 0.084 : 0;
     // Cabello recogido: mechones que corren hacia atrás
     if (!covered) for (const s of [1, -1]) for (let i = 0; i < 6; i++) { const t = i / 5; b.strand(span(0, 1, fine ? 11 : 6).map((k) => head(s * (0.1 + t * 0.95 + (2.95 - t * 0.95) * k), 1.744 - t * 0.024 + (0.03 - t * 0.034) * sin(k * PI) - k * 0.004, 0.0105 - 0.0045 * (1 - sin(k * PI)))), [0.004, 0.007, 0.0085, 0.0085, 0.0085, 0.0085, 0.008, 0.008, 0.007, 0.006, 0.005, 0.004], 6, { ...look, color: shade(color, rand(0.92, 1.1)) }, 0.6, SKULL); }
-    if (style === "bun") { b.ball([0, 1.752, -0.121], [0.04, 0.038, 0.035], fine ? 12 : 8, { ...look, color: (r, i) => shade(color, 0.92 + ((r + i) % 3) * 0.07) }); for (let i = 0; i < 3; i++) b.strand(span(0, PI * 1.5, 6).map((g): Point => [cos(g + i * 2.1) * 0.03, 1.752 + sin(g + i * 2.1) * 0.029, -0.144 + abs(sin(g)) * 0.006]), [0.004, 0.0075, 0.0075, 0.0075, 0.0075, 0.007, 0.003], 5, { ...look, color: shade(color, 1.06) }); }
-    if (style === "ponytail") { b.strand([[0, 1.738, -0.098], [0, 1.742, -0.116]], [0.0155], 8, band); b.strand([[0, 1.74, -0.108], [0, 1.742, -0.137], [0, 1.705, -0.158], [0, 1.65, -0.155], [0.002, 1.602, -0.143], [0.002, 1.572, -0.138]], [0.014, 0.025, 0.031, 0.028, 0.019, 0.003], fine ? 10 : 7, { ...look, color: (r, i) => shade(color, 0.92 + ((i * 2 + r) % 3) * 0.08), rig: ([, y]) => (y > 1.62 ? headRig : blend("neck", "head", (y - 1.54) / 0.08)) }, 0.85); }
+    if (style === "bun") { b.ball([0, 1.752 - low, -0.121], [0.04, 0.038, 0.035], fine ? 12 : 8, { ...look, color: (r, i) => shade(color, 0.92 + ((r + i) % 3) * 0.07) }); for (let i = 0; i < 3; i++) b.strand(span(0, PI * 1.5, 6).map((g): Point => [cos(g + i * 2.1) * 0.03, 1.752 - low + sin(g + i * 2.1) * 0.029, -0.144 + abs(sin(g)) * 0.006]), [0.004, 0.0075, 0.0075, 0.0075, 0.0075, 0.007, 0.003], 5, { ...look, color: shade(color, 1.06) }); }
+    if (style === "ponytail") { b.strand([[0, 1.738 - low, -0.098], [0, 1.742 - low, -0.116]], [0.0155], 8, band); b.strand([[0, 1.74 - low, -0.108], [0, 1.742 - low, -0.137], [0, 1.705 - low * 0.9, -0.158], [0, 1.65 - low * 0.6, -0.155], [0.002, 1.602, -0.143], [0.002, 1.572, -0.138]], [0.014, 0.025, 0.031, 0.028, 0.019, 0.003], fine ? 10 : 7, { ...look, color: (r, i) => shade(color, 0.92 + ((i * 2 + r) % 3) * 0.08), rig: ([, y]) => (y > 1.62 ? headRig : blend("neck", "head", (y - 1.54) / 0.08)) }, 0.85); }
     if (style === "braid") {
       // Baja por la nuca, pasa sobre el hombro izquierdo y cae al frente
       const torso = torsoOf(shape), over = bulk + 0.015, path: Point[] = [[0.012, 1.655, -0.103], [0.034, 1.625, -0.1], [0.054, 1.59, -0.088], [0.072, 1.555, -0.066], [0.084, 1.525, -0.034], ...([[1.25, 1.482], [0.92, 1.466], [0.6, 1.443], [0.38, 1.41], [0.28, 1.375], [0.24, 1.338], [0.225, 1.3], [0.22, 1.264]] as const).map(([a, y]) => torso(a, y, over))], end = path.at(-1) ?? [0, 0, 0];

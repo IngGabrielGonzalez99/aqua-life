@@ -1,5 +1,16 @@
 # Progreso
 
+## Mejora: creador de personaje (pedida por Gabriel el 2026-12-23, pendiente de su opinión)
+
+- **Qué es:** al empezar una partida se elige quién llega al lago, en el estudio de un fotógrafo de pueblo con telón pintado a mano. Ocho personajes listos (Mateo, Lucía, Don Julián, Inés, Amaru, Tomás, Nadia y Beto) o uno propio: 8 tonos de piel, complexión, silueta, 5 rostros, ojos, 12 peinados, colores de cabello, barbas, lentes, pecas, 7 sombreros, 7 prendas de arriba, 3 para encima, 5 de abajo y 3 calzados, cada una con sus colores.
+- **Cómo se usa:** cada opción se ve en foto con la persona que se está armando. Se gira arrastrando, con los botones o con la palanca derecha; la rueda acerca. Hay «Al azar» y «Deshacer». Funciona con ratón, teclado, mando y ventana angosta.
+- **Después:** F en la puerta de la casa o de la cabaña, y el botón de la pestaña Mochila. No cuesta ni gasta tiempo.
+- **Modelo nuevo para todos:** jugador, vecinos y trabajadores comparten cuerpo, rostro y ropa rehechos. Parpadean, mueven los ojos y descansan el peso en una pierna. Mochila nueva, cortada a la medida de quien la lleva.
+- **Guardado:** versión 9. Las partidas anteriores abren con el pescador de siempre. Entrar al creador y salir no borra ni escribe nada.
+- **Corregido al probar:** cabello que atravesaba las gorras por detrás, pantalón que asomaba bajo el impermeable, botones de la camisa sobre el vadeador, sombra del ala que tapaba los ojos.
+- **Pruebas:** `look.test.ts` y `tools/playtest/wardrobe.mjs` (88 opciones con la interfaz, cancelar, guardar, casa, mochila, teclado, mando y ventana angosta). Repetidos 15 recorridos anteriores.
+- **Rendimiento:** hasta 373,000 triángulos a la vista y 181 llamadas de dibujo. Armar un cuerpo toma la mitad que al principio de esta mejora.
+
 ## Corrección: entrada a la casa (reportada por Gabriel el 2026-12-23)
 
 - **Falla:** el terreno baja hacia el lago y el único escalón quedaba flotando a 70 cm. No se podía subir y el jugador se metía debajo del porche.

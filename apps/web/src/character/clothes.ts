@@ -158,7 +158,7 @@ function addLeg(b: SkinBuilder, shape: Shape, side: Side, { bottom, shoes }: War
   const end = brief ? 0.565 : tall ? 0.345 : 0.118, cut = brief ? 0.02 : wading ? 0.017 : bottom.style === "work" ? 0.016 : 0.0125;
   const ys = [0.93, 0.89, 0.85, 0.8, 0.74, 0.68, 0.62, 0.57, 0.53, 0.5, 0.47, 0.43, 0.38, 0.33, 0.28, 0.23, 0.19, 0.155].filter((y, i) => y > end + 0.015 && (fine || i % 2 === 0) && abs(y - under) > 0.02);
   if (under < 0.92) ys.splice(ys.findIndex((y) => y < under), 0, under + 0.012, under - 0.008);
-  const flow = (a: number, y: number): number => (y > under ? -0.02 : 0) + (tall && y < 0.44 ? 0.007 : 0.008 + (cut - 0.008) * min(1, max(0, (0.86 - y) / 0.25)) + (brief ? 0 : 0.005 * max(0, (0.45 - y) / 0.3))) + (y < 0.84 ? 0.0026 * sin(a * 3 + y * 46) * (y < 0.58 ? 1.2 : 0.6) : 0);
+  const flow = (a: number, y: number): number => (y > under ? (brief ? -0.034 : -0.022) : 0) + (tall && y < 0.44 ? 0.007 : 0.008 + (cut - 0.008) * min(1, max(0, (0.86 - y) / 0.25)) + (brief ? 0 : 0.005 * max(0, (0.45 - y) / 0.3))) + (y < 0.84 ? 0.0026 * sin(a * 3 + y * 46) * (y < 0.58 ? 1.2 : 0.6) : 0);
   b.shell(leg, { ...look, rig, heights: [...ys, end], sides, off: flow, rim: brief ? 0.014 : 0.01 });
   if (bottom.style === "jeans" && !tall) b.shell(leg, { ...look, color: between(shade(bottom.color, 1.5), CREAM, 0.22), rig, heights: [0.178, 0.175, 0.118, 0.114], sides, off: (_a, y) => (y > 0.176 || y < 0.116 ? 0.021 : 0.0265), rim: 0.012 });
   if (brief) b.shell(leg, { ...look, color: shade(bottom.color, 0.86), rig, heights: [0.59, 0.588, 0.563, 0.56], sides, off: (_a, y) => (y > 0.589 || y < 0.562 ? 0.0205 : 0.0232), rim: 0.012 });

@@ -205,6 +205,10 @@ El estilo es low poly semirrealista: **siluetas y proporciones reales, facetas v
 
 Es un estudio de luz, paleta y formas, no arte final. En la Fase 1 mejoran el modelo del personaje, los bordes de los estanques, la variedad de vegetación y las texturas.
 
+### Personajes
+
+Al empezar se elige quién llega al lago: ocho personajes listos o uno propio, con piel, complexión, silueta, rostro, ojos, cabello, barba, lentes, pecas, sombrero y ropa. La pantalla es el estudio de un fotógrafo de pueblo. Después se cambia en la puerta de la casa, en la cabaña o desde la mochila, gratis y sin ventajas de pesca. Vecinos y trabajadores usan el mismo cuerpo y la misma ropa, así que todos pertenecen al mismo lugar.
+
 ### Reglas visuales
 
 | Elemento | Se hace | Se evita |

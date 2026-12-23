@@ -1,5 +1,4 @@
-import type { Color} from "three";
-import { BufferAttribute, BufferGeometry, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Color, Vector3 } from "three";
 import { createRng } from "@aqua/sim";
 
 /** Azar propio: vestir a alguien no debe mover un solo árbol del valle. */
@@ -40,42 +39,55 @@ export const span = (from: number, to: number, count: number): number[] => Array
 export interface Look { readonly color: Tint; readonly rig: Rig; readonly coat?: Coat; /** 0 facetas marcadas, 1 superficie continua. */ readonly smooth?: number; readonly vary?: number; /** El color se pide en cada punto y se funde entre ellos. */ readonly soft?: boolean }
 export interface Station { readonly at: Point; readonly u: Point; readonly v: Point }
 
-const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3(), m = new Vector3();
+const BONE_INDEX = Object.fromEntries(BONE_NAMES.map((name, i) => [name, i])) as Readonly<Record<BoneName, number>>;
+const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3(), m = new Vector3(), shaded = new Color();
 
 /** Arma una malla con huesos a partir de hojas de puntos. Todo el personaje termina en una sola llamada de dibujo. */
 export class SkinBuilder {
-  readonly #position: number[] = [];
-  readonly #normal: number[] = [];
-  readonly #color: number[] = [];
-  readonly #index: number[] = [];
-  readonly #weight: number[] = [];
+  // Memoria ya apartada que se duplica al llenarse: el creador arma decenas de cuerpos por minuto
+  #room = 8192; #count = 0;
+  #position = new Float32Array(this.#room * 3); #normal = new Float32Array(this.#room * 3); #color = new Float32Array(this.#room * 4); #index = new Uint16Array(this.#room * 4); #weight = new Float32Array(this.#room * 4);
+
+  #grow(): void {
+    this.#room *= 2;
+    const wider = (from: Float32Array, size: number): Float32Array<ArrayBuffer> => { const to = new Float32Array(this.#room * size); to.set(from); return to; }, index = new Uint16Array(this.#room * 4);
+    index.set(this.#index);
+    this.#position = wider(this.#position, 3); this.#normal = wider(this.#normal, 3); this.#color = wider(this.#color, 4); this.#weight = wider(this.#weight, 4); this.#index = index;
+  }
 
   #vertex(p: Point, normal: Vector3, w: Weights, tint: Color, coat: number): void {
-    this.#position.push(p[0], p[1], p[2]);
-    this.#normal.push(normal.x, normal.y, normal.z);
-    this.#color.push(tint.r, tint.g, tint.b, coat);
-    for (let i = 0; i < 4; i++) { const entry = w[i]; this.#index.push(entry ? BONE_NAMES.indexOf(entry[0]) : 0); this.#weight.push(entry ? entry[1] : 0); }
+    if (this.#count === this.#room) this.#grow();
+    const at = this.#count++, k = at * 3, j = at * 4, color = this.#color;
+    this.#position[k] = p[0]; this.#position[k + 1] = p[1]; this.#position[k + 2] = p[2];
+    this.#normal[k] = normal.x; this.#normal[k + 1] = normal.y; this.#normal[k + 2] = normal.z;
+    color[j] = tint.r; color[j + 1] = tint.g; color[j + 2] = tint.b; color[j + 3] = coat;
+    for (let i = 0; i < w.length; i++) { const entry = w[i]; if (entry) { this.#index[j + i] = BONE_INDEX[entry[0]]; this.#weight[j + i] = entry[1]; } }
   }
 
   /** Filas de arriba abajo y columnas en el sentido del ángulo. `closed` une la última columna con la primera. */
   sheet(points: readonly (readonly Point[])[], closed: boolean, { color, rig, coat = "cloth", smooth = 0.35, vary = 0.03, soft = false }: Look): this {
     const columns = points[0]?.length ?? 0, last = closed ? columns : columns - 1, code = COAT[coat] / 16;
-    const at = (r: number, i: number): Point => points[r]?.[i % columns] ?? [0, 0, 0];
     // Los puntos que coinciden comparten normal: así los polos y las costuras no se marcan
-    const sums = new Map<string, Vector3>(), key = (p: Point): string => `${Math.round(p[0] * 2e4)},${Math.round(p[1] * 2e4)},${Math.round(p[2] * 2e4)}`;
-    const faces: { p: readonly [Point, Point, Point]; cells: readonly (readonly [number, number])[]; normal: Vector3; row: number; column: number }[] = [];
+    const sums = new Map<number, Vector3>(), grid = points.map((row) => row.map((p) => {
+      const id = ((Math.round(p[0] * 2e4) + 65536) * 131072 + Math.round(p[1] * 2e4) + 65536) * 131072 + Math.round(p[2] * 2e4) + 65536, sum = sums.get(id) ?? new Vector3();
+      sums.set(id, sum);
+      return { p, sum, weights: typeof rig === "function" ? rig(p) : rig };
+    }));
+    const faces: { cells: readonly (readonly [number, number])[]; corners: (typeof grid)[number]; normal: Vector3; row: number; column: number }[] = [];
     for (let r = 0; r < points.length - 1; r++) for (let i = 0; i < last; i++) for (const cells of [[[r, i], [r + 1, i], [r, i + 1]], [[r, i + 1], [r + 1, i], [r + 1, i + 1]]] as const) {
-      const p = [at(...cells[0]), at(...cells[1]), at(...cells[2])] as const;
-      n.crossVectors(b.set(...p[1]).sub(a.set(...p[0])), c.set(...p[2]).sub(a));
+      const corners = cells.flatMap(([row, column]) => grid[row]?.[column % columns] ?? []), [p0, p1, p2] = corners;
+      if (!p0 || !p1 || !p2) continue;
+      n.crossVectors(b.set(...p1.p).sub(a.set(...p0.p)), c.set(...p2.p).sub(a));
       if (n.lengthSq() < 1e-16) continue;
-      for (const q of p) { const k = key(q), sum = sums.get(k); if (sum) sum.add(n); else sums.set(k, n.clone()); }
-      faces.push({ p, cells, normal: n.clone().normalize(), row: r, column: i });
+      for (const { sum } of corners) sum.add(n);
+      faces.push({ cells, corners, normal: n.clone().normalize(), row: r, column: i });
     }
+    for (const sum of sums.values()) sum.normalize();
     for (const f of faces) {
-      const base = typeof color === "function" ? color(f.row, f.column, f.p[0]) : color, tint = base.clone().multiplyScalar(1 + rand(-vary, vary));
-      f.p.forEach((q, k) => {
-        const [r, i] = f.cells[k] ?? [0, 0], own = soft && typeof color === "function" ? color(r, i % columns, q) : tint;
-        this.#vertex(q, m.copy(f.normal).lerp(n.copy(sums.get(key(q)) ?? f.normal).normalize(), smooth).normalize(), typeof rig === "function" ? rig(q) : rig, own, code);
+      const base = typeof color === "function" ? color(f.row, f.column, f.corners[0]?.p ?? [0, 0, 0]) : color, tint = shaded.copy(base).multiplyScalar(1 + rand(-vary, vary));
+      f.corners.forEach(({ p, sum, weights }, k) => {
+        const [r, i] = f.cells[k] ?? [0, 0], own = soft && typeof color === "function" ? color(r, i % columns, p) : tint;
+        this.#vertex(p, m.copy(f.normal).lerp(sum, smooth).normalize(), weights, own, code);
       });
     }
     return this;
@@ -120,11 +132,12 @@ export class SkinBuilder {
 
   build(): BufferGeometry {
     const g = new BufferGeometry();
-    g.setAttribute("position", new BufferAttribute(new Float32Array(this.#position), 3));
-    g.setAttribute("normal", new BufferAttribute(new Float32Array(this.#normal), 3));
-    g.setAttribute("color", new BufferAttribute(new Float32Array(this.#color), 4));
-    g.setAttribute("skinIndex", new BufferAttribute(new Uint16Array(this.#index), 4));
-    g.setAttribute("skinWeight", new BufferAttribute(new Float32Array(this.#weight), 4));
+    const n = this.#count;
+    g.setAttribute("position", new BufferAttribute(this.#position.slice(0, n * 3), 3));
+    g.setAttribute("normal", new BufferAttribute(this.#normal.slice(0, n * 3), 3));
+    g.setAttribute("color", new BufferAttribute(this.#color.slice(0, n * 4), 4));
+    g.setAttribute("skinIndex", new BufferAttribute(this.#index.slice(0, n * 4), 4));
+    g.setAttribute("skinWeight", new BufferAttribute(this.#weight.slice(0, n * 4), 4));
     return g;
   }
 }

@@ -7,10 +7,13 @@ import type { Look, Point, SkinBuilder } from "./skin-builder.ts";
 export type HatStyle = "straw" | "felt" | "cap" | "beanie" | "bucket" | "skipper" | "bandana";
 const { PI, sin, cos, abs, max } = Math;
 
+/** Altura donde asienta cualquier sombrero: más alta en la frente que en la nuca. */
+export const hatLine = (angle: number): number => 1.7125 + 0.013 * cos(angle);
+
 /** Sombreros a la medida de la cabeza: el borde sigue su contorno, un poco más alto por delante. */
 export function addHat(b: SkinBuilder, shape: Shape, style: HatStyle, color: Color, fine: boolean): void {
   const head = headOf(shape), sides = fine ? 28 : 16, turns = span(0, PI * 2, sides).slice(0, -1);
-  const base = (angle: number, off: number, rise = 0): Point => { const p = head(angle, 1.7125 + 0.013 * cos(angle), off); return [p[0], p[1] + rise, p[2]]; };
+  const base = (angle: number, off: number, rise = 0): Point => { const p = head(angle, hatLine(angle), off); return [p[0], p[1] + rise, p[2]]; };
   const middle: Point = [0, 0, -0.004];
   /** Anillo que se va cerrando hacia el centro: `k` es cuánto conserva del contorno. */
   const ring = (k: number, rise: number, off = 0.0065, extra: (angle: number) => number = () => 0): Point[] => turns.map((a) => { const p = base(a, off); return [middle[0] + (p[0] - middle[0]) * k, p[1] * 0.25 + 1.7125 * 0.75 + rise + extra(a), middle[2] + (p[2] - middle[2]) * k]; });
@@ -27,8 +30,8 @@ export function addHat(b: SkinBuilder, shape: Shape, style: HatStyle, color: Col
   }
   if (style === "bucket") {
     const look: Look = { color, rig: headRig, coat: "cloth", smooth: 0.35, vary: 0.03 };
-    b.sheet([ring(0, 0.088), ring(0.7, 0.088), ring(0.84, 0.084), ring(0.86, 0.079), ring(0.99, 0.03), ring(1.03, 0.012)], true, { ...look, color: (r) => (r === 2 ? shade(color, 0.8) : color) });
-    const brim = (t: number, under: number): Point[] => turns.map((a) => { const p = base(a, 0.007 + 0.052 * t); return [p[0], p[1] + 0.012 - 0.036 * t - under, p[2]]; });
+    b.sheet([ring(0, 0.093), ring(0.7, 0.093), ring(0.84, 0.088), ring(0.86, 0.082), ring(0.99, 0.03), ring(1.03, 0.012), ring(1.035, -0.006)], true, { ...look, color: (r) => (r === 2 ? shade(color, 0.8) : color) });
+    const brim = (t: number, under: number): Point[] => turns.map((a) => { const p = base(a, 0.007 + 0.052 * t); return [p[0], p[1] + 0.012 - (0.024 + 0.014 * cos(a)) * t - under, p[2]]; });
     b.sheet([brim(0, 0), brim(0.33, 0), brim(0.36, 0.001), brim(0.68, 0), brim(0.71, 0.001), brim(1, 0), brim(1, 0.004), brim(0, 0.005)], true, { ...look, color: (r) => shade(color, r === 1 || r === 3 ? 0.78 : r > 5 ? 0.66 : 0.97) });
     return;
   }
@@ -48,7 +51,7 @@ export function addHat(b: SkinBuilder, shape: Shape, style: HatStyle, color: Col
   // Gorra y gorra marinera: comparten visera
   const skipper = style === "skipper", look: Look = { color, rig: headRig, coat: skipper ? "felt" : "cloth", smooth: 0.55, vary: 0.02 };
   if (skipper) {
-    b.sheet([ring(0, 0.077), ring(0.7, 0.081, 0.008, (a) => 0.008 * cos(a)), ring(1.14, 0.073, 0.008, (a) => 0.012 * cos(a)), ring(1.22, 0.06, 0.008, (a) => 0.01 * cos(a)), ring(1.12, 0.041, 0.008), ring(1.03, 0.032, 0.008)], true, look);
+    b.sheet([ring(0, 0.092), ring(0.7, 0.093, 0.008, (a) => 0.008 * cos(a)), ring(1.14, 0.08, 0.008, (a) => 0.012 * cos(a)), ring(1.22, 0.064, 0.008, (a) => 0.01 * cos(a)), ring(1.12, 0.043, 0.008), ring(1.03, 0.032, 0.008), ring(1.01, 0.014, 0.008)], true, look);
     b.sheet([edge(0.0095, 0.036), edge(0.0115, 0.034), edge(0.0115, 0.002), edge(0.004, -0.001)], true, { ...look, color: shade(color, 0.62) });
   } else {
     b.sheet([ring(0, 0.101), ring(0.28, 0.0985), ring(0.56, 0.089), ring(0.8, 0.07), ring(0.95, 0.042), ring(1.01, 0.018), ring(1.015, 0), ring(0.96, -0.002)], true, { ...look, color: (_r, i) => shade(color, i % Math.round(sides / 6) === 0 ? 0.84 : 1) });

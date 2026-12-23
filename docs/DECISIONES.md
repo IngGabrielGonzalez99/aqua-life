@@ -92,3 +92,9 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 82. **La laguna tapa más el fondo.** Las sombras de los pinos parecían peces y confundían con la del legendario.
 83. **La partida de prueba es una partida normal con otro comienzo.** Usa las mismas reglas y el mismo formato de guardado, así que lo que se prueba ahí vale para el juego. Solo adelanta lo que se gana con días de trabajo; el dinero hace el resto. El monto está en `economy.json` (`trialMoney`).
 84. **Los escalones se calculan con el terreno.** La casa cuenta cuántos hacen falta desde el porche hasta el suelo. Si cambia el terreno, la escalera sigue llegando.
+85. **El aspecto vive en el simulador, no en la pantalla.** `player/look.ts` valida cada campo contra `wardrobe.json`; un dato dañado vuelve a su valor inicial y la partida abre. Cambiarse es gratis y no da ventajas.
+86. **La ropa se corta sobre el cuerpo.** Cada prenda es una superficie separada unos milímetros de las medidas de la persona. Por eso una sola prenda sirve para cualquier complexión, y añadir otra no pide modelos nuevos por talla.
+87. **Una persona, una llamada de dibujo.** Cuerpo, rostro, cabello y ropa terminan en una malla. El tejido (mezclilla, punto, cuadros, cuero) lo dibuja el material según un código por vértice, y se apaga con la distancia para que no vibre.
+88. **Dos niveles de detalle.** El jugador lleva entre 13,000 y 16,000 triángulos; vecinos y trabajadores, entre 6,000 y 8,000.
+89. **Las fotos de las opciones se toman con el mismo cuerpo del juego,** una por cuadro, y se guardan. No hay imágenes que mantener aparte.
+90. **La partida anterior se borra al confirmar el personaje, no al abrir el creador.**
