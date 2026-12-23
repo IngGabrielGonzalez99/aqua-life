@@ -62,7 +62,9 @@ import type { Settings } from "./settings.ts";
 import { BrowserStorage } from "./storage.ts";
 
 const UNREADABLE = "No se pudo leer la partida guardada. Se conserva hasta que empieces una nueva.";
-const SLOT = "principal", AUTOSAVE_SECONDS = 20;
+const AUTOSAVE_SECONDS = 20;
+/** La partida del jugador y la de prueba, cada una con su guardado y su respaldo. */
+type Slot = "principal" | "prueba";
 const SPAWN = { x: 16.6, z: -5.6, facing: -0.98 };
 const LOST: Readonly<Record<string, string>> = { too_early: "Muy pronto: espera a que se hunda la boya", too_late: "Se llevó la carnada", line_snapped: "Se rompió la línea. Suelta cuando la aguja llegue al rojo", escaped: "Se escapó. No dejes floja la línea" };
 const OPEN_ERRORS: Readonly<Partial<Record<CommandError, string>>> = { not_available_here: "Ahí no hay suficiente agua" };
@@ -139,6 +141,7 @@ export class Game {
   readonly #veil = h("div", { class: "veil" });
   readonly #storage = new BrowserStorage();
   #settings = loadSettings();
+  #slot: Slot = "principal";
   #saved: SaveFile | null = null;
   #time = 0;
   readonly #lake: FishingWater = { level: 0, ripple: (x, z, strength) => { this.#water.ripple(x, z, strength); } };
@@ -216,7 +219,7 @@ export class Game {
     this.#padFocus = new PadFocus(ui);
     this.#thumbnails = renderThumbnails(renderer);
     this.#host = {
-      sim: () => this.sim, thumbnails: this.#thumbnails, settings: () => this.#settings, persistent: this.#storage.persistent,
+      sim: () => this.sim, thumbnails: this.#thumbnails, settings: () => this.#settings, persistent: this.#storage.persistent, trial: () => this.#slot === "prueba",
       changeSettings: (patch) => { this.#changeSettings(patch); }, close: () => { this.#closePanel(); }, saveNow: () => this.#save(), toTitle: () => { void this.#toTitle(); },
       resolveCatch: (keep) => { this.#resolveCatch(keep); }, sound: (name) => { this.#audio[name](); }, farmSound: (name) => { this.#audio[name](); },
       feed: (siteId, kg) => { this.#closePanel(); this.#startToss(siteId, kg); },
@@ -237,13 +240,14 @@ export class Game {
     this.#subscribe();
   }
 
-  /** Busca una partida y muestra la portada. */
-  async start(): Promise<void> {
+  /** Busca una partida y muestra la portada. La de prueba vive en su propio lugar: la del jugador no se lee ni se escribe mientras tanto. */
+  async start(slot: Slot = "principal"): Promise<void> {
     let problem = "";
-    try { await this.#open(() => this.#storage.read(SLOT)); } catch (error) {
+    this.#slot = slot;
+    try { await this.#open(() => this.#storage.read(slot)); } catch (error) {
       console.warn("Partida guardada ilegible", error);
       try {
-        await this.#open(() => this.#storage.readBackup(SLOT));
+        await this.#open(() => this.#storage.readBackup(slot));
         problem = this.#saved ? "La última partida guardada estaba dañada. Recuperamos la de unos minutos antes." : UNREADABLE;
       } catch (worse) { console.warn("Respaldo ilegible", worse); problem = UNREADABLE; }
     }
@@ -253,11 +257,19 @@ export class Game {
 
   async #open(read: () => Promise<SaveFile | null>): Promise<void> {
     this.#saved = null;
+    this.#renew();
     const save = await read();
     if (!save) return;
     this.sim = createSimulation({ save });
     this.#saved = save;
     this.#subscribe();
+  }
+
+  #renew(): void {
+    this.sim = createSimulation({ seed: crypto.getRandomValues(new Uint32Array(1))[0] ?? 1, trial: this.#slot === "prueba" });
+    this.#subscribe();
+    this.#hud.forget();
+    this.#wages = 0; this.#fled = null; this.#toss = null;
   }
 
   /** Guarda lo que se pueda cuando algo falla sin remedio. */
@@ -266,21 +278,23 @@ export class Game {
   // ---------- Portada, partidas y guardado ----------
 
   #drawCover(confirming = false, problem = ""): void {
-    const s = this.sim.snapshot(), hasSave = this.#saved !== null;
+    const s = this.sim.snapshot(), hasSave = this.#saved !== null, trial = this.#slot === "prueba";
     const start = (fresh: boolean) => (): void => { this.#audio.unlock(); this.#begin(fresh); };
     const buttons = confirming
       ? [h("button", { class: "main", onclick: start(true) }, "Sí, empezar de cero"), h("button", { onclick: () => { this.#drawCover(); } }, "No, volver")]
       : hasSave ? [h("button", { class: "main", onclick: start(false) }, "Continuar"), h("button", { onclick: () => { this.#drawCover(true); } }, "Nueva partida")]
         : [h("button", { class: "main", onclick: start(true) }, "Empezar")];
+    if (!confirming) buttons.push(h("button", { onclick: () => { void this.start(trial ? "principal" : "prueba"); } }, trial ? "Volver a tu partida" : "Partida de prueba"));
+    const about = trial ? "Para conocer todo el juego sin esperar. Se guarda aparte: tu partida queda como la dejaste." : null;
     this.#cover.replaceChildren(h("div", { class: "cover" }, h("h1", {}, "Aqua", h("br"), "Life"),
-      h("p", {}, hasSave ? `Tu partida: día ${s.date.day + 1}, ${money(s.moneyCents)} en la bolsa.` : "Una casa vieja, una caña de bambú y un lago entero por delante."),
+      h("p", {}, hasSave || trial ? `${trial ? "Partida de prueba" : "Tu partida"}: día ${s.date.day + 1}, ${money(s.moneyCents)} en la bolsa.` : "Una casa vieja, una caña de bambú y un lago entero por delante."),
       h("div", { class: "choices" }, ...buttons),
-      confirming ? h("p", { class: "warn" }, "La partida actual se borra y no se puede recuperar.") : problem ? h("p", { class: "warn", role: "alert" }, problem) : null));
+      confirming ? h("p", { class: "warn" }, trial ? "La partida de prueba se borra y empieza otra. La tuya no se toca." : "La partida actual se borra y no se puede recuperar.") : problem ? h("p", { class: "warn", role: "alert" }, problem) : about ? h("p", { class: "note" }, about) : null));
     this.#cover.querySelector("button")?.focus();
   }
 
   #begin(fresh: boolean): void {
-    if (fresh) { void this.#storage.remove(SLOT); this.sim = createSimulation({ seed: crypto.getRandomValues(new Uint32Array(1))[0] ?? 1 }); this.#subscribe(); this.#sky.snap(this.sim.snapshot().weather); }
+    if (fresh) { void this.#storage.remove(this.#slot); this.#renew(); this.#sky.snap(this.sim.snapshot().weather); }
     this.#restore();
     this.#cover.replaceChildren();
     this.#hud.root.hidden = false;
@@ -326,7 +340,7 @@ export class Game {
     this.#autosave = 0;
     if (this.mode !== "title") this.sim.dispatch("world.place", { at: this.#here(), inCity: inCity(this.player.position.x, this.player.position.z) });
     const save = this.sim.save();
-    try { await this.#storage.write(SLOT, save); this.#saved = save; return this.#storage.persistent; } catch (error) { console.warn("No se pudo guardar", error); return false; }
+    try { await this.#storage.write(this.#slot, save); this.#saved = save; return this.#storage.persistent; } catch (error) { console.warn("No se pudo guardar", error); return false; }
   }
 
   // ---------- Conexiones ----------

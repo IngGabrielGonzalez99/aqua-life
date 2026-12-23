@@ -90,3 +90,4 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 80. **Volver al camino con F es gratis; la grúa se sigue cobrando.** Atorarse es culpa del juego, quedarse sin gasolina es del jugador.
 81. **El claro del monte y la fila de camiones son datos distintos.** Mover la fila no cambia de lugar el resto de la vegetación.
 82. **La laguna tapa más el fondo.** Las sombras de los pinos parecían peces y confundían con la del legendario.
+83. **La partida de prueba es una partida normal con otro comienzo.** Usa las mismas reglas y el mismo formato de guardado, así que lo que se prueba ahí vale para el juego. Solo adelanta lo que se gana con días de trabajo; el dinero hace el resto. El monto está en `economy.json` (`trialMoney`).

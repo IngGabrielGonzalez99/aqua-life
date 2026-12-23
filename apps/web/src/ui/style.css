@@ -138,6 +138,7 @@ button kbd { margin-left: .5rem; box-shadow: none; background: #0002; color: inh
 .cover button:not(.main) { color: #fbf2da; border-color: #fbf2da; }
 .cover button:not(.main):hover { background: #fbf2da22; }
 .cover button { font-size: 1.25rem; padding: .7rem 1.7rem .75rem; }
+.cover .note { margin-top: 1rem; font-size: 1.05rem; max-width: 26rem; }
 .cover .warn { margin-top: 1rem; font-size: 1.05rem; max-width: 28rem; }
 .options { display: grid; grid-template-columns: 11rem 1fr 3.4rem; gap: .75rem 1.2rem; align-items: center; max-width: 34rem; }
 .options output { text-align: right; font-variant-numeric: tabular-nums; }

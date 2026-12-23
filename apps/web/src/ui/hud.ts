@@ -158,12 +158,15 @@ export class Hud {
     if (this.#queue.length === 1) this.#nextQueued();
   }
   readonly #queue: string[] = [];
+  #queueTimer = 0;
   #nextQueued(): void {
     const text = this.#queue[0];
     if (text === undefined) return;
     this.notify(text, 3.4);
-    window.setTimeout(() => { this.#queue.shift(); this.#nextQueued(); }, 3900);
+    this.#queueTimer = window.setTimeout(() => { this.#queue.shift(); this.#nextQueued(); }, 3900);
   }
+  /** Al abrir otra partida: los avisos y cobros de la anterior no pasan a la nueva. */
+  forget(): void { window.clearTimeout(this.#queueTimer); this.#queue.length = 0; this.clearNotice(); for (const old of this.root.querySelectorAll(".delta")) old.remove(); }
   clearNotice(): void { this.#notice.classList.remove("on"); }
 
   moneyDelta(cents: number): void {

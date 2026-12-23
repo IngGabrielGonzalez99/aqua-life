@@ -91,7 +91,7 @@ try {
 
   if (runs("semana")) {
     // Nadie toca nada: solo pasa el tiempo, primero jugando a la velocidad máxima y después durmiendo
-    await openFarm(game, { team: ["helper", "technician", "driver", "manager"], edit: (s) => { s.crew.workers.forEach((w) => { w.guidedUntil = 0; }); } });
+    await openFarm(game, { team: ["helper", "technician", "driver", "manager"], edit: (s) => { s.rng = 7; s.crew.workers.forEach((w) => { w.guidedUntil = 0; }); } });
     const start = await snapshot(), kinds = new Map();
     await page.evaluate(() => { window.aqua.sim.on("crew.report", (e) => { (window.kinds ??= []).push(e.kind); }); });
     await place(17, -5.6, 0.6);

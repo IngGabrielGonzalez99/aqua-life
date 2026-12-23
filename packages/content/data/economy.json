@@ -1,5 +1,6 @@
 {
   "startingMoney": 600,
+  "trialMoney": 10000000,
   "feed": { "sackKg": 25, "sackPrice": 170 },
   "fuelPricePerLiter": 24,
   "cityDistanceKm": 9,

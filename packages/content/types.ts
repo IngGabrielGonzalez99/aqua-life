@@ -82,6 +82,8 @@ export interface PondDef {
 
 export interface EconomyDef {
   readonly startingMoney: number;
+  /** Con lo que empieza una partida de prueba, donde todo está al alcance. */
+  readonly trialMoney: number;
   readonly feed: { readonly sackKg: number; readonly sackPrice: number };
   readonly fuelPricePerLiter: number;
   readonly cityDistanceKm: number;

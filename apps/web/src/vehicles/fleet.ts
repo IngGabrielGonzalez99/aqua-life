@@ -68,6 +68,8 @@ export class Fleet {
       if (!unit) continue;
       if (unit.out !== (v.outWith !== null)) { unit.out = v.outWith !== null; unit.away = false; unit.placed = ""; if (!unit.out) unit.model.root.visible = true; }
       if (travel.driving !== v.id && !unit.out) { const spot = v.at ?? homeOf(v.base, v.id); this.#park(unit, spot, `${spot.x.toFixed(2)},${spot.z.toFixed(2)},${spot.yaw.toFixed(2)}`); }
+      // En la portada nadie lo maneja todavía: espera donde se guardó la partida
+      else if (unit.placed === "" && !unit.out && travel.place) this.#park(unit, travel.place, "viaje");
       const key = cargoKey(v.cargo);
       if (key !== unit.key) {
         unit.key = key;
@@ -107,7 +109,7 @@ export class Fleet {
   board(id: string): Drive | null {
     const unit = this.#units.get(id);
     if (!unit) return null;
-    unit.placed = "";
+    unit.placed = "manejando";
     this.#colliders.setMoving(id, null);
     unit.drive.travelled = unit.drive.offroad = 0;
     return unit.drive;

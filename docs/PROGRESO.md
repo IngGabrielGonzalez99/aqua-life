@@ -1,5 +1,13 @@
 # Progreso
 
+## Partida de prueba con $10,000,000 (pedida por Gabriel el 2026-12-23)
+
+- **Qué es:** botón «Partida de prueba» en la portada. Empieza con $10,000,000, con el pescado vendido y las entregas que piden los niveles de la empresa, todos los clientes disponibles y las pistas de los cinco legendarios en la libreta. Comprar, contratar y construir le toca al jugador.
+- **Se guarda aparte**, con su propio respaldo. La partida del jugador no se lee ni se escribe mientras tanto. Se regresa con Esc, «Ir a la portada», «Volver a tu partida».
+- **Corregido de paso:** al recargar una partida guardada manejando, el vehículo salía encima del muelle en la portada; y al cambiar de partida podían pasar avisos y cobros de la anterior.
+- **Pruebas:** `trial.test.ts` compra todo hasta el último nivel; `tools/playtest/trial.mjs` lo repite con la interfaz y comprueba que la partida propia queda idéntica. Rutas repetidas con los seis vehículos, choferes, autobús y capital.
+- **Antes de vender el juego:** decidir si el botón se queda.
+
 ## Mejora: peces legendarios y revisión de rutas (pedida por Gabriel el 2026-12-23, pendiente de su opinión)
 
 - **Legendarios:** La Abuela, Don Goyo y El Machete en el lago; La Catrina y Tonatiuh en la laguna de la sierra. Cada uno tiene quien cuenta su historia, hora, clima y carnada. Se ve su sombra, asoma el lomo, desprecia la carnada equivocada, pelea hasta el final, se suelta, deja premio y vuelve más pesado a los doce días.

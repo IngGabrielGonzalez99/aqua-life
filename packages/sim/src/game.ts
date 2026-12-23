@@ -84,6 +84,17 @@ function newState(seed: number): GameState {
   };
 }
 
+/** Partida de prueba: dinero de sobra y cumplido lo que solo se gana con días de trabajo. Comprar, contratar y construir le toca al jugador. */
+function trialState(seed: number): GameState {
+  const state = newState(seed), most = (id: keyof Milestones): number => Math.max(...companyDef.levels.map((l) => l.needs[id] ?? 0));
+  state.moneyCents = economy.trialMoney * 100;
+  state.ledger.soldKg = most("soldKg");
+  state.commerce.delivered = Math.max(most("delivered"), ...marketDef.clients.map((c) => c.afterDeliveries));
+  state.legends.heard = legendDefs.map((l) => l.id);
+  state.travel.visitedCity = true;
+  return state;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -148,8 +159,8 @@ function getSpecies(id: string): SpeciesDef {
   return found;
 }
 
-export function createSimulation(options: { readonly seed: number } | { readonly save: SaveFile }): Simulation {
-  const state = "save" in options ? parseSave(options.save) : newState(options.seed);
+export function createSimulation(options: { readonly seed: number; readonly trial?: boolean } | { readonly save: SaveFile }): Simulation {
+  const state = "save" in options ? parseSave(options.save) : options.trial ? trialState(options.seed) : newState(options.seed);
   const rng = createRng(state.rng);
   const bus = createEventBus<GameEvents>();
   let fishing: ActiveFishing = { phase: "idle" };

@@ -58,6 +58,16 @@ describe("respaldo de la partida", () => {
     expect(await storage.list()).toEqual(["a"]);
   });
 
+  it("cada partida tiene el suyo: jugar una no toca la otra", async () => {
+    const store = new FakeStore(), storage = new BrowserStorage(store), own = createSimulation({ seed: 3 }), trial = createSimulation({ seed: 3, trial: true });
+    await storage.write("a", minutes(own, 5)); await storage.write("a", minutes(own, 5));
+    const before = [await storage.read("a"), await storage.readBackup("a")];
+    await storage.write("b", minutes(trial, 5)); await storage.write("b", minutes(trial, 5));
+    expect((await storage.readBackup("b"))?.state).toMatchObject({ moneyCents: 1_000_000_000 });
+    await storage.remove("b");
+    expect([await storage.read("a"), await storage.readBackup("a")]).toEqual(before);
+  });
+
   it("no aparta una partida ilegible y la borra junto con la partida", async () => {
     const store = new FakeStore(), storage = new BrowserStorage(store), save = createSimulation({ seed: 3 }).save();
     store.setItem("aqua-life/partida/a", "{");

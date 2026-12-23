@@ -40,6 +40,8 @@ export interface PanelHost {
   readonly thumbnails: ReadonlyMap<string, string>;
   readonly settings: () => Settings;
   readonly persistent: boolean;
+  /** Si se juega la partida de prueba y no la del jugador. */
+  trial(): boolean;
   changeSettings(patch: Partial<Settings>): void;
   close(): void;
   saveNow(): Promise<boolean>;
@@ -284,7 +286,7 @@ export class Panels {
     return h("section", { class: "panel paper", "aria-label": "Menú" },
       h("header", {}, h("h2", {}, "En pausa"), this.#tabs([["options", "Opciones"], ["controls", "Controles"]], this.#menuTab, (tab) => { this.#menuTab = tab; })),
       h("div", { class: "body" }, ...(this.#menuTab === "options" ? options() : controls())),
-      h("footer", {}, h("span", { role: "status" }, this.#message || (this.#host.persistent ? "La partida se guarda sola." : "Este navegador no permite guardar: la partida se pierde al cerrar.")), h("div", { style: "display:flex;gap:.7rem;flex-wrap:wrap;justify-content:flex-end" },
+      h("footer", {}, h("span", { role: "status" }, this.#message || (this.#host.persistent ? (this.#host.trial() ? "Partida de prueba. Se guarda sola, aparte de la tuya." : "La partida se guarda sola.") : "Este navegador no permite guardar: la partida se pierde al cerrar.")), h("div", { style: "display:flex;gap:.7rem;flex-wrap:wrap;justify-content:flex-end" },
         h("button", { "data-focus": "title", onclick: () => { this.#host.toTitle(); } }, "Ir a la portada"),
         this.#host.persistent && h("button", { "data-focus": "save", onclick: () => { void this.#host.saveNow().then((ok) => { this.#message = ok ? "Partida guardada." : "No se pudo guardar."; this.#draw(); }); } }, "Guardar"),
         h("button", { class: "main", "data-focus": "close", onclick: () => { this.#host.close(); } }, "Seguir jugando"))));
