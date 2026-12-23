@@ -1,6 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 import type { Character } from "../character/character.ts";
 import type { Colliders } from "../world/colliders.ts";
+import { coldDepth } from "../world/sierra-layout.ts";
 import { surfaceAt } from "../world/surfaces.ts";
 
 const WALK = 1.9, RUN = 4.5;
@@ -32,7 +33,7 @@ export class Player {
 
   /** `heading` es la dirección deseada en el mundo; `null` para detenerse. `load` reduce el paso al cargar algo. */
   update(dt: number, heading: number | null, running: boolean, load = 1): void {
-    const { position } = this, wading = (position.y < -0.05 ? 0.6 : 1) * load;
+    const { position } = this, wading = (Math.max(-position.y, coldDepth(position.x, position.z, position.y)) > 0.05 ? 0.6 : 1) * load;
     this.speed = damp(this.speed, heading === null ? 0 : (running ? RUN : WALK) * wading, heading === null ? 14 : 9, dt);
     if (heading !== null) this.turnTo(heading, dt, running ? 11 : 13);
     if (this.speed > 0.02) {
@@ -56,7 +57,7 @@ export class Player {
     const { x, y, z } = this.position;
     if (x > 100 && surfaceAt(x, z) === "paved") return "stone";
     if (this.#colliders.platformAt(x, z) !== undefined) return "wood";
-    return y < 0.02 ? "water" : y < 0.45 ? "sand" : "grass";
+    return y < 0.02 || coldDepth(x, z, y) > 0.03 ? "water" : y < 0.45 ? "sand" : "grass";
   }
 
   #sync(): void { this.#character.root.position.copy(this.position); this.#character.root.rotation.set(0, this.facing, 0); }

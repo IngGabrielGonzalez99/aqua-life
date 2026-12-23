@@ -52,6 +52,12 @@ export const STREAM_HALF = 1.25;
 
 /** Menor que 1 dentro de la laguna. */
 export const lagoonShape = (x: number, z: number): number => { const dx = (x - LAGOON.x) / LAGOON.rx, dz = (z - LAGOON.z) / LAGOON.rz, a = Math.atan2(dz, dx); return Math.hypot(dx, dz) * (1 + 0.07 * Math.sin(3 * a + 1) + 0.04 * Math.sin(5 * a)); };
+/** Cuánto cubre el agua del arroyo o de la laguna a quien pisa a la altura `y`. */
+export function coldDepth(x: number, z: number, y: number): number {
+  if (!inSierra(x, z)) return 0;
+  const stream = streamAt(x, z);
+  return Math.max(lagoonShape(x, z) < 1.1 ? LAGOON.level - y : 0, stream.d < STREAM_HALF ? stream.y - y : 0, 0);
+}
 /** Menor que 1 en el plano de la granja; crece hacia los cerros. */
 export const basinShape = (x: number, z: number): number => Math.hypot((x - BASIN.x) / BASIN.rx, (z - BASIN.z) / BASIN.rz);
 export const inSierra = (x: number, z: number): boolean => z > 252 && x > 200;

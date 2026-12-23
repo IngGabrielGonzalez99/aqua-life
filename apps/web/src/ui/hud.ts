@@ -142,6 +142,9 @@ export class Hud {
   clearNotice(): void { this.#notice.classList.remove("on"); }
 
   moneyDelta(cents: number): void {
+    // Con dos granjas llegan muchos cobros juntos: se ven los últimos
+    const shown = this.root.querySelectorAll(".delta");
+    if (shown.length >= 5) for (const old of shown) old.remove();
     const el = h("div", { class: `delta${cents < 0 ? " minus" : ""}` }, `${cents < 0 ? "−" : "+"}${money(Math.abs(cents))}`);
     el.style.setProperty("--row", String(this.root.querySelectorAll(".delta").length));
     el.addEventListener("animationend", () => { el.remove(); });

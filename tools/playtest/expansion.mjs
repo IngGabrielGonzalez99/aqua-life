@@ -1,13 +1,15 @@
 // La expansión con la interfaz: papeles, segunda granja, proceso, camiones y viaje a la capital.
-// Uso: CHROME_PATH=/usr/bin/google-chrome node tools/playtest/expansion.mjs carpeta [papeles|sierra|proceso|capital|laguna]
+// Uso: CHROME_PATH=/usr/bin/google-chrome node tools/playtest/expansion.mjs carpeta [papeles|sierra|proceso|capital|laguna|camino|equipos]
 // Los tramos no dependen entre sí: se pueden correr al mismo tiempo, cada uno con su nombre.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { openGame } from "./browser.mjs";
-import { guard, worker } from "./crew-save.mjs";
+import { alongRoad, alongSpur, JUNCTION, SPUR_LENGTH } from "../../apps/web/src/world/route.ts";
+import { guard, look, worker } from "./crew-save.mjs";
+import { driver } from "./drive.mjs";
 import { crate, openEmpire, race, vehicle } from "./empire-save.mjs";
 
-const [, , out = "/tmp", only] = process.argv, PARTS = ["papeles", "sierra", "proceso", "capital", "laguna"], runs = (part) => !only || only === part;
+const [, , out = "/tmp", only] = process.argv, PARTS = ["papeles", "sierra", "proceso", "capital", "laguna", "camino", "equipos"], runs = (part) => !only || only === part;
 await mkdir(out, { recursive: true });
 const game = await openGame({ port: 4480 + Math.max(0, PARTS.indexOf(only)) }), { page, step, snapshot, place } = game;
 const shot = (name) => game.shot(`${out}/expansion-${name}.jpg`);
@@ -160,6 +162,46 @@ try {
     await step(1); await shot("32-regreso");
     await press("Escape"); if ((await page.evaluate(() => window.aqua.mode)) !== "play") await press("Escape");
     await press("KeyI"); await click("tab-accounts"); await shot("33-cuentas"); await click("tab-deals"); await shot("34-pedidos");
+  }
+
+  if (runs("camino")) {
+    // Con el camión más pesado: del valle a la sierra por el ramal, y de regreso hasta la carretera
+    await openEmpire(game, { canals: 2, edit: (s) => { s.travel.owned.truck.at = { x: 60, z: 0, yaw: Math.PI / 2 }; } });
+    const drive = driver(page), up = [], down = [];
+    for (let s = 40; s < JUNCTION - 12; s += 4) { const p = alongRoad(s, -1.5); up.push([p.x, p.z]); }
+    for (let s = 8; s < SPUR_LENGTH - 6; s += 4) { const p = alongSpur(s, -1.2), q = alongSpur(SPUR_LENGTH - 6 - s, 1.2); up.push([p.x, p.z]); down.push([q.x, q.z]); }
+    const start = await page.evaluate(() => window.aqua.fleet.drive("truck")); await place(start.x, start.z + 1.9, Math.PI); await step(0.5); await press("KeyE"); await step(0.5);
+    const climb = up.length - 40;
+    await drive(up.slice(0, climb), false); await shot("40-ramal");
+    const there = await drive([...up.slice(climb), [309, 292]]); await step(0.5); await shot("41-patio-sierra");
+    assert.ok(there.left < 5, `El camión se quedó a ${there.left} m de la sierra: ${JSON.stringify(there)}`);
+    // Vuelta en tres tiempos, como la daría cualquiera en un patio con otros camiones
+    for (const [keys, seconds] of [[["KeyS", "KeyA"], 4], [["KeyW", "KeyD"], 2.2], [["KeyS", "KeyA"], 3]]) { for (const k of keys) await page.keyboard.down(k); await step(seconds); for (const k of keys) await page.keyboard.up(k); }
+    const back = await drive(down);
+    assert.ok(back.left < 6, `El camión no bajó: ${JSON.stringify(back)}`);
+    console.log(`Camino: ${there.seconds} s de subida, máxima ${there.top} km/h, y ${back.seconds} s de bajada`);
+  }
+
+  if (runs("equipos")) {
+    // Las dos granjas con su gente: nadie toca nada durante una semana
+    const crew = (from) => ["helper", "technician", "driver"].map((role, i) => ({ ...worker(role, i), id: `w${from + i}`, guidedUntil: 0 }));
+    await openEmpire(game, { canals: 4, edit: (s) => {
+      s.totalMinutes = 1440 * 60 + 6 * 60 + 30; s.crew.workers = [...crew(0), { ...worker("manager", 3), id: "w9", guidedUntil: 0 }]; s.sierraCrew.workers = [...crew(20), { ...worker("manager", 3), id: "w29", guidedUntil: 0 }];
+      for (const id of Object.keys(s.sierra.ponds)) s.sierraCrew.orders.restock[id] = "same";
+    } });
+    await place(330, 327.4, -0.4); await step(24); await shot("50-equipo-sierra");
+    const seen = new Set();
+    for (let i = 0; i < 40; i++) { await step(1, 1 / 15); for (const w of (await snapshot()).sierra.crew.workers) if (w.job) seen.add(w.job.kind ?? w.job.task); }
+    const [first] = (await snapshot()).sierra.crew.workers, p = await page.evaluate((id) => { const b = window.aqua.crewScene.bodyAt(id); return [b.x, b.y, b.z]; }, first.id);
+    await look(game, `${out}/expansion-51-trabajando.jpg`, [p[0] + 4, p[1] + 2.4, p[2] - 5, p[0], p[1] + 0.8, p[2]]);
+    assert.ok(p[1] > 40, "La gente de la sierra no está en la sierra");
+    const before = await snapshot();
+    for (let day = 0; day < 7; day++) { await page.evaluate(() => { window.aqua.sim.dispatch("time.sleep", {}); }); await step(1); }
+    const after = await snapshot(), gain = (after.moneyCents - before.moneyCents) / 100;
+    console.log(`Equipos: tareas en la sierra ${[...seen].join(", ")}; en una semana ${gain.toFixed(0)} pesos; peces ${[...after.farm.ponds, ...after.sierra.farm.ponds].map((k) => k.lot?.count ?? "-").join(", ")}`);
+    assert.ok(seen.size > 0, "Nadie trabajó en la sierra"); assert.ok(gain > 0, "Las dos granjas perdieron dinero");
+    assert.equal(after.sierra.crew.workers.length, 4, "Alguien renunció en la sierra");
+    await press("KeyI"); await click("tab-crew"); await shot("52-bitacora");
   }
 
   assert.deepEqual(game.problems, [], "Hubo avisos en la consola");
