@@ -56,3 +56,13 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 51. **Caminos sobre una cuadrícula de 70 cm.** Se recalcula cada cuatro segundos cuando alguien necesita ruta, así rodean estanques recién excavados y vehículos mal estacionados.
 52. **El vehículo que lleva el chofer no se puede usar ni remolcar.** Anda de verdad en la carretera, con su carga, y se le puede ver pasar.
 53. **Guardado versión 5.** Añade al personal. Las versiones 1 a 4 se abren.
+
+54. **La sierra es otra granja, no otro mapa.** Comparte terreno, carretera y reglas con el valle. Cada región guarda sus estanques, bodega, cosecha y equipo, y por eso mover cosas entre las dos cuesta un viaje.
+55. **Los canales se manejan con caudal.** El arroyo trae una cantidad que cambia con la estación y la lluvia, y las compuertas la reparten. Es una decisión distinta de recambiar agua en un estanque.
+56. **Camiones más baratos que en el diseño.** Carga $20,000, refrigerado $34,000 y peces vivos $38,000 (antes 95,000, 165,000 y 210,000), con menos capacidad. Con los precios anteriores ninguno se pagaba en una partida de 300 días.
+57. **A la capital se viaja sin manejar los 135 km.** Se llega manejando hasta el letrero y el resto pasa en un fundido de unas cinco horas de juego. Conducirlo entero sería repetir la misma carretera varios minutos.
+58. **Cada presentación tiene su propio mercado.** Vender filete no baja el precio del pescado entero. Procesar abre mercado en vez de solo multiplicar el precio.
+59. **Crecer trae obligaciones.** Los niveles de empresa abren más gente, pedidos y crédito, y desde el tercero se pagan impuestos cada estación. El sello paga más, pero se pierde con dos revisiones malas.
+60. **El dinero del tramo final se frena con mercado e inversión, no con castigos.** La demanda por especie tiene un tope, así que ganar más exige otra especie, otra presentación u otra plaza.
+61. **La sierra contrata desde su propio tablón.** Quien se contrata en la sierra trabaja ahí; desde la libreta se le puede cambiar de granja.
+62. **Guardado versión 6.** Añade la segunda granja, su equipo, los niveles de empresa y dónde duerme cada vehículo. Las versiones 1 a 5 se abren.

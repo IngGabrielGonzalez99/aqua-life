@@ -1,5 +1,41 @@
 # Progreso
 
+## Fase 6: expansión y profundidad (entregada el 2026-12-22, pendiente de validar)
+
+1. **Desarrollado:** una segunda granja en la sierra con cuatro canales de agua corriente, arroyo repartido con compuertas, laguna, cabaña, bodega y personal propio; tres especies nuevas (trucha de cría, matalote y trucha dorada); tres camiones (carga, refrigerado y peces vivos); viaje a la capital; filete, ahumado y pez vivo, cada uno con su mercado; sala de fileteado, ahumadero, cuarto frío de la sierra y un estanque grande en el llano; Caja Popular con cuatro niveles de empresa, préstamos, impuestos, concesión de agua y Sello Agua Limpia; Fonda El Encinal; autobús de tres paradas; pestaña Empresa, comparación de vehículos y mapa de la sierra.
+2. **Operativo:** todo lo anterior se compra, se construye, se ve en el mundo y se administra desde la interfaz. Las partidas de las Fases 1 a 5 se abren.
+3. **Pruebas:** 161 automáticas, 15 de ellas de la expansión; siete recorridos nuevos en Chrome (papeles, sierra, proceso, capital, laguna, camino y equipos) y los trece de las fases anteriores, sin avisos de consola; partidas simuladas de 300 días por tres caminos de crecimiento.
+4. **Errores encontrados y corregidos:** la capital compraba sin exigir los papeles que la interfaz anunciaba; la tabla de precios no mostraba la trucha; la cosecha viva se anunciaba «en hielo»; las metas insistían en el puesto y la mochila cuando la partida ya iba en otra cosa; un pedido a don Chuy se podía elegir en la sierra, donde él no sube; las piedras de los cerros parecían flotar; caminar por el arroyo no frenaba; los avisos de dinero de dos granjas llenaban la pantalla.
+5. **Pendiente:**
+   - Confirmar con una persona que manejar un camión se siente bien y que los trámites se entienden.
+   - Medir cuadros por segundo en la sierra en la computadora de Gabriel.
+   - El sonido se comprobó por código, no de oído.
+   - Un canal sin oxígeno castiga poco: pierde cerca de 9 % de los peces en dos días y medio.
+   - En el patio de la sierra, con otros camiones estacionados, la vuelta se da en tres tiempos.
+6. **Criterio de aceptación:** «El tramo final mantiene decisiones interesantes». Cumplido en la simulación: empezar por el valle, la sierra o el comercio llega a resultados parecidos al día 300 con inversiones distintas, y el patrimonio baja de $1.22 millones a menos de $400,000. Que se sienta interesante lo decide la prueba de Gabriel.
+7. **Siguiente:** ajustes de esa prueba y, con su visto bueno, Fase 7: pulido.
+
+| Camino (patrimonio mediano) | Día 120 | Día 180 | Día 240 | Día 300 |
+| --- | --- | --- | --- | --- |
+| Primero el valle | $30,178 | $105,910 | $147,902 | $396,427 |
+| Primero la sierra | $28,454 | $63,210 | $196,543 | $389,224 |
+| Primero el comercio | $26,900 | $89,835 | $172,564 | $344,298 |
+
+| Con todo delegado al personal | Invertido | Ganancia por día |
+| --- | --- | --- |
+| Valle, 4 estanques y camioneta | $31,700 | $562 |
+| Valle con estanque grande | $48,700 | $1,350 |
+| Valle con refrigerado | $82,700 | $1,584 |
+| Valle con fileteado | $59,700 | $1,865 |
+| Sierra con camioneta | $52,500 | $839 |
+| Sierra con ahumadero | $61,500 | $1,273 |
+| Las dos granjas con todo | $198,700 | $3,079 |
+
+| Presupuesto | Límite | Granja del valle | Patio de la sierra | Canales | Calle |
+| --- | --- | --- | --- | --- | --- |
+| Triángulos visibles | 600,000 | 467,000 | 112,000 | 74,000 | 245,000 |
+| Llamadas de dibujo | 200 | 166 | 66 | 51 | 100 |
+
 ## Fase 5: personal y automatización (validada por Gabriel el 2026-12-22)
 
 1. **Desarrollado:** cuatro puestos (ayudante, técnico, chofer y encargado) y nueve tareas; candidatos con habilidades, ritmo, responsabilidad y manera de ser; tablón de avisos junto al puesto; tres turnos; salario, ánimo, aumentos y renuncias; errores que se notan en los peces, el agua y el dinero; orientación en persona o por el encargado; instrucciones para vender, surtir, cosechar y resembrar; bitácora. Todos se ven: llegan a pie, caminan a cada estanque y usan cubeta, red, sonda, tablilla o bolsa de alevines. El chofer maneja tu vehículo hasta San Jacinto y regresa.

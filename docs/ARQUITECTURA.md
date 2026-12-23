@@ -28,6 +28,10 @@ El simulador decide qué ocurre; el cliente lo muestra. Un cliente solo puede ha
 | UI | `apps/web/src/ui` | Fase 1 |
 | Persistence | Formato en `sim`; almacenamiento por el puerto `SaveStorage` | Contrato definido; Fase 1 |
 
+## Regiones
+
+La Fase 6 añadió una segunda granja sin duplicar reglas. El estado guarda dos `FarmState` y dos `CrewState`, y cada comando deduce la región a partir del estanque, del vehículo o de un campo `region`. En el cliente, `world/regions.ts` reúne lo que cambia de un lugar a otro (entrada, tablón, descanso, patio y zona de caminos) y `FarmScene` y `CrewScene` se crean una vez por región. La granja lejana se actualiza cada segundo y medio. Los niveles de empresa, préstamos, impuestos y sello viven en `sim/src/economy`, con sus valores en `content/data/company.json`.
+
 ## Posición y física
 
 El simulador no calcula movimiento. Cuando una regla depende del espacio, como "¿hay agua ahí?", pregunta por el puerto `WorldQuery` y cada motor responde con su escena.

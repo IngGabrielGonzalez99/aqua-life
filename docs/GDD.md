@@ -74,9 +74,9 @@ Una hora de juego dura 45 segundos. Dormir salta la noche, así que un día acti
 | Bicicleta | Inicial | 25 | 25 | Sin combustible | Un costal por viaje |
 | Motocicleta | 3,600 | 75 | 65 | 28 | Compra de alimento y primeras entregas |
 | Camioneta | 14,500 | 700 | 85 | 8 | Contratos comerciales |
-| Camión de carga | 95,000 | 3,500 | 70 | 4.5 | Mayoreo y licencia regional |
-| Camión refrigerado | 165,000 | 3,000 | 70 | 4 | Frescura en rutas largas |
-| Camión de peces vivos | 210,000 | 2,200 | 65 | 3.8 | Venta en vivo y traslado entre granjas |
+| Camión de carga | 20,000 | 2,500 | 70 | 4.5 | Mayoreo y viajes a la capital |
+| Camión refrigerado | 34,000 | 2,200 | 70 | 4 | Frescura en rutas largas |
+| Camión de peces vivos | 38,000 | 1,500 | 65 | 3.8 | Venta en vivo |
 
 Todos se conducen en 3D. El peso de la carga cambia aceleración y frenado, y el desgaste aumenta el riesgo de avería.
 
@@ -91,20 +91,20 @@ Todos se conducen en 3D. El peso de la carga cambia aceleración y frenado, y el
 
 Cada persona tiene habilidad, experiencia, productividad y responsabilidad. La probabilidad de error baja con la experiencia y sube con la sobrecarga. Los errores son visibles: un estanque sin alimentar o una ración doble.
 
-Se contrata en el tablón junto al puesto de doña Meche. Hay tres turnos (mañana, tarde y noche, que paga 25 % más) y hasta seis personas. Orientar a alguien, en persona o por medio del encargado, divide sus errores entre cuatro durante un día. El salario se paga al amanecer; quien gana mucho menos de lo que sabe, o no cobra, termina por irse.
+Se contrata en el tablón junto al puesto de doña Meche. Hay tres turnos (mañana, tarde y noche, que paga 25 % más) y de seis a catorce personas, según el nivel de la empresa. La granja de la sierra tiene su propio tablón y su propio equipo. Orientar a alguien, en persona o por medio del encargado, divide sus errores entre cuatro durante un día. El salario se paga al amanecer; quien gana mucho menos de lo que sabe, o no cobra, termina por irse.
 
 ## Especies y simulación acuícola
 
-El lanzamiento parte de siete especies: cuatro se crían y tres solo se pescan. Los rangos de agua toman como referencia guías reales; los tiempos están comprimidos para que se jueguen bien.
+El juego tiene nueve especies: cuatro se crían y cinco solo se pescan. Los rangos de agua toman como referencia guías reales; los tiempos están comprimidos para que se jueguen bien.
 
 | Especie de cría | Días a cosecha | Talla (g) | Mayoreo ($/kg) | Menudeo ($/kg) | Alimento por kg ganado (kg) | Temperatura ideal (°C) | Oxígeno cómodo (mg/L) | Densidad máxima (peces/m²) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Tilapia | 9 | 500 | 48 | 66 | 1.6 | 26 a 32 | 4 | 3 |
 | Bagre | 11 | 800 | 44 | 60 | 1.6 | 24 a 30 | 3 | 3 |
 | Carpa | 13 | 1,200 | 38 | 52 | 1.6 | 20 a 27 | 4 | 2 |
-| Trucha (segunda región) | 13 | 350 | 98 | 135 | 1.2 | 10 a 17 | 7 | 4 |
+| Trucha (segunda región) | 13 | 350 | 98 | 135 | 1.2 | 10 a 17 | 7 | 6 |
 
-Solo se pescan la mojarra (común), la lobina (poco común) y el pejelagarto (raro, hasta 6 kg). Los datos también incluyen tamaño máximo, reproducción y resistencia a enfermedades.
+Solo se pescan la mojarra (común), la lobina (poco común) y el pejelagarto (raro, hasta 6 kg) en el lago, y el matalote y la trucha dorada en la laguna de la sierra. Los datos también incluyen tamaño máximo, reproducción y resistencia a enfermedades.
 
 ### Cómo vive un lote
 
@@ -160,7 +160,7 @@ Pescar siempre permite volver a empezar, invertir compensa y alimentar mal sale 
 - **Saturación.** Cada kilo vendido baja el precio del siguiente. El mercado absorbe cerca de un tercio del excedente por día.
 - **Canales.** El menudeo paga más y absorbe poco; el mayoreo, al revés. Cada comprador se satura por su cuenta, así que conviene repartir.
 - **Temporada.** Cada especie sube 15 % en su mejor estación.
-- **Pedidos.** Fijan especie, kilos, talla, fechas y precio. Fallar una entrega cuesta 25 % de su valor y confianza; cumplir trae mejores ofertas. Caben cuatro a la vez.
+- **Pedidos.** Fijan especie, kilos, talla, fechas y precio. Fallar una entrega cuesta 25 % de su valor y confianza; cumplir trae mejores ofertas. Caben de cuatro a ocho a la vez, según el nivel de la empresa.
 - **Competencia.** Granja Los Sauces y la Cooperativa La Esperanza venden grandes lotes y bajan el precio. La libreta lo avisa con días de anticipación.
 - **Fechas.** Cuaresma, vacaciones de verano, la fiesta de San Jacinto y las posadas suben la demanda. Un norte, una veda o el exceso de pescado de mar la mueven sin calendario.
 - **Almacén.** El cuarto frío ($5,200) guarda 400 kg y permite esperar un mejor precio. El silo ($1,900) guarda 900 kg más de alimento.
@@ -175,9 +175,25 @@ Pescar siempre permite volver a empezar, invertir compensa y alimentar mal sale 
 
 Sin pedidos, el crecimiento se estancaba después de cinco estanques. Por eso son la puerta de la segunda mitad del juego.
 
+### Expansión
+
+La segunda mitad ofrece tres caminos: crecer en el valle, abrir la sierra o vender mejor. Ninguno hace inútiles a los demás.
+
+| Nivel de empresa | Trámite ($) | Qué pide | Qué abre |
+| --- | --- | --- | --- |
+| Productor | Inicial | Nada | 6 personas y 4 pedidos |
+| Granja registrada | 1,800 | 400 kg vendidos | Préstamos de hasta $15,000, estanque del llano y sala de fileteado |
+| Empresa acuícola | 4,500 | 2,000 kg, 6 entregas y 2 personas | La capital, la sierra, el sello y préstamos de $40,000. Paga 12 % de impuesto |
+| Grupo Aqua Life | 18,000 | 8,000 kg, 18 entregas y 2 canales | 14 personas, 8 pedidos y préstamos de $90,000. Paga 16 % de impuesto |
+
+- **La sierra ($14,000).** Cuatro canales de agua corriente para trucha. El arroyo es uno solo y se reparte con compuertas.
+- **Presentaciones.** De 100 kg enteros salen 45 de filete (2.85 veces el precio por kilo) o 62 de ahumado (2.35 veces). El pez vivo vale 1.32 veces, pero solo viaja en su camión. Cada una tiene su propio mercado.
+- **La capital.** A 135 km, solo con camión y desde 60 kg. Compra mucho y toma unas cinco horas.
+- **Sello Agua Limpia ($4,500).** Paga 8 % más; se pierde con dos revisiones malas.
+
 ### Límites de esta prueba
 
-El tiempo por lance y el porcentaje de capturas son supuestos, y se medirán con personas en la Fase 1. El tramo final todavía acumula dinero demasiado rápido: unos $1.22 millones al día 300. Se corregirá al diseñar la expansión de la Fase 6.
+El tiempo por lance y el porcentaje de capturas son supuestos, y se medirán con personas en la Fase 1. La Fase 6 corrigió el tramo final, que acumulaba unos $1.22 millones al día 300. Ahora los tres caminos de crecimiento llegan a entre $344,000 y $396,000.
 
 ## Dirección artística, interfaz y sonido
 
