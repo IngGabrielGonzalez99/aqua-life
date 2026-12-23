@@ -1,19 +1,21 @@
 import type { Colliders } from "../world/colliders.ts";
+import type { RegionPlace } from "../world/regions.ts";
 
 export interface Point { readonly x: number; readonly z: number }
-const MIN_X = 13, MIN_Z = -25, COLS = 54, ROWS = 66, CELL = 0.7, RADIUS = 0.34, STALE_SECONDS = 4;
-const index = (c: number, r: number): number => r * COLS + c;
+const RADIUS = 0.34, STALE_SECONDS = 4;
 
 /** Caminos a pie por la granja: rodea estanques, cercas y construcciones, aunque cambien durante la partida. */
 export class Pathing {
   readonly #colliders: Colliders;
-  readonly #open = new Uint8Array(COLS * ROWS);
+  readonly #area: RegionPlace["paths"];
+  readonly #open: Uint8Array;
   #age = Number.POSITIVE_INFINITY;
 
-  constructor(colliders: Colliders) { this.#colliders = colliders; }
+  constructor(colliders: Colliders, area: RegionPlace["paths"]) { this.#colliders = colliders; this.#area = area; this.#open = new Uint8Array(area.cols * area.rows); }
   update(dt: number): void { this.#age += dt; }
 
   #survey(): void {
+    const { x: MIN_X, z: MIN_Z, cols: COLS, rows: ROWS, cell: CELL } = this.#area, index = (c: number, r: number): number => r * COLS + c;
     if (this.#age < STALE_SECONDS) return;
     this.#age = 0;
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) this.#open[index(c, r)] = this.#colliders.isOpen(MIN_X + c * CELL, MIN_Z + r * CELL, RADIUS) ? 1 : 0;
@@ -21,6 +23,7 @@ export class Pathing {
 
   /** Celda libre más cercana a un punto. */
   #nearest({ x, z }: Point): readonly [number, number] | null {
+    const { x: MIN_X, z: MIN_Z, cols: COLS, rows: ROWS, cell: CELL } = this.#area, index = (c: number, r: number): number => r * COLS + c;
     const c0 = Math.round((x - MIN_X) / CELL), r0 = Math.round((z - MIN_Z) / CELL);
     let best: readonly [number, number] | null = null, far = Number.POSITIVE_INFINITY;
     for (let r = r0 - 4; r <= r0 + 4; r++) for (let c = c0 - 4; c <= c0 + 4; c++) {
@@ -32,6 +35,7 @@ export class Pathing {
 
   /** Línea recta libre: evita que caminen en zigzag por la cuadrícula. */
   #clear(a: Point, b: Point): boolean {
+    const { x: MIN_X, z: MIN_Z, cols: COLS, cell: CELL } = this.#area, index = (c: number, r: number): number => r * COLS + c;
     const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (CELL * 0.5));
     for (let i = 1; i < n; i++) {
       const c = Math.round((a.x + ((b.x - a.x) * i) / n - MIN_X) / CELL), r = Math.round((a.z + ((b.z - a.z) * i) / n - MIN_Z) / CELL);
@@ -42,6 +46,7 @@ export class Pathing {
 
   /** Puntos por los que pasar para llegar. Si no hay camino, va derecho. */
   find(from: Point, to: Point): readonly Point[] {
+    const { x: MIN_X, z: MIN_Z, cols: COLS, rows: ROWS, cell: CELL } = this.#area, index = (c: number, r: number): number => r * COLS + c;
     this.#survey();
     const start = this.#nearest(from), goal = this.#nearest(to);
     if (!start || !goal) return [to];

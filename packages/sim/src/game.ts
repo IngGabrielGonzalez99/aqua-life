@@ -466,6 +466,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (share < 0.999) left.push({ ...c, kg: c.kg * (1 - share) });
     }
     const kg = sold.reduce((sum, c) => sum + c.kg, 0), priced = priceCrates(state.commerce, buyer, sold, state.markets, date().day);
+    if (company().level < capital.minLevel) refused = "no_papers";
     refused ??= !during(capital.hours) ? "closed" : v.fuelL < fuelL ? "no_fuel" : kg === 0 && deals.length === 0 ? "nothing_to_do" : kg > 0 && kg < buyer.minKg ? "too_little" : null;
     return { v, def, km, fuelL, left, kg, cents: priced.cents, markets: priced.markets, deals, arrival, refused, tollCents: capital.toll * 100 };
   }

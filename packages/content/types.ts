@@ -181,7 +181,7 @@ export interface CityDef {
   /** Consumo extra con la carga completa. */
   readonly fuelLoaded: number;
   /** Viaje al mercado grande. No se maneja: el camión se va por la carretera y regresa. */
-  readonly capital: { readonly name: string; readonly km: number; readonly outMinutes: number; readonly backMinutes: number; readonly toll: number; /** Horas en que conviene salir. */ readonly hours: Range };
+  readonly capital: { readonly name: string; readonly km: number; readonly outMinutes: number; readonly backMinutes: number; readonly toll: number; /** Allá solo compran con factura: nivel de empresa que las da. */ readonly minLevel: number; /** Horas en que conviene salir. */ readonly hours: Range };
 }
 
 /** Cómo se vende: "whole" es entero y en hielo. */

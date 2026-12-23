@@ -11,16 +11,19 @@ import type { Nearby } from "./east-terrain.ts";
 import { aeratorModel, crateGeometry, feederModel, sackGeometry } from "./farm-models.ts";
 import type { Lamps } from "./lamps.ts";
 import { CITY, CURB } from "./route.ts";
+import { FONDA } from "./sierra-layout.ts";
 import type { SignSpec } from "./signs.ts";
 
 export type { Place } from "./city-kit.ts";
 const DARK = hex("#3a2f28"), CANTERA = hex("#c9b08c"), RUBBER = hex("#242321");
 
-export type ShopId = "feed" | "gear" | "fish" | "fuel" | "dealer" | "market" | "portal" | "central";
+/** `office` es la caja popular, `fonda` está en la sierra y `capital` es la salida a la carretera. */
+export type ShopId = "feed" | "gear" | "fish" | "fuel" | "dealer" | "market" | "portal" | "central" | "office" | "fonda" | "capital";
+export type KeeperId = Exclude<ShopId, "capital">;
 export interface CitySpots {
   /** Donde se para el cliente. */
   readonly shops: Readonly<Record<ShopId, Place & { readonly name: string; readonly reach: number }>>;
-  readonly keepers: Readonly<Record<ShopId, Place>>;
+  readonly keepers: Readonly<Record<KeeperId, Place>>;
   /** Mesa del puesto propio en el mercado. */
   readonly stall: Place;
   /** Demás vendedores del mercado. */
@@ -83,6 +86,35 @@ function fishStore(c: CityBuilder, at: Place): void {
   for (let i = 0; i < 16; i++) p.push(slab([0.52, 0.035, 1.5], [-3.9 + i * 0.52, 2.62, 0.72], i % 2 ? PAL.cream : hex("#2f6b7a"), 0.03, [0.24, 0, 0]), slab([0.52, 0.22, 0.03], [-3.9 + i * 0.52, 2.34, 1.45], i % 2 ? PAL.cream : hex("#2f6b7a")));
   c.add(at, p);
   c.block(at, 0, -1.55, 2.7, 0.55); c.block(at, -3.7, -0.8, 0.45, 0.32); c.block(at, 3.7, -0.9, 0.45, 0.3);
+}
+
+/** Caja popular y ventanilla de trámites: mostrador con rejas, archivero y la caja fuerte al fondo. */
+function office(c: CityBuilder, at: Place): void {
+  const wood = hex("#5b3b28"), brass = hex("#c9a04a"), p: BufferGeometry[] = [...counter(4.4, -1.9, wood)];
+  // Ventanillas de barrotes
+  p.push(slab([4.5, 0.1, 0.12], [0, 2.3, -1.9], wood), slab([4.5, 0.06, 0.1], [0, 1.02, -1.9], wood));
+  for (const x of [-2.2, -0.75, 0.75, 2.2]) p.push(slab([0.1, 1.3, 0.12], [x, 1.65, -1.9], wood));
+  for (let i = 0; i < 9; i++) for (const s of [-1, 1]) p.push(cylinder(0.012, 0.012, 1.24, 5, [s * 1.48 + (i - 4) * 0.15, 1.65, -1.9], brass));
+  // Caja fuerte
+  p.push(slab([1.05, 1.35, 0.7], [-2.6, 0.7, -3.0], IRON), slab([0.9, 1.18, 0.06], [-2.6, 0.72, -2.63], hex("#4a5257")), cylinder(0.14, 0.14, 0.06, 14, [-2.72, 0.8, -2.58], brass, [Math.PI / 2, 0, 0]), slab([0.34, 0.035, 0.035], [-2.38, 0.8, -2.57], brass), slab([0.035, 0.34, 0.035], [-2.38, 0.8, -2.57], brass));
+  // Archiveros, reloj de péndulo y banca de espera
+  for (const x of [1.75, 2.4, 3.05]) { p.push(slab([0.6, 1.4, 0.6], [x, 0.7, -3.05], hex("#6f7d6a"))); for (let k = 0; k < 4; k++) p.push(slab([0.52, 0.3, 0.02], [x, 0.2 + k * 0.34, -2.74], hex("#7f8f79")), slab([0.16, 0.03, 0.03], [x, 0.24 + k * 0.34, -2.72], brass)); }
+  p.push(slab([0.42, 1.5, 0.2], [0.2, 2.0, -3.28], wood), cylinder(0.16, 0.16, 0.04, 14, [0.2, 2.45, -3.17], PAL.cream, [Math.PI / 2, 0, 0]), cylinder(0.08, 0.08, 0.03, 12, [0.2, 1.7, -3.17], brass, [Math.PI / 2, 0, 0]), slab([0.015, 0.5, 0.015], [0.2, 1.98, -3.17], brass));
+  p.push(box([0.42, 0.06, 1.7], [-3.35, 0.46, -1.1], PAL.wood), box([0.05, 0.5, 1.7], [-3.55, 0.78, -1.1], PAL.wood), ...[-1.8, -0.4].map((z) => slab([0.4, 0.44, 0.06], [-3.35, 0.22, z], wood)));
+  p.push(slab([0.34, 0.03, 0.24], [0.2, 0.99, -1.72], PAL.cream), cylinder(0.05, 0.06, 0.07, 8, [0.6, 1.01, -1.75], DARK), slab([0.24, 0.16, 0.03], [-0.35, 1.06, -1.72], brass));
+  c.add(at, p);
+  c.sign(at, -0.9, 2.45, -3.3, { text: "Caja Popular", small: "PRÉSTAMOS Y REGISTRO DE EMPRESAS", width: 1.9, height: 0.55, background: "#2f5470", ink: "#f6ead0", border: "#c9a04a" });
+  c.block(at, 0, -1.9, 2.3, 0.35); c.block(at, -2.6, -3, 0.55, 0.4); c.block(at, 2.4, -3.05, 1, 0.35); c.block(at, -3.4, -1.1, 0.3, 0.9);
+}
+
+/** Pórtico donde la calle principal se vuelve carretera a la capital. */
+function capitalRoad(c: CityBuilder): void {
+  const at: Place = { x: 741.2, z: CITY.streetZ, yaw: -Math.PI / 2 }, p: BufferGeometry[] = [];
+  for (const s of [-1, 1]) { p.push(slab([0.7, 0.7, 0.7], [s * 5, 0.35, 0], CANTERA), slab([0.3, 5.6, 0.3], [s * 5, 2.8, 0], hex("#7d868a"))); c.block(at, s * 5, 0, 0.4, 0.4); }
+  for (const y of [4.4, 5.5]) p.push(slab([10.3, 0.16, 0.16], [0, y, 0], hex("#7d868a")));
+  for (let i = 0; i < 12; i++) p.push(beam(V(-4.8 + i * 0.8, i % 2 ? 4.4 : 5.5, 0), V(-4 + i * 0.8, i % 2 ? 5.5 : 4.4, 0), 0.035, 0.035, hex("#7d868a"), 4));
+  c.add(at, p);
+  c.sign(at, 0, 4.95, 0.14, { text: "La capital", small: "135 KILÓMETROS. SOLO CAMIONES DE CARGA", width: 6.4, height: 1.3, background: "#2f5d4c", ink: "#f4ecd4", border: "#f4ecd4" });
 }
 
 function church(c: CityBuilder): void {
@@ -223,7 +255,7 @@ function fruitCart(c: CityBuilder, at: Place): void {
 function busStop(c: CityBuilder, at: Place): void {
   const p = [...busStopParts()];
   c.add(at, p);
-  c.sign(at, 0, 2.62, 0.72, { text: "Autobús", small: "El Valle y lago, 15 pesos", width: 2.3, height: 0.5, background: "#2f5d4c", ink: "#f4ecd4" });
+  c.sign(at, 0, 2.62, 0.72, { text: "Autobús", small: "El Valle y La Sierra, 15 pesos", width: 2.3, height: 0.5, background: "#2f5d4c", ink: "#f4ecd4" });
   c.block(at, 0, -0.5, 1.5, 0.35);
 }
 export const busStopParts = (): BufferGeometry[] => [
@@ -233,16 +265,18 @@ export const busStopParts = (): BufferGeometry[] => [
 export function createCity(root: Group, nearby: Nearby, colliders: Colliders, lamps: Lamps, glow: MeshStandardMaterial): { spots: CitySpots; signs: readonly SignSpec[] } {
   const c = new CityBuilder(colliders, lamps), S = Math.PI, south = -22, north = -37.9;
   const feed: Place = { x: 657, z: south, yaw: S }, gear: Place = { x: 669.6, z: south, yaw: S }, fish: Place = { x: 692, z: south, yaw: S };
-  const hall: Place = { x: 707.3, z: south, yaw: S }, portal: Place = { x: 708.9, z: -51.3, yaw: -S / 2 }, bulk: Place = { x: 730.8, z: -38.2, yaw: 0 };
+  const hall: Place = { x: 707.3, z: south, yaw: S }, portal: Place = { x: 708.9, z: -51.3, yaw: -S / 2 }, bulk: Place = { x: 730.8, z: -38.2, yaw: 0 }, caja: Place = { x: 651.1, z: -51.3, yaw: S / 2 };
   c.house({ x: 646.4, z: south, yaw: S, w: 8.4, paint: "blue", roof: "tile" });
   c.house({ ...feed, w: 12, depth: 9, paint: "ochre", roof: "tile", shop: { sign: "El Costal", small: "FORRAJES Y ALEVINES" } });
   c.house({ ...gear, w: 9.6, depth: 9, paint: "yellow", floors: 2, shop: { sign: "El Anzuelo", small: "FERRETERÍA Y PESCA" } });
   c.house({ x: 680.2, z: south, yaw: S, w: 9.8, floors: 2, paint: "rose", roof: "tile" });
   c.house({ ...fish, w: 10.4, depth: 9, paint: "white", shop: { sign: "La Perla", small: "PESCADERÍA. COMPRAMOS SU COSECHA" } });
   for (const [x, w, floors, name, roof] of [[721.6, 8.6, 1, "lilac", "flat"], [730.4, 8.4, 1, "cream", "tile"], [738.6, 7.4, 2, "blue", "flat"]] as const) c.house({ x, z: south, yaw: S, w, floors, paint: name, roof });
-  for (const [z, w, floors, name, roof] of [[-42.4, 8.6, 2, "lilac", "flat"], [-51.3, 8.8, 1, "white", "tile"], [-60.2, 8.6, 2, "green", "tile"], [-69, 8.6, 1, "terracotta", "flat"]] as const) c.house({ x: 651.1, z, yaw: S / 2, w, depth: 7.4, floors, paint: name, roof });
+  for (const [z, w, floors, name, roof] of [[-42.4, 8.6, 2, "lilac", "flat"], [-60.2, 8.6, 2, "green", "tile"], [-69, 8.6, 1, "terracotta", "flat"]] as const) c.house({ x: 651.1, z, yaw: S / 2, w, depth: 7.4, floors, paint: name, roof });
   for (const [z, w, floors, name, roof] of [[-42.4, 8.6, 1, "cream", "tile"], [-60.2, 8.6, 1, "ochre", "flat"], [-69, 8.6, 2, "rose", "tile"]] as const) c.house({ x: 708.9, z, yaw: -S / 2, w, floors, paint: name, roof });
   for (const [x, w, floors, name, roof] of [[648.6, 9.2, 1, "yellow", "tile"], [657.4, 7.8, 2, "terracotta", "tile"], [702.6, 7.8, 2, "cream", "flat"], [711.4, 9.2, 1, "green", "tile"]] as const) c.house({ x, z: -82.4, yaw: 0, w, floors, paint: name, roof });
+  c.house({ ...caja, w: 8.8, depth: 7.4, paint: "white", roof: "tile", shop: { sign: "Caja Popular", small: "PRÉSTAMOS Y TRÁMITES" } });
+  office(c, caja); capitalRoad(c);
   feedStore(c, feed); gearStore(c, gear); fishStore(c, fish);
   marketHall(c, hall); restaurant(c, portal); central(c, bulk);
   church(c); kiosk(c); station(c); workshop(c);
@@ -266,11 +300,12 @@ export function createCity(root: Group, nearby: Nearby, colliders: Colliders, la
         feed: { ...front(feed, 0, -0.9), name: "Forrajera El Costal", reach: 2.3 }, gear: { ...front(gear, 0, -1), name: "Ferretería El Anzuelo", reach: 2.2 }, fish: { ...front(fish, 0, -0.5), name: "Pescadería La Perla", reach: 2.4 },
         fuel: { x: 629, z: -16.8, yaw: 0, name: "Gasolinera San Jacinto", reach: 5.2 }, dealer: { x: 621, z: -57, yaw: 0, name: "Vehículos Robles", reach: 2.6 },
         market: { ...front(hall, STALL.x, STALL.z + 1.7), name: "Mercado municipal", reach: 2.2 }, portal: { ...front(portal, 0, -0.9), name: "Restaurante El Portal", reach: 2.2 }, central: { ...front(bulk, -1, -2.6), name: "Central de Abastos", reach: 3 },
+        office: { ...front(caja, 0, -0.9), name: "Caja Popular", reach: 2.2 }, fonda: { ...front(FONDA, 0, -0.9), name: "Fonda El Encinal", reach: 2.3 }, capital: { x: 735, z: CITY.streetZ, yaw: S / 2, name: "Carretera a la capital", reach: 5.5 },
       },
-      keepers: { feed: front(feed, 0.4, -2.4), gear: front(gear, 0.3, -2.5), fish: front(fish, -0.6, -2.5), fuel: { x: 629, z: -15.7, yaw: S }, dealer: { x: 621, z: -58.9, yaw: 0 }, market: front(hall, STALL.x + 0.5, STALL.z - 1.05), portal: front(portal, 0.5, -2.55), central: front(bulk, -1, -4.75) },
+      keepers: { feed: front(feed, 0.4, -2.4), gear: front(gear, 0.3, -2.5), fish: front(fish, -0.6, -2.5), fuel: { x: 629, z: -15.7, yaw: S }, dealer: { x: 621, z: -58.9, yaw: 0 }, market: front(hall, STALL.x + 0.5, STALL.z - 1.05), portal: front(portal, 0.5, -2.55), central: front(bulk, -1, -4.75), office: front(caja, 1.4, -2.7), fonda: front(FONDA, 0, -2.7) },
       stall: front(hall, STALL.x, STALL.z), vendors: [front(hall, 5.2, -7.75), front(hall, 5.9, -4.05), front(hall, 0.9, -5.05)],
       bus: { x: 648.4, z: -36, yaw: 0 }, delivery: { x: 639, z: -44, yaw: 0 },
-      display: { motorcycle: { x: 625.4, z: -56.2, yaw: 0.6 }, pickup: { x: 628.6, z: -47.6, yaw: 0.5 } },
+      display: { motorcycle: { x: 625.4, z: -56.2, yaw: 0.6 }, pickup: { x: 632, z: -49.4, yaw: 0.45 }, truck: { x: 621.6, z: -48.9, yaw: S / 2 }, reefer: { x: 621.6, z: -45.4, yaw: S / 2 }, livehaul: { x: 621.6, z: -41.9, yaw: S / 2 } },
     },
   };
 }

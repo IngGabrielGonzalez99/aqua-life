@@ -5,22 +5,19 @@ import { Character } from "../character/character.ts";
 import type { Grip, Stance } from "../character/character.ts";
 import { angleDelta } from "../player/player.ts";
 import type { Fleet } from "../vehicles/fleet.ts";
-import { HOME } from "../vehicles/fleet.ts";
 import { fromLocal } from "../world/buildings.ts";
 import type { Colliders } from "../world/colliders.ts";
 import type { FarmScene } from "../world/farm-view.ts";
 import { fryBagModel } from "../world/farm-models.ts";
-import { groundHeight, STAND } from "../world/heightfield.ts";
+import { groundHeight } from "../world/heightfield.ts";
+import { homeOf } from "../world/regions.ts";
+import type { RegionPlace } from "../world/regions.ts";
 import { DETAIL_LAYER } from "../world/vegetation.ts";
 import { HaulRoute, UNLOADING } from "./haul-route.ts";
 import { bucketModel, clipboardModel, netModel, noticeBoardModel, outfitOf, paperModel, probeModel } from "./looks.ts";
 import { Pathing } from "./pathing.ts";
 import type { Point } from "./pathing.ts";
 
-/** Por aquí llegan y se van: el camino a San Jacinto. */
-const GATE = { x: 44, z: 2 }, BOARD = { ...fromLocal(STAND, -4.7, 1.5), yaw: 0.28 };
-/** Donde descansan entre una tarea y otra. */
-const REST: readonly { readonly x: number; readonly z: number; readonly yaw: number }[] = [{ x: 22.9, z: -8.9, yaw: 0.4 }, { x: 24.4, z: -8.4, yaw: -0.5 }, { x: 28.9, z: -9.3, yaw: -0.4 }, { x: 21.6, z: -9.9, yaw: 0.9 }, { x: 29.8, z: -8, yaw: -1.4 }, { x: 25.6, z: -7.2, yaw: -2.6 }];
 const WALK = 1.75, HURRY = 4.2, FAR = 95, STILL_SECONDS = 1.6, BOARDING = 0.18, THROW_SECONDS = 0.95, THROW_AT = 0.55, THROW_EVERY = 3, JUMP_MINUTES = 40;
 
 interface Station { readonly x: number; readonly z: number; readonly yaw: number; readonly stance: Stance; readonly tool: ToolId | null }
@@ -34,9 +31,10 @@ interface Body {
   trip: string; shown: number;
 }
 
-/** Personal visible: caminan a su tarea, la hacen con sus herramientas y el chofer sale a la carretera. */
+/** Personal visible de una granja: caminan a su tarea, la hacen con sus herramientas y el chofer sale a la carretera. */
 export class CrewScene {
-  readonly boardPoint = fromLocal(BOARD, 0, 1.1);
+  readonly boardPoint: { readonly x: number; readonly z: number };
+  readonly #place: RegionPlace;
   readonly #scene: Object3D;
   readonly #colliders: Colliders;
   readonly #farm: FarmScene;
@@ -48,15 +46,18 @@ export class CrewScene {
   #minute = Number.NaN;
   onPellets: (at: Vector3) => void = () => undefined;
 
-  constructor(scene: Object3D, valley: Object3D, colliders: Colliders, farm: FarmScene, fleet: Fleet) {
+  constructor(scene: Object3D, ground: Object3D, place: RegionPlace, colliders: Colliders, farm: FarmScene, fleet: Fleet) {
+    const BOARD = place.board;
+    this.#place = place;
+    this.boardPoint = fromLocal(BOARD, 0, 1.1);
     this.#scene = scene; this.#colliders = colliders; this.#farm = farm; this.#fleet = fleet;
-    this.#paths = new Pathing(colliders);
+    this.#paths = new Pathing(colliders, place.paths);
     const board = noticeBoardModel();
     board.position.set(BOARD.x, groundHeight(BOARD.x, BOARD.z) - 0.05, BOARD.z);
     board.rotation.y = BOARD.yaw;
     this.#papers = [-0.36, 0.06, 0.46].map((x, i) => { const p = paperModel(i); p.position.set(x, 1.36 + (i % 2) * 0.06, 0.048); p.rotation.z = [0.05, -0.04, 0.03][i] ?? 0; board.add(p); return p; });
     board.traverse((o) => { o.layers.set(DETAIL_LAYER); });
-    valley.add(board);
+    ground.add(board);
     colliders.addBlock({ x: BOARD.x, z: BOARD.z, yaw: BOARD.yaw, halfX: 1.0, halfZ: 0.12 });
   }
 
@@ -79,14 +80,14 @@ export class CrewScene {
       const character = new Character(outfitOf(w), false);
       character.root.traverse((o) => { o.layers.set(DETAIL_LAYER); });
       this.#scene.add(character.root);
-      this.#bodies.set(w.id, { id: w.id, look: w.role, character, at: new Vector3(GATE.x, 0, GATE.z), yaw: -Math.PI / 2, speed: 0, path: [], goal: "", stuck: 0, tool: "", fresh: true, gone: true, clock: Math.random() * 3, throws: 0, poured: "", trip: "", shown: 0 });
+      this.#bodies.set(w.id, { id: w.id, look: w.role, character, at: new Vector3(this.#place.gate.x, 0, this.#place.gate.z), yaw: this.#place.gate.yaw + Math.PI, speed: 0, path: [], goal: "", stuck: 0, tool: "", fresh: true, gone: true, clock: Math.random() * 3, throws: 0, poured: "", trip: "", shown: 0 });
     }
     this.#papers.forEach((p, i) => { p.visible = i < crew.board.length; });
   }
 
   #station(w: WorkerView, i: number, crew: CrewView): Station {
-    const job = w.job, rest = REST[i % REST.length] ?? { x: GATE.x, z: GATE.z, yaw: 0 };
-    if (!w.present) return { ...GATE, yaw: Math.PI / 2, stance: "free", tool: null };
+    const { gate, rest: spots } = this.#place, job = w.job, rest = spots[i % spots.length] ?? gate;
+    if (!w.present) return { ...gate, stance: "free", tool: null };
     if (!job) return { ...rest, stance: "free", tool: null };
     const deck = job.siteId === null ? null : this.#farm.deckOf(job.siteId);
     if (deck) {
@@ -107,7 +108,7 @@ export class CrewScene {
       const away = mate.yaw + Math.PI * 0.72, x = Math.round((mate.at.x + Math.sin(away) * 1.25) * 2) / 2, z = Math.round((mate.at.z + Math.cos(away) * 1.25) * 2) / 2;
       return { x, z, yaw: Math.atan2(mate.at.x - x, mate.at.z - z), stance: "note", tool: "clipboard" };
     }
-    return { x: this.#farm.shedPoint.x + 1.1, z: this.#farm.shedPoint.z + 0.2, yaw: Math.PI + 0.3, stance: "note", tool: "clipboard" };
+    return { ...fromLocal({ ...this.#farm.shedPoint, yaw: this.#farm.place.shed.yaw }, 1.1, 0.2), yaw: this.#farm.place.shed.yaw + Math.PI + 0.5, stance: "note", tool: "clipboard" };
   }
 
   #hold(b: Body, tool: ToolId | null, speciesId: string): void {
@@ -121,8 +122,8 @@ export class CrewScene {
     if (tool === "fry") { model.position.set(0, 0.14, 0.09); b.character.setCarry(model); } else b.character.setTool(model, TOOLS[tool].grip);
   }
 
-  update(dt: number, s: GameSnapshot, player: Vector3, camera: Vector3): void {
-    const { crew } = s, minute = s.date.day * 1440 + s.date.hour * 60 + s.date.minute, jumped = !(Math.abs(minute - this.#minute) < JUMP_MINUTES);
+  update(dt: number, s: GameSnapshot, crew: CrewView, player: Vector3, camera: Vector3): void {
+    const minute = s.date.day * 1440 + s.date.hour * 60 + s.date.minute, jumped = !(Math.abs(minute - this.#minute) < JUMP_MINUTES);
     this.#minute = minute;
     this.#paths.update(dt);
     this.#sync(crew);
@@ -136,8 +137,8 @@ export class CrewScene {
   }
 
   #walk(dt: number, b: Body, w: WorkerView, to: Station, s: GameSnapshot, player: Vector3, camera: Vector3, jumped: boolean): void {
-    const { root } = b.character, id = `persona-t${b.id}`, unseen = Math.hypot(camera.x - 24, camera.z) > FAR;
-    this.#hold(b, w.job && w.present ? to.tool : null, w.job?.siteId ? this.#fryFor(s, w.job.siteId) : "tilapia");
+    const { root } = b.character, id = `persona-t${b.id}`, unseen = Math.hypot(camera.x - this.#place.center.x, camera.z - this.#place.center.z) > FAR;
+    this.#hold(b, w.job && w.present ? to.tool : null, w.job?.siteId ? this.#fryFor(s, w.job.siteId) : this.#place.id === "highlands" ? "trout" : "tilapia");
     // Tras dormir, cargar o estar lejos no hay camino que mostrar: ya está en su sitio
     if (b.fresh || jumped || unseen) { b.at.set(to.x, this.#colliders.floorAt(to.x, to.z), to.z); b.yaw = to.yaw; b.speed = 0; b.path = []; b.goal = `${to.x.toFixed(1)},${to.z.toFixed(1)}`; b.gone = !w.present; b.fresh = false; }
     else if (w.present) b.gone = false;
@@ -183,13 +184,14 @@ export class CrewScene {
     b.character.update(dt, { speed: b.speed, stance: shown, effort, pulling: false, lineDirection: null, floorAt: (x, z, y) => this.#colliders.floorAt(x, z, y) });
   }
 
-  #fryFor(s: GameSnapshot, siteId: string): string { const plan = s.crew.orders.restock[siteId]; return plan && plan !== "same" && plan !== "none" ? plan : "tilapia"; }
+  #fryFor(s: GameSnapshot, siteId: string): string { const highland = this.#place.id === "highlands", plan = (highland ? s.sierra.crew : s.crew).orders.restock[siteId]; return plan && plan !== "same" && plan !== "none" ? plan : highland ? "trout" : "tilapia"; }
 
   #haul(dt: number, b: Body, w: WorkerView, job: JobView, vehicleId: string, leg: "out" | "city" | "back", s: GameSnapshot, player: Vector3, camera: Vector3, jumped: boolean): void {
     const { character } = b, { root } = character, key = `${vehicleId}|${leg}`, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y), idle = { speed: 0, effort: 0, pulling: false, lineDirection: null, floorAt } as const;
     if (b.trip !== key) { b.trip = key; b.shown = jumped || b.fresh ? job.progress : 0; }
-    let route = this.#routes.get(vehicleId);
-    if (!route) { route = new HaulRoute(HOME[vehicleId] ?? { x: 21, z: -5, yaw: 0 }); this.#routes.set(vehicleId, route); }
+    const path = `${vehicleId}|${String(job.detour)}|${String(job.capital)}`;
+    let route = this.#routes.get(path);
+    if (!route) { route = new HaulRoute(homeOf(this.#place.id, vehicleId), this.#place.id, job.detour, job.capital); this.#routes.set(path, route); }
     if (leg === "out" && b.shown < BOARDING && !jumped && !b.fresh) {
       this.#fleet.follow(vehicleId, route.at(leg, 0), dt);
       b.shown = Math.min(job.progress, b.shown + (dt * Math.max(1, s.speed) * 1.2) / 45);
@@ -200,6 +202,7 @@ export class CrewScene {
     this.#colliders.setMoving(`persona-t${b.id}`, null);
     this.#hold(b, null, "");
     b.fresh = false; b.gone = leg === "city";
+    if (leg === "city" && job.capital) { this.#fleet.sendAway(vehicleId); root.visible = false; return; }
     if (leg === "city") {
       this.#fleet.follow(vehicleId, { ...UNLOADING, reverse: false }, dt);
       const side = { x: UNLOADING.x + 3.1, z: UNLOADING.z - 1.5 };

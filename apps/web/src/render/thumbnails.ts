@@ -1,11 +1,13 @@
 import { Box3, DirectionalLight, Group, HemisphereLight, OrthographicCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderTarget } from "three";
 import type { Object3D, WebGLRenderer } from "three";
-import { items, species } from "@aqua/content";
+import type { ProductForm } from "@aqua/content";
+import { items, market, species, vehicles } from "@aqua/content";
 import { vehicleModel } from "../vehicles/models.ts";
 import { backpackModel } from "../character/character.ts";
 import { Rod } from "../character/rod.ts";
 import { createFish } from "../fishing/fish-model.ts";
-import { aeratorModel, coldRoomModel, feederModel, kitModel, sackGeometry, siloModel } from "../world/farm-models.ts";
+import { aeratorModel, coldRoomModel, crateGeometry, feederModel, kitModel, plantModel, sackGeometry, siloModel } from "../world/farm-models.ts";
+import { smokehouseModel } from "../world/sierra-models.ts";
 import { box, cylinder, solid } from "./geometry.ts";
 import { PAL } from "./palette.ts";
 
@@ -39,6 +41,9 @@ function itemModel(id: string): Object3D {
   return group;
 }
 
+/** Presentaciones que salen de las salas de proceso y del camión de peces vivos. */
+const goods = (): string[] => [...market.upgrades.flatMap((u) => u.process?.species.map((id) => `${id}:${u.process?.form ?? ""}`) ?? []), ...species.filter((s) => s.farm).map((s) => `${s.id}:live`)];
+
 /** Retratos de peces y artículos hechos con los mismos modelos del juego. */
 export function renderThumbnails(renderer: WebGLRenderer): ReadonlyMap<string, string> {
   const scene = new Scene(), sun = new DirectionalLight("#fff0d8", 3.4), target = new WebGLRenderTarget(W, H, { samples: 4, colorSpace: SRGBColorSpace });
@@ -48,7 +53,7 @@ export function renderThumbnails(renderer: WebGLRenderer): ReadonlyMap<string, s
   canvas.width = W;
   canvas.height = H;
   if (context === null) return out;
-  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")], ...([["coldroom", coldRoomModel()], ["silo", siloModel()]] as const).map(([id, model]): [string, Object3D] => { model.rotation.set(0.16, -0.5, 0); return [id, new Group().add(model)]; }), ...["bicycle", "motorcycle", "pickup"].map((id): [string, Object3D] => { const { root } = vehicleModel(id); root.rotation.set(0.2, 0.95, 0); return [id, new Group().add(root)]; })];
+  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")], ...([["coldroom", coldRoomModel()], ["silo", siloModel()], ["sierra_cold", coldRoomModel()], ["plant", plantModel()], ["smokehouse", smokehouseModel()]] as const).map(([id, model]): [string, Object3D] => { model.rotation.set(0.16, -0.5, 0); return [id, new Group().add(model)]; }), ...goods().map((key): [string, Object3D] => { const [id = "", form] = key.split(":"), crate = solid([crateGeometry(id, form as ProductForm)]); crate.rotation.set(0.62, -0.45, 0); return [key, new Group().add(crate)]; }), ...vehicles.map(({ id }): [string, Object3D] => { const { root } = vehicleModel(id); root.rotation.set(0.2, 0.95, 0); return [id, new Group().add(root)]; })];
   for (const [id, model] of models) {
     scene.add(model);
     model.updateMatrixWorld(true);

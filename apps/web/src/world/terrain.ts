@@ -4,7 +4,7 @@ import type { Site } from "./heightfield.ts";
 import { coveredByFine } from "./east-terrain.ts";
 import { rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
-import { dugShare, fbm, groundHeight, lakeShape, nearestSite, pathDistance, STAND, YARD } from "./heightfield.ts";
+import { dugShare, fbm, groundHeight, lakeShape, nearestSite, pathDistance, PLANT, STAND, TRUCK_ROW, YARD } from "./heightfield.ts";
 import { roadAt } from "./route.ts";
 import { MathUtils } from "three";
 
@@ -37,6 +37,8 @@ function shadeNear(x: number, y: number, z: number, normalY: number, c: Color): 
   if (x > 36) c.lerp(PAL.soil, 0.85 * (1 - smoothstep(roadAt(x, z).d + (fbm(x * 0.8, z * 0.8) - 0.5) * 0.9, 1.6, 3.2)));
   c.lerp(PAL.soil, 0.6 * (1 - smoothstep(Math.hypot((x - YARD.x) / 1.4, z - YARD.z) + (fbm(x * 0.7, z * 0.7) - 0.5) * 1.6, 2.2, 3.8)));
   c.lerp(PAL.soil, 0.7 * (1 - smoothstep(Math.hypot(x - STAND.x, z - STAND.z), 2, 3.6)));
+  c.lerp(PAL.soil, 0.62 * (1 - smoothstep(Math.hypot((x - TRUCK_ROW.x) / 1.6, z - TRUCK_ROW.z + 1) + (fbm(x * 0.7, z * 0.7) - 0.5) * 1.8, 2.8, 4.4)));
+  c.lerp(PAL.soil, 0.55 * (1 - smoothstep(Math.hypot(x - PLANT.x, z - PLANT.z + 1.5) + (fbm(x * 0.7, z * 0.7) - 0.5) * 1.8, 3.6, 5.4)));
   // Senda de la casa al muelle
   const t = MathUtils.clamp(((x - 9) * 9 + (z - 1.2) * -11.8) / (9 * 9 + 11.8 * 11.8), 0, 1);
   c.lerp(PAL.soil, 0.75 * (1 - smoothstep(Math.hypot(x - 9 - 9 * t, z - 1.2 + 11.8 * t) + fbm(x, z) * 0.4, 0.6, 1.2)));

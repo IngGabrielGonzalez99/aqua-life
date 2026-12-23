@@ -17,6 +17,8 @@ const LOOKS: Readonly<Record<string, FishLook>> = {
   bass: { back: "#465a35", side: "#869157", belly: "#dcd9bd", fin: "#5f6b41", height: 0.28, width: 0.16, snout: 1.05, line: true, k: 0.33 },
   gar: { back: "#57583a", side: "#94895a", belly: "#ddd3aa", fin: "#7a6a40", height: 0.125, width: 0.1, snout: 2.4, stripes: 0, backFin: 0.3, line: true, k: 0.5 },
   trout: { back: "#4c5f52", side: "#a9aa98", belly: "#e2dcc8", fin: "#8a7a66", height: 0.23, width: 0.13, snout: 0.95, line: true, k: 0.35 },
+  sucker: { back: "#5b5a43", side: "#a39a72", belly: "#e0d8bd", fin: "#a5733f", height: 0.22, width: 0.17, snout: 1.15, whiskers: false, backFin: 0.5, k: 0.35 },
+  golden: { back: "#6f7a35", side: "#e0a42e", belly: "#d4572a", fin: "#d9843a", height: 0.25, width: 0.13, snout: 0.95, line: true, k: 0.34 },
 };
 
 export const fishLength = (speciesId: string, weightKg: number): number => (LOOKS[speciesId]?.k ?? 0.32) * Math.cbrt(weightKg);

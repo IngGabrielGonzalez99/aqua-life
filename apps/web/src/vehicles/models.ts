@@ -1,9 +1,11 @@
 import { Box3, BoxGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, Vector3 } from "three";
 import type { BufferGeometry } from "three";
+import type { ProductForm } from "@aqua/content";
 import type { VehicleView } from "@aqua/sim";
 import { beam, box, cylinder, paint, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
+import { BED, heavyModel, isTruck } from "./trucks.ts";
 import { aeratorModel, crateGeometry, extrude, feederModel, profile, sackGeometry } from "../world/farm-models.ts";
 
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z), hex = (c: string): Color => new Color(c);
@@ -42,7 +44,7 @@ function spokedWheel(radius: number, tyre: number, spokes: number, rim: Color): 
   for (let i = 0; i < spokes; i++) { const a = (i / spokes) * Math.PI * 2, side = i % 2 ? 1 : -1, r = radius - tyre * 2.1; p.push(beam(V(side * tyre * 1.6, 0, 0), V(0, Math.sin(a) * r, Math.cos(a) * r), 0.005, 0.005, CHROME, 3)); }
   return solid(p);
 }
-function carWheel(radius: number): Mesh {
+export function carWheel(radius: number): Mesh {
   const p = [cylinder(radius, radius, 0.2, 22, [0, 0, 0], RUBBER, [0, 0, Math.PI / 2]), cylinder(radius * 0.96, radius * 0.96, 0.225, 22, [0, 0, 0], RUBBER, [0, 0, Math.PI / 2]), cylinder(radius * 0.6, radius * 0.6, 0.235, 16, [0, 0, 0], PAL.cream, [0, 0, Math.PI / 2]), cylinder(radius * 0.24, radius * 0.24, 0.26, 10, [0, 0, 0], CHROME, [0, 0, Math.PI / 2])];
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; for (const s of [-1, 1]) p.push(cylinder(radius * 0.09, radius * 0.09, 0.012, 7, [s * 0.118, Math.sin(a) * radius * 0.42, Math.cos(a) * radius * 0.42], BLACK, [0, 0, Math.PI / 2])); }
   // Tacos: hacen visible el giro
@@ -175,19 +177,40 @@ export function pickupModel(): VehicleModel {
   return { root, body, steer, wheels, rider: { hips: V(0.4, 1.0, 0.04), lean: -0.04, hands: [point(body, 0.53, 1.26, 0.6), point(body, 0.27, 1.26, 0.6)], feet: [point(body, 0.5, 0.62, 0.72), point(body, 0.3, 0.62, 0.72)], crank: null }, cargo, headlight: V(0, 0.85, 2.6), tail, lamp, wheelbase: front - rear, exhaust: V(-0.55, 0.32, -2.55) };
 }
 
-export function vehicleModel(id: string): VehicleModel { return id === "pickup" ? pickupModel() : id === "motorcycle" ? motorcycleModel() : bicycleModel(); }
+export function vehicleModel(id: string): VehicleModel { return isTruck(id) ? heavyModel(id) : id === "pickup" ? pickupModel() : id === "motorcycle" ? motorcycleModel() : bicycleModel(); }
 
 // ---------- Carga a la vista ----------
 
 const CRATE_KG = 20;
-export const cargoKey = (c: VehicleView["cargo"]): string => `${c.sacks}|${Object.entries(c.gear).map(([id, n]) => `${id}${n}`).join()}|${c.crates.map((k) => `${k.speciesId}${Math.ceil(k.kg / CRATE_KG)}`).join()}|${c.fry?.speciesId ?? ""}`;
+export const cargoKey = (c: VehicleView["cargo"]): string => `${c.sacks}|${Object.entries(c.gear).map(([id, n]) => `${id}${n}`).join()}|${c.crates.map((k) => `${k.speciesId}${k.form ?? ""}${Math.ceil(k.kg / CRATE_KG)}`).join()}|${c.fry?.speciesId ?? ""}`;
 const flat = (object: Object3D): BufferGeometry[] => { object.updateMatrixWorld(true); const out: BufferGeometry[] = []; object.traverse((o) => { if (o instanceof Mesh) out.push((o.geometry as BufferGeometry).clone().applyMatrix4(o.matrixWorld)); }); return out; };
+
+/** Clave de lo que va en una caja: especie y presentación. */
+export const crateKind = (c: { readonly speciesId: string; readonly form?: ProductForm }): string => `${c.speciesId}|${c.form ?? ""}`;
+export const kindOf = (kind: string): [string, ProductForm | undefined] => { const [id = "", form = ""] = kind.split("|"); return [id, form === "" ? undefined : form as ProductForm]; };
+
+/** Carga del camión de redilas: tarimas de cuatro por fila, llenas de atrás hacia la cabina. Hasta dos y media toneladas. */
+function stackedMesh(cargo: VehicleView["cargo"]): Mesh | null {
+  const list = [...Array.from({ length: cargo.sacks }, () => "sack"), ...cargo.crates.flatMap((c) => Array.from({ length: Math.max(1, Math.ceil(c.kg / CRATE_KG)) }, () => crateKind(c)))], parts: BufferGeometry[] = [], shape = new Map<string, BufferGeometry>();
+  const geometry = (kind: string): BufferGeometry => { let g = shape.get(kind); if (!g) { g = kind === "sack" ? sackGeometry() : crateGeometry(...kindOf(kind)); shape.set(kind, g); } return g.clone(); };
+  // Con más de sesenta bultos cada pieza a la vista representa varios
+  const shown = Math.min(60, list.length), long = BED.to - BED.from, tops = Array.from({ length: 15 }, () => 0);
+  for (let i = 0; i < shown; i++) {
+    const kind = list[Math.floor((i * list.length) / shown)] ?? "sack", cell = i % 15, row = Math.floor(cell / 3), y = tops[cell] ?? 0;
+    parts.push(geometry(kind).rotateY(kind === "sack" ? (i % 4) * 0.02 : 0).translate(-0.7 + (cell % 3) * 0.7, y, -long / 2 + 0.5 + row * 0.86));
+    tops[cell] = y + (kind === "sack" ? 0.19 : 0.29);
+  }
+  let gear = 0;
+  for (const [id, n] of Object.entries(cargo.gear)) for (let i = 0; i < n && gear < 3; i++, gear++) parts.push(...(id === "aerator" ? flat(aeratorModel().group) : id === "feeder" ? flat(feederModel().group).map((g) => g.rotateX(-Math.PI / 2)) : [box([0.5, 0.35, 0.4], [0, 0.18, 0], PAL.teal)]).map((g) => g.scale(0.8, 0.8, 0.8).translate(-0.6 + gear * 0.6, Math.max(...tops) + 0.25, 1)));
+  return parts.length === 0 ? null : solid(parts);
+}
 
 /** Acomoda costales, cajas y equipo sobre la parrilla o en la caja. */
 export function cargoMesh(vehicleId: string, cargo: VehicleView["cargo"]): Mesh | null {
-  const parts: BufferGeometry[] = [], pickup = vehicleId === "pickup", crates = cargo.crates.flatMap((c) => Array.from({ length: Math.max(1, Math.ceil(c.kg / CRATE_KG)) }, () => c.speciesId));
+  if (isTruck(vehicleId)) return vehicleId === "truck" ? stackedMesh(cargo) : null;
+  const parts: BufferGeometry[] = [], pickup = vehicleId === "pickup", crates = cargo.crates.flatMap((c) => Array.from({ length: Math.max(1, Math.ceil(c.kg / CRATE_KG)) }, () => crateKind(c)));
   const list = [...Array.from({ length: cargo.sacks }, () => "sack"), ...crates], shape = new Map<string, BufferGeometry>();
-  const geometry = (kind: string): BufferGeometry => { let g = shape.get(kind); if (!g) { g = kind === "sack" ? sackGeometry() : crateGeometry(kind); shape.set(kind, g); } return g.clone(); };
+  const geometry = (kind: string): BufferGeometry => { let g = shape.get(kind); if (!g) { g = kind === "sack" ? sackGeometry() : crateGeometry(...kindOf(kind)); shape.set(kind, g); } return g.clone(); };
   let top = 0;
   if (pickup) {
     // Camas de seis: dos a lo largo por tres a lo ancho, sin tapar por completo el medallón

@@ -4,15 +4,16 @@ import { Character } from "../character/character.ts";
 import type { Outfit } from "../character/body.ts";
 import { angleDelta } from "../player/player.ts";
 import { PAL } from "../render/palette.ts";
-import type { CitySpots, ShopId } from "./city.ts";
+import type { CitySpots, KeeperId, ShopId } from "./city.ts";
 import type { Colliders } from "./colliders.ts";
 
 const hex = (c: string): Color => new Color(c), SKINS = ["#b07a55", "#9c6644", "#8f5d3e", "#c08a64"].map(hex), HAIRS = ["#2c221d", "#1f1a18", "#5a534d", "#3d2a20"].map(hex);
 const outfit = (shirt: string, trousers: string, i: number, extra: Partial<Outfit> = {}): Outfit => ({ shirt: hex(shirt), trousers: hex(trousers), boots: PAL.trunk, skin: SKINS[i % 4] as Color, hair: HAIRS[(i * 3) % 4] as Color, hat: null, apron: null, bun: false, build: 1, ...extra });
-const KEEPERS: Readonly<Record<ShopId, Outfit>> = {
+const KEEPERS: Readonly<Record<KeeperId, Outfit>> = {
   feed: outfit("#c9b27a", "#4a5a3c", 1, { hat: PAL.straw, build: 1.12 }), gear: outfit("#5f7f94", "#3b3a40", 2, { apron: hex("#7a4a30"), build: 1.05 }), fish: outfit("#e8e0cc", "#4a4f58", 0, { apron: hex("#dfe7e4"), bun: true, build: 1.1 }),
   fuel: outfit("#b8402e", "#2f3a4a", 3, { hat: hex("#b8402e") }), dealer: outfit("#e4dcc6", "#37424f", 0, { build: 1.08 }),
   market: outfit("#b3475a", "#4d4038", 1, { apron: hex("#dfe7e4"), bun: true, build: 1.06 }), portal: outfit("#f0ead8", "#33383d", 2, { apron: hex("#8c3f2b"), hat: hex("#f0ead8") }), central: outfit("#8a9a5a", "#4a4236", 3, { hat: PAL.straw, build: 1.18 }),
+  office: outfit("#dfe3e2", "#2f3c4c", 0, { bun: true, build: 1.02 }), fonda: outfit("#7f9a6a", "#4a3a34", 1, { apron: hex("#e6d3ae"), bun: true, build: 1.14 }),
 };
 /** Vendedores de los demás puestos del mercado: dan ambiente. */
 const VENDORS: readonly Outfit[] = [outfit("#d08a4a", "#54483a", 2, { apron: hex("#7fa04a"), bun: true }), outfit("#6a8f9c", "#3f3a35", 0, { hat: PAL.straw, build: 1.1 }), outfit("#c98a96", "#4d5b52", 3, { bun: true, apron: hex("#e6dcc4") })];
@@ -32,14 +33,14 @@ interface Walker { readonly body: Character; readonly path: readonly (readonly [
 
 /** Tenderos en su mostrador y gente que pasea. Solo se mueven cuando el jugador anda en la ciudad. */
 export class People {
-  readonly #keepers: { readonly id: ShopId; readonly body: Character; readonly yaw: number }[] = [];
+  readonly #keepers: { readonly id: KeeperId; readonly body: Character; readonly yaw: number }[] = [];
   readonly #vendors: { readonly body: Character; readonly yaw: number }[] = [];
   readonly #walkers: Walker[] = [];
   readonly #colliders: Colliders;
 
   constructor(scene: Object3D, colliders: Colliders, spots: CitySpots) {
     this.#colliders = colliders;
-    for (const id of Object.keys(KEEPERS) as ShopId[]) {
+    for (const id of Object.keys(KEEPERS) as KeeperId[]) {
       const p = spots.keepers[id], body = new Character(KEEPERS[id], false);
       body.root.position.set(p.x, colliders.floorAt(p.x, p.z), p.z); body.root.rotation.y = p.yaw; body.root.visible = false;
       if (id === "fuel") colliders.addCircle(p.x, p.z, 0.28);
@@ -60,10 +61,10 @@ export class People {
   }
 
   update(dt: number, player: Vector3, camera: Vector3, vehicleSpeed: number, open: (shop: ShopId) => boolean, night: number): void {
-    const inTown = player.x > 575, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y), base = { effort: 0, pulling: false, lineDirection: null, floorAt } as const;
+    const inTown = player.x > 575, inHills = player.z > 240, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y), base = { effort: 0, pulling: false, lineDirection: null, floorAt } as const;
     for (const k of this.#keepers) {
       const { root } = k.body, away = Math.hypot(camera.x - root.position.x, camera.z - root.position.z);
-      root.visible = inTown && away < 70 && open(k.id);
+      root.visible = (k.id === "fonda" ? inHills : inTown) && away < 70 && open(k.id);
       if (!root.visible) continue;
       // Voltea a ver a quien se acerca
       const dx = player.x - root.position.x, dz = player.z - root.position.z, look = Math.hypot(dx, dz) < 5 ? k.yaw + MathUtils.clamp(angleDelta(k.yaw, Math.atan2(dx, dz)), -0.6, 0.6) : k.yaw;

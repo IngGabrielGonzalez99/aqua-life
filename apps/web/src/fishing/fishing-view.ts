@@ -5,7 +5,6 @@ import type { Character, Stance } from "../character/character.ts";
 import { cylinder, paint, solid } from "../render/geometry.ts";
 import type { Droplets } from "../render/droplets.ts";
 import { PAL } from "../render/palette.ts";
-import type { Water } from "../render/water.ts";
 import type { Colliders } from "../world/colliders.ts";
 import { groundHeight } from "../world/heightfield.ts";
 import { createFish, fishGeometry, fishLength } from "./fish-model.ts";
@@ -25,6 +24,9 @@ type Local =
   | { readonly phase: "line" }
   | { readonly phase: "landed" };
 
+/** Agua donde se pesca: el lago del valle o la laguna de la sierra. */
+export interface FishingWater { readonly level: number; ripple(x: number, z: number, strength: number): void }
+
 /** Traduce el estado de pesca del simulador a caña, línea, boya y pez, y calcula dónde cae cada lance. */
 export class FishingView {
   onEvent: (event: ViewEvent) => void = () => undefined;
@@ -35,7 +37,7 @@ export class FishingView {
   readonly #points = new BufferAttribute(new Float32Array((SEGMENTS + 1) * 3), 3);
   readonly #marker: Mesh<RingGeometry, MeshBasicMaterial>;
   readonly #character: Character;
-  readonly #water: Water;
+  readonly #waters: (x: number, z: number) => FishingWater;
   readonly #drops: Droplets;
   readonly #colliders: Colliders;
   readonly #scene: Scene;
@@ -54,8 +56,8 @@ export class FishingView {
   #tension = 0;
   #time = 0;
 
-  constructor(scene: Scene, character: Character, water: Water, drops: Droplets, colliders: Colliders) {
-    this.#scene = scene; this.#character = character; this.#water = water; this.#drops = drops; this.#colliders = colliders;
+  constructor(scene: Scene, character: Character, waters: (x: number, z: number) => FishingWater, drops: Droplets, colliders: Colliders) {
+    this.#scene = scene; this.#character = character; this.#waters = waters; this.#drops = drops; this.#colliders = colliders;
     this.bobber.add(solid([
       paint(new SphereGeometry(0.055, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), PAL.red, 0.05), paint(new SphereGeometry(0.055, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), PAL.cream, 0.05),
       cylinder(0.008, 0.008, 0.12, 6, [0, 0.09, 0], PAL.red), cylinder(0.007, 0.007, 0.06, 6, [0, -0.07, 0], PAL.trunk),
@@ -82,7 +84,7 @@ export class FishingView {
   startAim(): void { if (this.#local.phase === "free") this.#local = { phase: "aim", seconds: 0 }; }
   release(): void { if (this.#local.phase === "aim") { this.#local = { phase: "swing", seconds: 0, power: this.charge }; } }
   nibble(): void { this.#dip = 0.6; this.#ripple(0.35); }
-  bite(): void { this.#dip = 1; this.#ripple(1); this.#drops.splash(this.bobber.position.x, this.bobber.position.z, 0.15); }
+  bite(): void { this.#dip = 1; this.#ripple(1); this.#drops.splash(this.bobber.position.x, this.bobber.position.z, 0.15, this.#water.level); }
 
   /** Recoge todo sin resultado. */
   reset(): void {
@@ -117,14 +119,15 @@ export class FishingView {
     this.reset();
   }
 
+  get #water(): FishingWater { const { x, z } = this.#character.root.position; return this.#waters(x, z); }
   #ripple(strength: number): void { this.#water.ripple(this.bobber.position.x, this.bobber.position.z, strength); }
 
   /** Punto donde caería un lance de esta fuerza y si hay agua suficiente. */
   #landing(power: number, castM: number, yaw: number): { at: Vector3; distance: number; wet: boolean } {
-    const distance = lerp(MIN_CAST, castM, power), { x, z } = this.#character.root.position;
-    const at = new Vector3(x + Math.sin(yaw) * distance, 0, z + Math.cos(yaw) * distance), ground = groundHeight(at.x, at.z);
-    const wet = ground < -0.22 && this.#colliders.platformAt(at.x, at.z) === undefined;
-    if (!wet) at.y = Math.max(0, this.#colliders.floorAt(at.x, at.z)) + 0.05;
+    const { level } = this.#water, distance = lerp(MIN_CAST, castM, power), { x, z } = this.#character.root.position;
+    const at = new Vector3(x + Math.sin(yaw) * distance, level, z + Math.cos(yaw) * distance), ground = groundHeight(at.x, at.z);
+    const wet = ground < level - 0.22 && this.#colliders.platformAt(at.x, at.z) === undefined;
+    if (!wet) at.y = Math.max(level, this.#colliders.floorAt(at.x, at.z)) + 0.05;
     return { at, distance, wet };
   }
 
@@ -175,10 +178,10 @@ export class FishingView {
 
   #touchDown(wet: boolean, distance: number): void {
     const { x, z } = this.bobber.position;
-    const accepted = wet && this.onSplashdown(distance, -groundHeight(x, z));
+    const accepted = wet && this.onSplashdown(distance, this.#water.level - groundHeight(x, z));
     if (!accepted) { this.onEvent("dry"); this.reset(); return; }
     this.#ripple(0.9);
-    this.#drops.splash(x, z, 0.3);
+    this.#drops.splash(x, z, 0.3, this.#water.level);
     this.#sway = this.#swayGoal = 0;
     this.#local = { phase: "line" };
     this.onEvent("splashdown");
@@ -186,11 +189,11 @@ export class FishingView {
 
   #followState(dt: number, state: FishingState, pulling: boolean): void {
     if (state.phase === "idle" || state.phase === "landed") return;
-    const { position } = this.bobber;
+    const { position } = this.bobber, { level } = this.#water;
     this.#dip = damp(this.#dip, state.phase === "bite" ? 1 : 0, state.phase === "bite" ? 8 : 5, dt);
     if (state.phase !== "reeling") {
       const shake = state.phase === "bite" ? Math.sin(this.#time * 24) * 0.03 : 0;
-      position.y = 0.015 + Math.sin(this.#time * 1.9) * 0.012 - this.#dip * 0.17 + shake;
+      position.y = level + 0.015 + Math.sin(this.#time * 1.9) * 0.012 - this.#dip * 0.17 + shake;
       this.bobber.rotation.set(Math.sin(this.#time * 1.3) * 0.12 + this.#dip * 0.5, 0, Math.cos(this.#time * 1.1) * 0.12);
       if (state.phase === "bite") { this.#splashTimer -= dt; if (this.#splashTimer < 0) { this.#splashTimer = 0.28; this.#ripple(0.8); } }
       return;
@@ -202,15 +205,15 @@ export class FishingView {
     const yaw = this.#aimYaw + this.#sway, before = position.clone(), reach = Math.max(0.9, state.distanceM);
     let x = this.#origin.x + Math.sin(yaw) * reach, z = this.#origin.z + Math.cos(yaw) * reach;
     // Nunca sube a la orilla: se queda donde todavía hay agua
-    for (let i = 0; i < 12 && groundHeight(x, z) > -0.12; i++) { x += Math.sin(yaw) * 0.25; z += Math.cos(yaw) * 0.25; }
-    position.set(damp(position.x, x, 9, dt), -0.05 - 0.1 * state.tension + Math.sin(this.#time * 13) * 0.02, damp(position.z, z, 9, dt));
+    for (let i = 0; i < 12 && groundHeight(x, z) > level - 0.12; i++) { x += Math.sin(yaw) * 0.25; z += Math.cos(yaw) * 0.25; }
+    position.set(damp(position.x, x, 9, dt), level - 0.05 - 0.1 * state.tension + Math.sin(this.#time * 13) * 0.02, damp(position.z, z, 9, dt));
     this.#tension = state.tension;
     const speed = before.distanceTo(position) / Math.max(dt, 1e-4);
     this.#splashTimer -= dt;
     if (this.#splashTimer < 0) {
       this.#splashTimer = state.running ? 0.32 : 0.75;
       this.#ripple(state.running ? 1.1 : 0.45);
-      if (state.running && (pulling || state.stamina > 0.5)) { this.#drops.splash(position.x, position.z, 0.2 + 0.45 * state.tension); this.onEvent("runSplash"); }
+      if (state.running && (pulling || state.stamina > 0.5)) { this.#drops.splash(position.x, position.z, 0.2 + 0.45 * state.tension, level); this.onEvent("runSplash"); }
     }
     this.bobber.rotation.set(Math.min(1.2, speed * 0.3), yaw, 0);
   }
@@ -230,17 +233,17 @@ export class FishingView {
     const end = this.bobber.position, out = this.#points.array as Float32Array, length = this.#tip.distanceTo(end);
     if (this.#local.phase !== "line") this.#tension = damp(this.#tension, this.#local.phase === "flight" ? 0.3 : 0.7, 8, dt);
     else if (this.#fish === null) this.#tension = damp(this.#tension, 0.1, 2, dt);
-    const sag = length * 0.16 * (1 - clamp(this.#tension * 1.7, 0, 1));
+    const floor = this.#water.level + 0.01, sag = length * 0.16 * (1 - clamp(this.#tension * 1.7, 0, 1));
     for (let i = 0; i <= SEGMENTS; i++) {
       const k = i / SEGMENTS;
       out[i * 3] = lerp(this.#tip.x, end.x, k);
-      out[i * 3 + 1] = Math.max(lerp(this.#tip.y, end.y + 0.12, k) - Math.sin(Math.PI * k ** 0.8) * sag, 0.01);
+      out[i * 3 + 1] = Math.max(lerp(this.#tip.y, end.y + 0.12, k) - Math.sin(Math.PI * k ** 0.8) * sag, floor);
       out[i * 3 + 2] = lerp(this.#tip.z, end.z, k);
     }
     this.#points.needsUpdate = true;
     if (this.#local.phase === "line" && this.#fish) {
       const back = this.#direction.subVectors(this.#tip, end).setY(0).normalize();
-      this.#fish.position.set(end.x - back.x * 0.35, -0.055, end.z - back.z * 0.35);
+      this.#fish.position.set(end.x - back.x * 0.35, floor - 0.065, end.z - back.z * 0.35);
       this.#fish.rotation.set(0, Math.atan2(-back.z, back.x) + Math.sin(this.#time * 11) * 0.3, Math.sin(this.#time * 3) * 0.2);
     }
   }
@@ -252,8 +255,9 @@ export class FishingView {
     freed.mesh.position.addScaledVector(freed.velocity, dt);
     freed.mesh.rotation.z -= dt * 3.4;
     const { x, y, z } = freed.mesh.position;
-    if (y > 0 && y > this.#colliders.floorAt(x, z, -1)) return;
-    this.#drops.splash(x, z, 0.7);
+    const { level } = this.#water;
+    if (y > level && y > this.#colliders.floorAt(x, z, -1)) return;
+    this.#drops.splash(x, z, 0.7, level);
     this.#water.ripple(x, z, 1.4);
     this.onEvent("releaseSplash");
     freed.mesh.removeFromParent();

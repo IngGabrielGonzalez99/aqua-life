@@ -205,7 +205,9 @@ describe("proceso, camiones y la capital", () => {
   it("el viaje a la capital cobra lo cotizado, gasta tiempo y pide camión y horario", () => {
     const load = () => [crate("trout", 300)], small = start((s) => { s.travel.owned.pickup = vehicle("valley", load()); });
     expect(small.dispatch("travel.capital", { vehicleId: "pickup", shares: { trout: 1 } }).ok).toBe(false);
-    const sim = start((s) => { s.travel.owned.reefer = vehicle("valley", load()); }), quote = sim.quoteCapital("reefer", { trout: 1 }), before = sim.snapshot();
+    const papers = start((s) => { s.travel.owned.reefer = vehicle("valley", load()); });
+    expect(papers.dispatch("travel.capital", { vehicleId: "reefer", shares: { trout: 1 } })).toEqual({ ok: false, error: "no_papers" });
+    const sim = start((s) => { s.commerce.company.level = 2; s.travel.owned.reefer = vehicle("valley", load()); }), quote = sim.quoteCapital("reefer", { trout: 1 }), before = sim.snapshot();
     expect(quote.refused).toBeNull();
     expect(quote.arrival).toBeLessThan(1);
     expect(sim.dispatch("travel.capital", { vehicleId: "reefer", shares: { trout: 1 } }).ok).toBe(true);
@@ -214,13 +216,13 @@ describe("proceso, camiones y la capital", () => {
     expect(after.totalMinutes - before.totalMinutes).toBeGreaterThanOrEqual(city.capital.outMinutes + city.capital.backMinutes);
     expect(v?.cargo.crates).toHaveLength(0);
     expect(80 - (v?.fuelL ?? 0)).toBeCloseTo(quote.fuelL, 0);
-    const late = start((s) => { s.travel.owned.reefer = vehicle("valley", load()); }, { at: 19 * 60 });
+    const late = start((s) => { s.commerce.company.level = 2; s.travel.owned.reefer = vehicle("valley", load()); }, { at: 19 * 60 });
     expect(late.quoteCapital("reefer", { trout: 1 }).refused).toBe("closed");
   });
 
   it("la capital paga mejor que la ciudad con el camión lleno; con poca carga casi no se nota", () => {
     const net = (kg: number) => {
-      const sim = start((s) => { s.travel.owned.reefer = vehicle("valley", [crate("trout", kg)]); }), capital = sim.quoteCapital("reefer", { trout: 1 });
+      const sim = start((s) => { s.commerce.company.level = 2; s.travel.owned.reefer = vehicle("valley", [crate("trout", kg)]); }), capital = sim.quoteCapital("reefer", { trout: 1 });
       return { capital: capital.refused ? 0 : capital.cents - capital.costCents, town: sim.quoteSale("ciudad", "reefer", { trout: 1 }).cents };
     };
     const big = net(500), little = net(65);

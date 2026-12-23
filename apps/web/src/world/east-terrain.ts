@@ -4,6 +4,8 @@ import { rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import type { WaterLight } from "../render/water.ts";
 import { fbm, groundHeight } from "./heightfield.ts";
+import { SPUR_HALF, spurAt } from "./route.ts";
+import { sierraEdge } from "./sierra-layout.ts";
 import { alongRoad, CITY, cityDistance, inCity, PAVED_FROM, RIVER, riverDistance, riverX, ROAD_HALF, ROAD_LENGTH, roadAt, STREETS } from "./route.ts";
 
 const { smoothstep } = MathUtils;
@@ -24,7 +26,7 @@ export class Facets {
     return g;
   }
 }
-const groundMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
+export const groundMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
 export const pavementMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: DoubleSide });
 
 function shade(x: number, y: number, z: number, normalY: number, c: Color): Color {
@@ -33,6 +35,7 @@ function shade(x: number, y: number, z: number, normalY: number, c: Color): Colo
   c.lerp(PAL.pine, smoothstep(road.d, 34, 54) * smoothstep(cityDistance(x, z), 6, 24) * 0.55);
   c.lerp(PAL.rock, smoothstep(0.9 - normalY, 0, 0.12) * 0.85);
   c.lerp(GRAVEL, 0.9 * (1 - smoothstep(road.d + (fbm(x * 0.8, z * 0.8) - 0.5) * 1.1, 3.6, 5.4)));
+  if (z > 36 && x > 230) c.lerp(GRAVEL, 0.85 * (1 - smoothstep(spurAt(x, z).d + (fbm(x * 0.8, z * 0.8) - 0.5) * 1.2, SPUR_HALF - 0.4, SPUR_HALF + 1.6)));
   c.lerp(PAL.sand, (1 - smoothstep(y, RIVER.level + 0.1, RIVER.level + 1)) * (1 - smoothstep(river, 12, 20)));
   if (y < RIVER.level) c.lerp(PAL.soil, 0.6 * (1 - smoothstep(river, 10, 16)));
   if (inCity(x, z)) c.lerp(PAL.soil, 0.75);
@@ -41,7 +44,7 @@ function shade(x: number, y: number, z: number, normalY: number, c: Color): Colo
 
 const covered = (x: number, z: number): boolean => roadAt(x, z).d < REACH || cityDistance(x, z) < 26;
 /** Dónde el relieve lejano se hunde porque la malla fina ya lo cubre. */
-export const coveredByFine = (x: number, z: number): boolean => x > 66 && (roadAt(x, z).d < REACH - 11 || cityDistance(x, z) < 14);
+export const coveredByFine = (x: number, z: number): boolean => x > 66 && (roadAt(x, z).d < REACH - 11 || cityDistance(x, z) < 14 || sierraEdge(x, z) < -11);
 
 function fineGround(): BufferGeometry[] {
   const x0 = 57, z0 = -152, cols = Math.ceil((CITY.x + CITY.halfX + 28 - x0) / FINE), rows = Math.ceil(212 / FINE), px = new Float32Array((cols + 1) * (rows + 1)), pz = px.slice(), py = px.slice(), use = new Uint8Array(px.length);
@@ -126,9 +129,9 @@ function cityFloor(): BufferGeometry[] {
   return [streets.build(), walks.build()];
 }
 
-const riverVertex = "varying vec3 vWorld; varying float vAcross; attribute float across; void main(){ vec4 p = modelMatrix * vec4(position, 1.); vWorld = p.xyz; vAcross = across; gl_Position = projectionMatrix * viewMatrix * p; }";
+const riverVertex = "varying vec3 vWorld; varying float vAcross, vRush; attribute float across, rush; void main(){ vRush = rush; vec4 p = modelMatrix * vec4(position, 1.); vWorld = p.xyz; vAcross = across; gl_Position = projectionMatrix * viewMatrix * p; }";
 const riverFragment = /* glsl */ `
-  uniform vec3 uSun, uSunColor, uAmbient, uFogColor, uSky; uniform float uTime, uFog; varying vec3 vWorld; varying float vAcross;
+  uniform vec3 uSun, uSunColor, uAmbient, uFogColor, uSky; uniform float uTime, uFog; varying vec3 vWorld; varying float vAcross, vRush;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
   float waves(vec2 p){ return noise(p*vec2(1.5,.55) + uTime*vec2(.1,1.1))*.6 + noise(p*vec2(3.7,1.6) + uTime*vec2(-.2,2.1))*.3; }
@@ -139,20 +142,26 @@ const riverFragment = /* glsl */ `
     vec3 color = mix(mix(vec3(.21,.33,.22), vec3(.045,.2,.19), smoothstep(.1,.7,edge)) * light, uSky, clamp(fresnel,0.,.8));
     color += uSunColor * pow(max(dot(reflect(-v, normalize(vec3(n.x*1.7,1.,n.z*1.7))), uSun), 0.), 220.) * .8 * smoothstep(-.02,.06,uSun.y);
     float foam = smoothstep(.62,.8,noise(vWorld.xz*vec2(2.2,.8)+uTime*vec2(0.,1.3))) * (1.-smoothstep(.0,.5,edge)); color = mix(color, vec3(.85,.86,.8)*light, foam*.55);
+    if (vRush > .01) { float churn = noise(vec2(vWorld.x*5.5, (vWorld.z + vWorld.y*1.6)*1.6 + uTime*(2.2+3.*vRush)))*.65 + noise(vec2(vWorld.x*11., vWorld.y*3. + vWorld.z*4. + uTime*6.))*.35; color = mix(color, vec3(.9,.94,.92)*light*1.1, smoothstep(.95-vRush*.75, 1.05-vRush*.45, churn)*.92); }
     gl_FragColor = vec4(mix(color, uFogColor, 1. - exp(-uFog*uFog*dist*dist)), mix(.35,.93,smoothstep(0.,.45,edge)));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
 
-class RiverWater {
+/** Corriente de río o arroyo. Cada punto del eje lleva su medio ancho y qué tanto espumea. */
+export interface Course { readonly x: number; readonly y: number; readonly z: number; readonly half: number; readonly foam: number }
+export class RiverWater {
   readonly #uniforms = { uSun: { value: new Vector3() }, uSunColor: { value: new Color() }, uAmbient: { value: new Color() }, uFogColor: { value: new Color() }, uSky: { value: new Color() }, uTime: { value: 0 }, uFog: { value: 0 } };
   readonly mesh: Mesh;
-  constructor() {
-    const position: number[] = [], across: number[] = [], index: number[] = [], half = 10;
-    for (let i = 0; i <= 60; i++) { const z = -240 + i * 6; for (const k of [-1, -0.5, 0, 0.5, 1]) { position.push(riverX(z) + k * half, RIVER.level, z); across.push(k); } }
-    for (let i = 0; i < 60; i++) for (let k = 0; k < 4; k++) { const a = i * 5 + k; index.push(a, a + 5, a + 1, a + 1, a + 5, a + 6); }
-    const g = new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(position), 3)).setAttribute("across", new BufferAttribute(new Float32Array(across), 1)).setIndex(index);
-    this.mesh = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: riverVertex, fragmentShader: riverFragment, uniforms: this.#uniforms }));
+  constructor(course: readonly Course[]) {
+    const position: number[] = [], across: number[] = [], foam: number[] = [], index: number[] = [];
+    course.forEach((p, i) => {
+      const a = course[Math.max(0, i - 1)] ?? p, b = course[Math.min(course.length - 1, i + 1)] ?? p, length = Math.hypot(b.x - a.x, b.z - a.z), nx = (b.z - a.z) / length, nz = -(b.x - a.x) / length;
+      for (const k of [-1, -0.5, 0, 0.5, 1]) { position.push(p.x + nx * k * p.half, p.y, p.z + nz * k * p.half); across.push(k); foam.push(p.foam); }
+    });
+    for (let i = 0; i < course.length - 1; i++) for (let k = 0; k < 4; k++) { const a = i * 5 + k; index.push(a, a + 5, a + 1, a + 1, a + 5, a + 6); }
+    const g = new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(position), 3)).setAttribute("across", new BufferAttribute(new Float32Array(across), 1)).setAttribute("rush", new BufferAttribute(new Float32Array(foam), 1)).setIndex(index);
+    this.mesh = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, vertexShader: riverVertex, fragmentShader: riverFragment, uniforms: this.#uniforms }));
   }
   update(time: number, light: WaterLight): void {
     const u = this.#uniforms;
@@ -182,7 +191,7 @@ export function createEastTerrain(root: Group, nearby: Nearby): EastTerrain {
   for (const g of pavement()) add(g, pavementMaterial, 240);
   for (const g of cityFloor()) add(g, pavementMaterial, 240);
   // Relieve lejano: continúa el del valle hacia el este
-  const far = new Facets(), step = 8, x0 = 276, z0 = -330, cols = 81, rows = 76, color = new Color(), n = new Vector3(), a = new Vector3(), b = new Vector3();
+  const far = new Facets(), step = 8, x0 = 276, z0 = -330, cols = 81, rows = 100, color = new Color(), n = new Vector3(), a = new Vector3(), b = new Vector3();
   const points = Array.from({ length: (cols + 1) * (rows + 1) }, (_, k): [number, number, number] => { const x = x0 + ((k % (cols + 1)) + rand(-0.25, 0.25)) * step, z = z0 + (Math.floor(k / (cols + 1)) + rand(-0.25, 0.25)) * step; return [x, coveredByFine(x, z) ? groundHeight(x, z) - 14 : groundHeight(x, z) - 0.35, z]; });
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const k = j * (cols + 1) + i, p = [points[k], points[k + cols + 1], points[k + cols + 2], points[k + 1]];
@@ -194,7 +203,7 @@ export function createEastTerrain(root: Group, nearby: Nearby): EastTerrain {
       far.triangle(A, B, C, color);
     }
   }
-  const hills = new Mesh(far.build(), groundMaterial), river = new RiverWater();
+  const hills = new Mesh(far.build(), groundMaterial), river = new RiverWater(Array.from({ length: 61 }, (_, i) => { const z = -240 + i * 6; return { x: riverX(z), y: RIVER.level, z, half: 10, foam: 0 }; }));
   root.add(hills, river.mesh);
   nearby.add(hills, 600, -20, 620);
   nearby.add(river.mesh, riverX(-60), -60, 420);

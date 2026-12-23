@@ -1,4 +1,5 @@
-import { CircleGeometry, Color, Mesh, ShaderMaterial, Vector3, Vector4 } from "three";
+import { BufferAttribute, CircleGeometry, Color, Mesh, PlaneGeometry, ShaderMaterial, Vector3, Vector4 } from "three";
+import type { BufferGeometry } from "three";
 import type { WaterLight } from "../render/water.ts";
 import { siteShape } from "./heightfield.ts";
 import type { Site } from "./heightfield.ts";
@@ -40,7 +41,7 @@ const fragmentShader = /* glsl */ `
 
 /** Agua de un estanque: su color y su transparencia dicen qué tan limpia está. */
 export class PondWater {
-  readonly mesh: Mesh<CircleGeometry, ShaderMaterial>;
+  readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
   readonly #ripples = Array.from({ length: RIPPLES }, () => new Vector4(0, 0, -99, 0));
   readonly #uniforms = {
     uSun: { value: new Vector3(0, 1, 0) }, uSunColor: { value: new Color() }, uAmbient: { value: new Color() }, uFogColor: { value: new Color() }, uSky: { value: new Color() }, uRipples: { value: this.#ripples },
@@ -48,11 +49,12 @@ export class PondWater {
   };
   #next = 0;
 
-  constructor(site: Site) {
-    const g = new CircleGeometry(1.12, 48).rotateX(-Math.PI / 2).scale(site.rx, 1, site.rz), p = g.getAttribute("position"), shape = p.clone();
-    const values = new Float32Array(p.count);
-    for (let i = 0; i < shape.count; i++) values[i] = siteShape(site, site.x + p.getX(i), site.z + p.getZ(i));
-    g.setAttribute("shape", new (p.constructor as new (array: Float32Array, size: number) => typeof p)(values, 1));
+  constructor(site: Site, shapeAt = (x: number, z: number): number => siteShape(site, x, z)) {
+    // En un canal el agua es pareja: no hay orilla que se aclare
+    const g: BufferGeometry = site.canal ? new PlaneGeometry(site.rx * 2, site.rz * 2, 10, 3).rotateX(-Math.PI / 2) : new CircleGeometry(1.12, 48).rotateX(-Math.PI / 2).scale(site.rx, 1, site.rz), p = g.getAttribute("position"), count = p.count;
+    const values = new Float32Array(count);
+    for (let i = 0; i < count; i++) values[i] = site.canal ? 0.72 : shapeAt(site.x + p.getX(i), site.z + p.getZ(i));
+    g.setAttribute("shape", new BufferAttribute(values, 1));
     this.mesh = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, vertexShader, fragmentShader, uniforms: this.#uniforms }));
     this.mesh.renderOrder = 1;
   }

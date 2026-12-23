@@ -10,8 +10,10 @@ export async function openGame({ width = 1280, height = 720, port = 4391 } = {})
   const problems = [];
   page.on("pageerror", (e) => problems.push(e.message));
   page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !/GPU stall|swiftshader/i.test(m.text())) problems.push(m.text()); });
+  const crashed = new Promise((_, reject) => page.once("pageerror", (e) => reject(e)));
+  crashed.catch(() => undefined);
   await page.goto(`http://localhost:${port}/?prueba`);
-  await page.waitForFunction(() => window.aqua?.stage && document.querySelector(".cover button"), null, { timeout: 90_000 }).catch(() => { throw new Error(problems.join("\n") || "El juego no arrancó"); });
+  await Promise.race([crashed, page.waitForFunction(() => window.aqua?.stage && document.querySelector(".cover button"), null, { timeout: 90_000 }).catch(() => { throw new Error(problems.join("\n") || "El juego no arrancó"); })]);
   await page.evaluate(() => document.fonts.ready);
   return {
     page, problems,

@@ -1,5 +1,6 @@
 import { groundHeight, nearestSite, pondLevel } from "./heightfield.ts";
-import { inCity, RIVER, riverDistance, roadAt } from "./route.ts";
+import { inCity, RIVER, riverDistance, roadAt, spurAt } from "./route.ts";
+import { basinShape, inSierra, LAGOON, lagoonShape, STREAM_HALF, streamAt } from "./sierra-layout.ts";
 
 export interface Platform { readonly x: number; readonly z: number; readonly yaw: number; readonly halfX: number; readonly halfZ: number; readonly top: number }
 export interface Block { readonly x: number; readonly z: number; readonly yaw: number; readonly halfX: number; readonly halfZ: number; /** Si se indica, también tapa la vista hasta esa altura. */ readonly viewHeight?: number }
@@ -11,8 +12,8 @@ const STEP_UP = 0.62;
 const MAX_WADE = 0.5;
 const MAX_SLOPE = 1.15;
 /** Hasta aquí se camina en el valle; al este siguen el monte junto al camino y la ciudad. */
-const VALLEY = { x: 3, z: 0, rx: 46, rz: 40 }, ROADSIDE = 36, CELL = 12;
-const reachable = (x: number, z: number): boolean => ((x - VALLEY.x) / VALLEY.rx) ** 2 + ((z - VALLEY.z) / VALLEY.rz) ** 2 <= 1 || inCity(x, z) || roadAt(x, z).d < ROADSIDE;
+const VALLEY = { x: 3, z: 0, rx: 46, rz: 46 }, ROADSIDE = 36, CELL = 12;
+const reachable = (x: number, z: number): boolean => ((x - VALLEY.x) / VALLEY.rx) ** 2 + ((z - VALLEY.z) / VALLEY.rz) ** 2 <= 1 || inCity(x, z) || roadAt(x, z).d < ROADSIDE || (z > 40 && spurAt(x, z).d < 26) || (inSierra(x, z) && basinShape(x, z) < 1.12);
 
 /** Reparte las formas en celdas para revisar solo las cercanas. */
 class Grid<T> {
@@ -85,7 +86,11 @@ export class Colliders {
     return canStand(nx, nz) ? { x: nx, z: nz } : { x, z };
   }
 
-  #inRiver(x: number, z: number, floor: number): boolean { return floor < RIVER.level - MAX_WADE && riverDistance(x, z) < 20; }
+  /** El río, la laguna de la sierra y la cascada. */
+  #inRiver(x: number, z: number, floor: number): boolean {
+    if (inSierra(x, z)) return (lagoonShape(x, z) < 1.1 && floor < LAGOON.level - MAX_WADE) || (z > 358 && streamAt(x, z).d < STREAM_HALF + 0.6);
+    return floor < RIVER.level - MAX_WADE && riverDistance(x, z) < 20;
+  }
 
   /** Un vehículo no puede estar aquí: fuera del camino, en el agua o en un estanque. */
   blocksWheels(x: number, y: number, z: number): boolean {

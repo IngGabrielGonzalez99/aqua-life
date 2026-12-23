@@ -7,6 +7,7 @@ import type { TravelView, VehicleView } from "@aqua/sim";
 import type { RidePose } from "../character/character.ts";
 import type { Colliders } from "../world/colliders.ts";
 import type { Place } from "../world/city.ts";
+import { homeOf } from "../world/regions.ts";
 import { surfaceAt } from "../world/surfaces.ts";
 import { DETAIL_LAYER } from "../world/vegetation.ts";
 import { Drive } from "./drive.ts";
@@ -15,14 +16,13 @@ import { Dust } from "./dust.ts";
 import { cargoKey, cargoMesh, vehicleModel } from "./models.ts";
 import type { VehicleModel } from "./models.ts";
 
-/** Su lugar en el patio de la casa, mirando a la salida. */
-export const HOME: Readonly<Record<string, Place>> = { bicycle: { x: 17.6, z: -7.7, yaw: 0.5 }, motorcycle: { x: 19.6, z: -7.3, yaw: 0.45 }, pickup: { x: 23.4, z: -5.9, yaw: 0.2 } };
-const SPARE: Place = { x: 21, z: -5, yaw: 0 };
+/** De cuatro ruedas o más: no se ladea al estacionarse. */
+export const isLarge = (id: string): boolean => id !== "bicycle" && id !== "motorcycle";
 export const defOf = (id: string): VehicleDef | undefined => vehicles.find((v) => v.id === id);
 const at = (o: Object3D): Vector3 => o.getWorldPosition(new Vector3());
 const euler = new Euler(), quaternion = new Quaternion();
 
-interface Unit { readonly id: string; readonly def: VehicleDef; readonly model: VehicleModel; readonly drive: Drive; key: string; placed: string; cargo: Object3D | null; forSale: boolean; /** Lo trae el chofer. */ out: boolean }
+interface Unit { readonly id: string; readonly def: VehicleDef; readonly model: VehicleModel; readonly drive: Drive; key: string; placed: string; cargo: Object3D | null; forSale: boolean; /** Lo trae el chofer. */ out: boolean; /** Va camino a la capital: no se ve. */ away: boolean }
 
 /** Todos los vehículos del jugador, y los que esperan comprador en la agencia. */
 export class Fleet {
@@ -47,7 +47,7 @@ export class Fleet {
     const def = defOf(id);
     if (!def) return null;
     const c = this.#colliders, model = vehicleModel(id), drive = new Drive(def, { floorAt: (x, z, y) => c.floorAt(x, z, y), blocksWheels: (x, y, z) => c.blocksWheels(x, y, z), push: (x, z, r) => c.push(x, z, r, id), surfaceAt });
-    const unit: Unit = { id, def, model, drive, key: "", placed: "", cargo: null, forSale, out: false };
+    const unit: Unit = { id, def, model, drive, key: "", placed: "", cargo: null, forSale, out: false, away: false };
     model.root.traverse((o) => { o.layers.set(DETAIL_LAYER); });
     this.#scene.add(model.root);
     this.#units.set(id, unit);
@@ -65,8 +65,8 @@ export class Fleet {
     for (const v of travel.vehicles) {
       const unit = this.#units.get(v.id) ?? this.#make(v.id, false);
       if (!unit) continue;
-      if (unit.out !== (v.outWith !== null)) { unit.out = v.outWith !== null; unit.placed = ""; if (!unit.out) unit.model.root.visible = true; }
-      if (travel.driving !== v.id && !unit.out) { const spot = v.at ?? HOME[v.id] ?? SPARE; this.#park(unit, spot, `${spot.x.toFixed(2)},${spot.z.toFixed(2)},${spot.yaw.toFixed(2)}`); }
+      if (unit.out !== (v.outWith !== null)) { unit.out = v.outWith !== null; unit.away = false; unit.placed = ""; if (!unit.out) unit.model.root.visible = true; }
+      if (travel.driving !== v.id && !unit.out) { const spot = v.at ?? homeOf(v.base, v.id); this.#park(unit, spot, `${spot.x.toFixed(2)},${spot.z.toFixed(2)},${spot.yaw.toFixed(2)}`); }
       const key = cargoKey(v.cargo);
       if (key !== unit.key) {
         unit.key = key;
@@ -83,9 +83,9 @@ export class Fleet {
     unit.placed = key;
     unit.drive.place(spot.x, spot.z, spot.yaw);
     const { lengthM, widthM } = unit.def.handling;
-    this.#colliders.setMoving(unit.id, { x: spot.x, z: spot.z, yaw: spot.yaw, halfX: widthM / 2, halfZ: lengthM / 2, ...(unit.id === "pickup" ? { viewHeight: unit.drive.y + 1.8 } : {}) });
+    this.#colliders.setMoving(unit.id, { x: spot.x, z: spot.z, yaw: spot.yaw, halfX: widthM / 2, halfZ: lengthM / 2, ...(isLarge(unit.id) ? { viewHeight: unit.drive.y + (unit.id === "pickup" ? 1.8 : 3) } : {}) });
     this.#pose(unit, 0);
-    if (unit.id !== "pickup") { unit.model.body.rotation.z = 0.12; for (const s of unit.model.steer) s.rotation.y = 0.35; }
+    if (!isLarge(unit.id)) { unit.model.body.rotation.z = 0.12; for (const s of unit.model.steer) s.rotation.y = 0.35; }
   }
 
   drive(id: string): Drive | null { return this.#units.get(id)?.drive ?? null; }
@@ -128,12 +128,16 @@ export class Fleet {
   follow(id: string, { x, z, yaw, reverse }: Place & { readonly reverse: boolean }, dt: number): void {
     const u = this.#units.get(id);
     if (!u?.out) return;
+    u.away = false;
     u.drive.follow(x, z, yaw, dt, reverse);
     const { lengthM, widthM } = u.def.handling, { drive } = u;
     this.#colliders.setMoving(id, { x, z, yaw, halfX: widthM / 2, halfZ: lengthM / 2 });
     this.#pose(u, dt);
     if (Math.abs(drive.speed) > 4 && u.model.root.visible && Math.random() < dt * 9) this.#dust.puff(u.model.root.localToWorld(new Vector3((Math.random() - 0.5) * widthM * 0.8, 0.12, -u.model.wheelbase / 2)), (id === "bicycle" ? 0.13 : 0.24) * Math.min(1.4, Math.abs(drive.speed) / 9), "#b59a78", 0.26);
   }
+
+  /** Salió rumbo a la capital: desaparece hasta que vuelva a seguir su ruta. */
+  sendAway(id: string): void { const u = this.#units.get(id); if (u && !u.away) { u.away = true; u.model.root.visible = false; this.#colliders.setMoving(id, null); } }
 
   /** Avanza el vehículo que se maneja. */
   step(dt: number, view: VehicleView, input: DriveInput, engine: Engine): Drive | null {
@@ -186,7 +190,7 @@ export class Fleet {
     this.#shudder = Math.max(0, this.#shudder - dt * 2.5);
     for (const u of this.#units.values()) {
       const driven = u.id === this.#driving, on = (driven || (u.out && Math.abs(u.drive.speed) > 0.3)) && u.def.speedKmh > 0 ? Math.max(0.12, dark) : 0.04;
-      u.model.root.visible = Math.hypot(camera.x - u.drive.x, camera.z - u.drive.z) < 220;
+      u.model.root.visible = !u.away && Math.hypot(camera.x - u.drive.x, camera.z - u.drive.z) < 220;
       if (driven) this.#pose(u, dt);
       u.model.lamp.emissiveIntensity = on * 2.6;
       u.model.tail.emissiveIntensity = driven && u.drive.braking ? 2.4 : on * 0.9;

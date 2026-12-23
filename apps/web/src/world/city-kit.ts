@@ -35,7 +35,9 @@ export class CityBuilder {
   readonly signs: SignSpec[] = [];
   readonly colliders: Colliders;
   readonly lamps: Lamps;
-  constructor(colliders: Colliders, lamps: Lamps) { this.colliders = colliders; this.lamps = lamps; }
+  /** Altura del piso donde se construye. */
+  readonly floor: number;
+  constructor(colliders: Colliders, lamps: Lamps, floor = FLOOR) { this.colliders = colliders; this.lamps = lamps; this.floor = floor; }
 
   static sector(x: number, z: number): number { return Math.floor((x - 600) / 36) * 10 + (z < -56 ? 1 : 0); }
   #push(map: Map<number, BufferGeometry[]>, parts: readonly BufferGeometry[], at: Place, y: number): void {
@@ -43,10 +45,10 @@ export class CityBuilder {
     map.set(key, list);
     for (const p of parts) list.push(p.applyMatrix4(m));
   }
-  add(at: Place, parts: readonly BufferGeometry[], y = FLOOR): void { this.#push(this.#sectors, parts, at, y); }
-  glass(at: Place, parts: readonly BufferGeometry[]): void { this.#push(this.#glass, parts, at, FLOOR); }
-  block(at: Place, lx: number, lz: number, halfX: number, halfZ: number, height?: number): void { this.colliders.addBlock({ ...fromLocal(at, lx, lz), yaw: at.yaw, halfX, halfZ, ...(height === undefined ? {} : { viewHeight: FLOOR + height }) }); }
-  sign(at: Place, lx: number, y: number, lz: number, spec: Omit<SignSpec, "at">, turn = 0): void { const p = fromLocal(at, lx, lz); this.signs.push({ ...spec, at: signMatrix(p.x, FLOOR + y, p.z, at.yaw + turn) }); }
+  add(at: Place, parts: readonly BufferGeometry[], y = this.floor): void { this.#push(this.#sectors, parts, at, y); }
+  glass(at: Place, parts: readonly BufferGeometry[]): void { this.#push(this.#glass, parts, at, this.floor); }
+  block(at: Place, lx: number, lz: number, halfX: number, halfZ: number, height?: number): void { this.colliders.addBlock({ ...fromLocal(at, lx, lz), yaw: at.yaw, halfX, halfZ, ...(height === undefined ? {} : { viewHeight: this.floor + height }) }); }
+  sign(at: Place, lx: number, y: number, lz: number, spec: Omit<SignSpec, "at">, turn = 0): void { const p = fromLocal(at, lx, lz); this.signs.push({ ...spec, at: signMatrix(p.x, this.floor + y, p.z, at.yaw + turn) }); }
 
   build(root: Group, nearby: Nearby, glow: MeshStandardMaterial): void {
     for (const parts of this.#sectors.values()) { const mesh = solid(parts); root.add(mesh); mesh.geometry.computeBoundingSphere(); const s = mesh.geometry.boundingSphere; if (s) nearby.add(mesh, s.center.x, s.center.z, s.radius + 250); }
@@ -97,7 +99,7 @@ export class CityBuilder {
       this.sign(h, 0, top + 0.68, 0.1, { text: h.shop.sign, small: h.shop.small, width, height: 0.86, background: `#${base.getHexString()}`, ink: "#f6ead0", border: `#${wall.clone().lerp(PAL.cream, 0.4).getHexString()}` });
       this.block(h, -(w / 2 - 0.22), -open / 2, 0.26, open / 2, height); this.block(h, w / 2 - 0.22, -open / 2, 0.26, open / 2, height);
       this.block(h, 0, bodyZ, w / 2, (depth - open) / 2, height);
-      this.lamps.add(V(fromLocal(h, 0, -1).x, FLOOR + 2.4, fromLocal(h, 0, -1).z), 10);
+      this.lamps.add(V(fromLocal(h, 0, -1).x, this.floor + 2.4, fromLocal(h, 0, -1).z), 10);
     } else {
       const bays = Math.max(2, Math.round(w / 2.7)), step = w / bays, at = Math.floor(rand(0, bays));
       for (let i = 0; i < bays; i++) { const x = -w / 2 + (i + 0.5) * step; if (i === at) this.#door(p, x, 1.25, 2.35, door); else this.#window(h, p, x, 1.72, 1.05, 1.5, true); }
@@ -139,7 +141,7 @@ export class CityBuilder {
     this.add(at, p);
     this.glass(at, [new BoxGeometry(0.2, 0.36, 0.2).translate(0, 3.35, 0)]);
     this.colliders.addCircle(x, z, 0.2);
-    this.lamps.add(V(x, FLOOR + 3.2, z), 13);
+    this.lamps.add(V(x, this.floor + 3.2, z), 13);
   }
   bench(at: Place): void {
     const p: BufferGeometry[] = [];

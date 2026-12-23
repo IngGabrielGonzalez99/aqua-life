@@ -12,5 +12,5 @@
   "handCarryKg": 5,
   "wear": { "offroad": 2.2, "loaded": 0.6, "weakBelow": 0.35, "stallPerKm": 0.6 },
   "fuelLoaded": 0.5,
-  "capital": { "name": "la capital", "km": 135, "outMinutes": 150, "backMinutes": 150, "toll": 320, "hours": [5, 15] }
+  "capital": { "name": "la capital", "km": 135, "outMinutes": 150, "backMinutes": 150, "toll": 320, "minLevel": 2, "hours": [5, 15] }
 }

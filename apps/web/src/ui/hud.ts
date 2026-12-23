@@ -71,11 +71,11 @@ export class Hud {
   #set(key: string, value: string, apply: (value: string) => void): void { if (this.#last.get(key) !== value) { this.#last.set(key, value); apply(value); } }
   #text(el: Element, key: string, value: string): void { this.#set(key, value, (v) => { el.textContent = v; }); }
 
-  update(s: GameSnapshot, goal: Goal, hints: readonly Hint[], charge: number | null): void {
+  update(s: GameSnapshot, airTempC: number, goal: Goal, hints: readonly Hint[], charge: number | null): void {
     // Al minuto exacto el reloj parpadea demasiado: avanza de cinco en cinco
     this.#text(this.#time, "time", clock(s.date.hour, Math.floor(s.date.minute / 5) * 5));
     this.#text(this.#date, "date", `Día ${s.date.day + 1}, ${SEASONS[s.date.season]}${s.speed > 1 ? ` (tiempo ×${s.speed})` : ""}`);
-    this.#text(this.#weather, "weather", `${WEATHER[s.weather]}, ${Math.round(s.airTempC)} °C`);
+    this.#text(this.#weather, "weather", `${WEATHER[s.weather]}, ${Math.round(airTempC)} °C`);
     const look = s.weather === "clear" && (s.date.hour < 6 || s.date.hour >= 20) ? "night" : s.weather;
     this.#set("icon", look, () => { this.#weatherIcon.replaceChildren(icon(ICONS[look])); });
     this.#text(this.#money, "money", money(s.moneyCents));

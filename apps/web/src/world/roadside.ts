@@ -6,7 +6,7 @@ import type { Colliders } from "./colliders.ts";
 import { coveredByFine, Facets, GRAVEL, STONE } from "./east-terrain.ts";
 import type { Nearby } from "./east-terrain.ts";
 import { fbm, groundHeight } from "./heightfield.ts";
-import { alongRoad, BRIDGE, cityDistance, RIVER, riverDistance, ROAD_HALF, ROAD_LENGTH, roadAt } from "./route.ts";
+import { alongRoad, BRIDGE, cityDistance, RIVER, riverDistance, ROAD_HALF, ROAD_LENGTH, roadAt, spurAt } from "./route.ts";
 import type { SignSpec } from "./signs.ts";
 
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
@@ -14,9 +14,9 @@ const { smoothstep } = MathUtils;
 const CHUNK = 74;
 
 /** Coloca una pieza ya coloreada sin volver a calcular sus colores. */
-const put = (g: BufferGeometry, x: number, y: number, z: number, scale = 1, yaw = rand(0, 6.28)): BufferGeometry => g.clone().scale(scale, scale, scale).rotateY(yaw).translate(x, y, z);
+export const put = (g: BufferGeometry, x: number, y: number, z: number, scale = 1, yaw = rand(0, 6.28)): BufferGeometry => g.clone().scale(scale, scale, scale).rotateY(yaw).translate(x, y, z);
 
-function pine(): BufferGeometry {
+export function pine(): BufferGeometry {
   const h = rand(6, 9.5), parts = [cylinder(0.08, 0.2, h * 0.3, 5, [0, h * 0.14, 0], PAL.trunk)];
   for (let i = 0; i < 5; i++) { const t = i / 5, r = h * (0.235 - 0.19 * t) * rand(0.9, 1.1); parts.push(paint(jitter(new ConeGeometry(r, h * 0.3, 7, 1, true), r * 0.1).rotateY(rand(0, 6)).translate(0, h * (0.27 + t * 0.66), 0), PAL.pine.clone().lerp(PAL.pineLit, t * 0.7 + rand(0, 0.2)), 0.12)); }
   return merge(parts);
@@ -26,10 +26,10 @@ export function broadleaf(color: Color): BufferGeometry {
   for (let i = 0; i < 8; i++) { const a = i * 2.4, d = Math.sqrt(rand()) * h * 0.24, t = rand(0.6, 0.95), r = h * rand(0.13, 0.21); parts.push(paint(jitter(new IcosahedronGeometry(r, 0), r * 0.18).scale(1.15, 0.85, 1.15).translate(Math.cos(a) * d, h * t, Math.sin(a) * d), color.clone().lerp(PAL.leafB, t - 0.6), 0.13)); }
   return merge(parts);
 }
-const bush = (): BufferGeometry => merge(Array.from({ length: 3 }, () => { const r = rand(0.35, 0.65); return paint(jitter(new IcosahedronGeometry(r, 0), r * 0.18).translate(rand(-0.5, 0.5), r * 0.55, rand(-0.5, 0.5)), PAL.leafA.clone().lerp(PAL.grassB, rand()), 0.14); }));
-const boulder = (): BufferGeometry => paint(jitter(new IcosahedronGeometry(1, 1), 0.17).scale(1.2, 0.75, 1), rand() < 0.5 ? PAL.rock : PAL.rockDark, 0.08);
+export const bush = (): BufferGeometry => merge(Array.from({ length: 3 }, () => { const r = rand(0.35, 0.65); return paint(jitter(new IcosahedronGeometry(r, 0), r * 0.18).translate(rand(-0.5, 0.5), r * 0.55, rand(-0.5, 0.5)), PAL.leafA.clone().lerp(PAL.grassB, rand()), 0.14); }));
+export const boulder = (): BufferGeometry => paint(jitter(new IcosahedronGeometry(1, 1), 0.17).scale(1.2, 0.75, 1), rand() < 0.5 ? PAL.rock : PAL.rockDark, 0.08);
 
-function grass(x: number, z: number, out: Facets): void {
+export function grass(x: number, z: number, out: Facets): void {
   const y = groundHeight(x, z) - 0.04, tint = PAL.grassA.clone().lerp(rand() < 0.5 ? PAL.grassDry : PAL.grassB, rand());
   for (let i = 0; i < 6; i++) { const a = rand(0, 6.28), ox = x + rand(-0.3, 0.3), oz = z + rand(-0.3, 0.3), h = rand(0.25, 0.6), dx = Math.cos(a) * 0.035, dz = Math.sin(a) * 0.035; out.triangle([ox - dx, y, oz - dz], [ox + dx, y, oz + dz], [ox + rand(-0.12, 0.12), y + h, oz + rand(-0.12, 0.12)], tint.clone().multiplyScalar(rand(0.85, 1.15))); }
 }
@@ -44,7 +44,7 @@ function forest(root: Group, nearby: Nearby, colliders: Colliders): void {
   const pick = <T,>(list: readonly T[]): T => list[Math.floor(rand(0, list.length))] as T, trunks: [number, number][] = [];
   for (let i = 0; i < 5200; i++) {
     const x = rand(62, 772), z = rand(-150, 58), road = roadAt(x, z), city = cityDistance(x, z);
-    if ((road.d > 52 && city > 24) || city < 2 || road.d < 8.2 || inField(x, z) || riverDistance(x, z) < 11 || Math.hypot(x - VIEWPOINT.x, z - VIEWPOINT.z) < 9) continue;
+    if ((road.d > 52 && city > 24) || city < 2 || road.d < 8.2 || (z > 36 && spurAt(x, z).d < 7) || inField(x, z) || riverDistance(x, z) < 11 || Math.hypot(x - VIEWPOINT.x, z - VIEWPOINT.z) < 9) continue;
     // El valle se abre hacia la izquierda del camino en el mirador: ahí el monte es bajo
     const y = groundHeight(x, z), open = road.s > 262 && road.s < 345 && road.side > 0, wooded = fbm(x * 0.05, z * 0.05), roll = rand();
     if (y > RIVER.level + 0.6 && roll < 0.5 && !open) {
@@ -56,7 +56,7 @@ function forest(root: Group, nearby: Nearby, colliders: Colliders): void {
     } else if (roll < 0.75 && wooded > 0.33) chunk(x).parts.push(put(pick(bushes), x, y - 0.05, z, rand(0.7, 1.4)));
     else if (roll > 0.955) { const k = rand(0.3, 1.1); chunk(x).parts.push(put(pick(rocks), x, y - 0.1, z, k)); if (k > 0.4) colliders.addCircle(x, z, k * 1.05); }
   }
-  for (let i = 0; i < 9500; i++) { const s = rand(24, ROAD_LENGTH - 60), side = rand() < 0.5 ? 1 : -1, p = alongRoad(s, side * (4.6 + rand() ** 1.7 * 26)); if (riverDistance(p.x, p.z) > 9 && !inField(p.x, p.z) && roadAt(p.x, p.z).d > 4.4 && p.x > 60) grass(p.x, p.z, chunk(p.x).blades); }
+  for (let i = 0; i < 9500; i++) { const s = rand(24, ROAD_LENGTH - 60), side = rand() < 0.5 ? 1 : -1, p = alongRoad(s, side * (4.6 + rand() ** 1.7 * 26)); if (riverDistance(p.x, p.z) > 9 && !inField(p.x, p.z) && roadAt(p.x, p.z).d > 4.4 && p.x > 60 && (p.z < 36 || spurAt(p.x, p.z).d > 3.6)) grass(p.x, p.z, chunk(p.x).blades); }
   for (const [id, { parts, blades }] of chunks) {
     const x = (id + 0.5) * CHUNK;
     if (parts.length > 0) { const mesh = solid(parts); root.add(mesh); mesh.geometry.computeBoundingSphere(); nearby.add(mesh, x, mesh.geometry.boundingSphere?.center.z ?? -40, 330); }
@@ -76,7 +76,7 @@ function forest(root: Group, nearby: Nearby, colliders: Colliders): void {
     });
   }
 }
-const grassMaterial = matteMaterial.clone();
+export const grassMaterial = matteMaterial.clone();
 grassMaterial.side = 2;
 grassMaterial.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;"); };
 
@@ -188,6 +188,8 @@ export function createRoadside(root: Group, nearby: Nearby, colliders: Colliders
     colliders.addCircle(p.x, p.z, 0.3);
   };
   const green = { background: "#2f5d4c", ink: "#f4ecd4", border: "#f4ecd4" }, warm = { background: "#d9a53a", ink: "#2f281e", border: "#2f281e" };
+  post(296, -1, 1, { text: "La Sierra", small: "a la derecha, camino de tierra", width: 2.6, height: 1, ...green });
+  post(340, 1, -1, { text: "La Sierra", small: "a la izquierda, camino de tierra", width: 2.6, height: 1, ...green });
   post(44, -1, 1, { text: "San Jacinto", small: "9 km", width: 2.4, height: 1, ...green });
   post(286, -1, 1, { text: "Mirador", small: "del Valle", width: 1.9, height: 0.85, ...green });
   post(330, 1, -1, { text: "Mirador", small: "del Valle", width: 1.9, height: 0.85, ...green });

@@ -1,5 +1,6 @@
 import { MathUtils } from "three";
 import { eastHeight } from "./route.ts";
+import { CANAL_WATER, CANALS } from "./sierra-layout.ts";
 
 const { lerp, smoothstep } = MathUtils;
 const hash = (x: number, y: number): number => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
@@ -11,17 +12,20 @@ export const fbm = (x: number, y: number): number => noise(x, y) * 0.55 + noise(
 
 export const LAKE = { x: -9, z: -7, rx: 25, rz: 19 } as const;
 /** Lugar de cada estanque de la granja. El viejo ya es un hoyo de lodo; los demás son terreno plano hasta que se excavan. */
-export interface Site { readonly id: string; readonly x: number; readonly z: number; readonly rx: number; readonly rz: number; /** Borde medio del terreno. */ readonly rim: number }
+export interface Site { readonly id: string; readonly x: number; readonly z: number; readonly rx: number; readonly rz: number; /** Borde medio del terreno. */ readonly rim: number; /** Canal de concreto sobre el suelo: rectangular y con el agua a esta altura. */ readonly canal?: { readonly level: number } }
 export const SITES: readonly Site[] = [
   { id: "site_old", x: 30.5, z: -6, rx: 4.8, rz: 3.3, rim: 1.95 },
   { id: "site_north", x: 33.5, z: -14.8, rx: 5, rz: 3.7, rim: 1.95 },
   { id: "site_east", x: 42.2, z: -7.2, rx: 4.6, rz: 3.9, rim: 1.95 },
   { id: "site_south", x: 36, z: 12.5, rx: 9.2, rz: 6.6, rim: 2.05 },
+  { id: "site_plain", x: 16.6, z: 29.6, rx: 11.6, rz: 8, rim: 2.05 },
 ];
+/** Los canales de la sierra no se excavan: se construyen sobre su terraza. */
+export const CANAL_SITES: readonly Site[] = CANALS.map((c) => ({ id: c.id, x: c.x, z: c.z, rx: c.halfX, rz: c.halfZ, rim: c.floor, canal: { level: c.floor + CANAL_WATER } }));
 /** Del borde a la superficie del agua. */
 const FREEBOARD = 0.42;
 const DUG_DEPTH = 1.7, MUD_DEPTH = 1.05;
-export const pondLevel = (site: Site): number => site.rim - FREEBOARD;
+export const pondLevel = (site: Site): number => site.canal?.level ?? site.rim - FREEBOARD;
 export const HOUSE = { x: 19.5, z: -14.2, yaw: -0.32 } as const;
 export const STAND = { x: 24.5, z: 3.9, yaw: 0.1 } as const;
 /** Bodega de la granja y camioneta del acopiador. */
@@ -30,6 +34,10 @@ export const SHED = { x: 26, z: -11.9, yaw: -0.2 } as const;
 export const COLD_ROOM = { x: 25.4, z: -17.3, yaw: 0.12 } as const;
 export const SILO = { x: 22.6, z: -20.2, yaw: 0.3 } as const;
 export const TRUCK = { x: 30.6, z: 3.1, yaw: 0.06 } as const;
+/** Sala de proceso, entre el potrero y el llano. */
+export const PLANT = { x: 37.2, z: 26.4, yaw: Math.PI - 0.1 } as const;
+/** Donde se estacionan los camiones, del otro lado de la vereda. */
+export const TRUCK_ROW = { x: 20.4, z: 12 } as const;
 /** Patio frente a la casa donde se guardan los vehículos. */
 export const YARD = { x: 21, z: -5.6 } as const;
 export const WATER_LEVEL = 0;
@@ -42,6 +50,7 @@ export const pathDistance = (x: number, z: number): number => Math.abs(z - pathC
 /** Menor que 1 dentro del estanque. */
 export const siteShape = (site: Site, x: number, z: number): number => {
   const dx = (x - site.x) / site.rx, dz = (z - site.z) / site.rz;
+  if (site.canal) return Math.max(Math.abs(dx), Math.abs(dz));
   return Math.hypot(dx, dz) * (1 + 0.05 * Math.sin(3 * Math.atan2(dz, dx) + site.x));
 };
 /** Distancia relativa al estanque o terreno más cercano. */

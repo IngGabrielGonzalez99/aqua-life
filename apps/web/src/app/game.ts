@@ -1,10 +1,12 @@
 import { Color, Group, MathUtils, PointLight, Vector3 } from "three";
-import { city, items, market, species } from "@aqua/content";
+import { city, company, items, market, species } from "@aqua/content";
+import type { RegionId } from "@aqua/content";
 import { createSimulation } from "@aqua/sim";
 import type { CommandError, CrewLogEntry, DeathCause, GameSnapshot, Place, SaveFile, Simulation, TimeSpeed, VehicleView } from "@aqua/sim";
 import { GameAudio } from "../audio/audio.ts";
 import { Character } from "../character/character.ts";
 import { FishingView } from "../fishing/fishing-view.ts";
+import type { FishingWater } from "../fishing/fishing-view.ts";
 import { CameraRig } from "../player/camera-rig.ts";
 import type { Framing } from "../player/camera-rig.ts";
 import { Input } from "../player/input.ts";
@@ -25,21 +27,27 @@ import { Hud } from "../ui/hud.ts";
 import type { Hint } from "../ui/hud.ts";
 import { grams, plural } from "../ui/farm-panels.ts";
 import { Panels } from "../ui/panels.ts";
+import { allPonds, allWorkers, capital, coldIn, crewIn, farmIn, gender, goodsName, pondIn, REGION_NAME, theSite, theVehicle } from "../ui/words.ts";
 import type { BookTab, PanelHost, PanelName } from "../ui/panels.ts";
 import { createBuildings, glassMaterial } from "../world/buildings.ts";
 import type { Buildings } from "../world/buildings.ts";
 import { Colliders } from "../world/colliders.ts";
 import { fryBagModel, sackGeometry } from "../world/farm-models.ts";
-import { defOf, Fleet } from "../vehicles/fleet.ts";
+import { Fleet } from "../vehicles/fleet.ts";
+import { isTruck } from "../vehicles/trucks.ts";
 import { EastWorld, VALLEY_STOP } from "../world/east.ts";
-import { FarmScene } from "../world/farm-view.ts";
-import { groundHeight, lakeShape, SHED } from "../world/heightfield.ts";
+import { SierraWorld } from "../world/sierra.ts";
+import { inSierra, LAGOON, lagoonShape, SIERRA_STOP, streamAt } from "../world/sierra-layout.ts";
+import { BUYER_SPOT, createBuyerTruck, FarmScene, SIERRA_FARM, VALLEY_FARM } from "../world/farm-view.ts";
+import { groundHeight, lakeShape } from "../world/heightfield.ts";
 import { Lamps } from "../world/lamps.ts";
 import { Life } from "../world/life.ts";
 import { People } from "../world/people.ts";
 import { CrewScene } from "../crew/crew-scene.ts";
 import { inCity, KM_PER_METER, zoneAt } from "../world/route.ts";
+import type { Zone } from "../world/route.ts";
 import type { ShopId } from "../world/city.ts";
+import { CABIN_DOOR, REGIONS, regionAt } from "../world/regions.ts";
 import { createTerrain } from "../world/terrain.ts";
 import { createVegetation } from "../world/vegetation.ts";
 import type { Vegetation } from "../world/vegetation.ts";
@@ -59,10 +67,16 @@ const TOSS_SECONDS = 0.95, TOSS_RELEASE = 0.55, HANDFULS = 2;
 
 /** Tramo de viaje que se reporta de una vez a las reglas, en kilómetros. */
 const LEG_KM = 0.03, STALL_SECONDS = 2.2, LAKE_IN_SIGHT = 115, VALLEY_IN_SIGHT = 310;
+/** Hasta dónde se sigue dibujando la granja en la que no se está, y cada cuánto se pone al día. */
+const FARM_IN_SIGHT = 190, FAR_REFRESH_SECONDS = 1.5;
+/** Mejora que procesa la cosecha de cada granja. */
+const PLANT_OF: Readonly<Record<RegionId, string>> = { valley: "plant", highlands: "smokehouse" };
+const CABIN_SPAWN = { x: CABIN_DOOR.x + 0.6, z: CABIN_DOOR.z - 0.4, facing: 1.6 };
+const REGION_IDS: readonly RegionId[] = ["valley", "highlands"];
 
-const SHOP_HINT: Readonly<Record<ShopId, string>> = { feed: "Comprar en la forrajera", gear: "Comprar en la ferretería", fish: "Vender en la pescadería", fuel: "Cargar gasolina", dealer: "Entrar a Vehículos Robles", market: "Tu puesto en el mercado", portal: "Vender en El Portal", central: "Vender en la central de abastos" };
+const SHOP_HINT: Readonly<Record<ShopId, string>> = { feed: "Comprar en la forrajera", gear: "Comprar en la ferretería", fish: "Vender en la pescadería", fuel: "Cargar gasolina", dealer: "Entrar a Vehículos Robles", market: "Tu puesto en el mercado", portal: "Vender en El Portal", central: "Vender en la central de abastos", office: "Trámites y préstamos", fonda: "Vender en la fonda", capital: "Carretera a la capital" };
 /** Comprador que atiende en cada local, para saber su horario. */
-const BUYER_AT: Readonly<Partial<Record<ShopId, string>>> = { fish: "ciudad", portal: "portal", central: "central" };
+const BUYER_AT: Readonly<Partial<Record<ShopId, string>>> = { fish: "ciudad", portal: "portal", central: "central", fonda: "fonda" };
 
 type Mode = "title" | "play" | "panel" | "catch" | "sleep";
 
@@ -82,17 +96,20 @@ export class Game {
   readonly #colliders = new Colliders();
   readonly #life: Life;
   readonly #east: EastWorld;
+  readonly #highlands: SierraWorld;
   readonly #valley = new Group();
   readonly #fleet: Fleet;
   readonly #people: People;
-  readonly #crew: CrewScene;
+  readonly #crews: Readonly<Record<RegionId, CrewScene>>;
+  readonly #sierraRoot = new Group();
+  #farRefresh = 0;
   #riding: string | null = null;
   #stalled = 0;
   #bumpClock = 0;
   #skidClock = 0;
   /** Tienda abierta: decide qué vehículo de afuera cuenta. */
   #shop: ShopId | null = null;
-  #zone: "valley" | "road" | "city" = "valley";
+  #zone: Zone = "valley";
   readonly #lamps: Lamps;
   /** Vidrios de todas las ventanas y faroles: se encienden juntos. */
   readonly #glow = glassMaterial();
@@ -100,7 +117,7 @@ export class Game {
   readonly #hero: Character;
   readonly #merchant: Character;
   readonly #buyer: Character;
-  readonly #farm: FarmScene;
+  readonly #farms: Readonly<Record<RegionId, FarmScene>>;
   readonly #hud = new Hud();
   readonly #panels: Panels;
   readonly #host: PanelHost;
@@ -113,6 +130,8 @@ export class Game {
   #settings = loadSettings();
   #saved: SaveFile | null = null;
   #time = 0;
+  readonly #lake: FishingWater = { level: 0, ripple: (x, z, strength) => { this.#water.ripple(x, z, strength); } };
+  readonly #lagoon: FishingWater = { level: LAGOON.level, ripple: (x, z, strength) => { this.#highlands.lagoon.ripple(x, z, strength); } };
   #autosave = 0;
   #primary = false;
   #thunder = 8;
@@ -122,11 +141,16 @@ export class Game {
   #handsKey = "";
   #toss: { siteId: string; kg: number; time: number; thrown: number } | null = null;
   #dark = 0;
+  /** Granja donde anda el jugador. En la carretera y la ciudad cuenta como el valle. */
+  get #region(): RegionId { return regionAt(this.player.position.x, this.player.position.z); }
+  get #farm(): FarmScene { return this.#farms[this.#region]; }
+  get #crew(): CrewScene { return this.#crews[this.#region]; }
+  #farmOf(siteId: string): FarmScene { return this.#farms[pondIn(this.sim.snapshot(), siteId)?.region ?? "valley"]; }
   get crewScene(): CrewScene { return this.#crew; }
   get fleet(): Fleet { return this.#fleet; }
-  deckOf(siteId: string): ReturnType<FarmScene["deckOf"]> { return this.#farm.deckOf(siteId); }
+  deckOf(siteId: string): ReturnType<FarmScene["deckOf"]> { return this.#farmOf(siteId).deckOf(siteId); }
   get spots(): EastWorld["spots"] { return this.#east.spots; }
-  get buyerSpot(): FarmScene["buyerSpot"] { return this.#farm.buyerSpot; }
+  get buyerSpot(): typeof BUYER_SPOT { return BUYER_SPOT; }
   /** Lo que pasó en la granja mientras se dormía: se lee al despertar. */
   #news: Map<string, number> | null = null;
   readonly #crewNews: CrewLogEntry[] = [];
@@ -148,17 +172,20 @@ export class Game {
     this.#buildings = createBuildings(valley, this.#colliders, this.#lamps, this.#glow);
     this.#water = new Water(scene);
     this.#drops = new Droplets(scene);
-    this.#farm = new FarmScene(valley, terrain, this.#vegetation, this.#colliders, this.#drops);
+    scene.add(this.#sierraRoot);
+    createBuyerTruck(valley, this.#colliders);
+    this.#farms = { valley: new FarmScene(valley, VALLEY_FARM(terrain, this.#vegetation), this.#colliders, this.#drops), highlands: new FarmScene(this.#sierraRoot, SIERRA_FARM, this.#colliders, this.#drops) };
     this.#east = new EastWorld(scene, this.#colliders, this.#lamps, this.#glow);
+    this.#highlands = new SierraWorld(scene, this.#colliders, this.#lamps, this.#glow);
     this.#fleet = new Fleet(scene, this.#colliders, this.#east.spots.display);
-    this.#crew = new CrewScene(scene, valley, this.#colliders, this.#farm, this.#fleet);
+    this.#crews = { valley: new CrewScene(scene, valley, REGIONS.valley, this.#colliders, this.#farms.valley, this.#fleet), highlands: new CrewScene(scene, this.#sierraRoot, REGIONS.highlands, this.#colliders, this.#farms.highlands, this.#fleet) };
     this.#people = new People(scene, this.#colliders, this.#east.spots);
     this.#life = new Life(scene, this.#water, this.#drops, this.#buildings.boat);
     this.#hero = new Character({ shirt: PAL.shirt, trousers: PAL.jean, boots: PAL.leather, skin: PAL.skin, hair: PAL.hair, hat: PAL.straw, apron: null, bun: false, build: 1 }, true);
     this.#merchant = new Character({ shirt: PAL.teal, trousers: PAL.trunk, boots: PAL.leather, skin: new Color("#9c6644"), hair: new Color("#4a423d"), hat: null, apron: PAL.cream, bun: true, build: 1.14 }, false);
     this.#buyer = new Character({ shirt: PAL.cream, trousers: PAL.leather, boots: PAL.trunk, skin: new Color("#8f5d3e"), hair: new Color("#5a534d"), hat: PAL.wood, apron: null, bun: false, build: 1.12 }, false);
     scene.add(this.#hero.root, this.#merchant.root, this.#buyer.root, this.#fill);
-    const b = this.#farm.buyerSpot;
+    const b = BUYER_SPOT;
     this.#buyer.root.position.set(b.x, groundHeight(b.x, b.z), b.z);
     this.#buyer.root.rotation.y = b.yaw;
     this.#colliders.addCircle(b.x, b.z, 0.3);
@@ -169,7 +196,7 @@ export class Game {
 
     this.player = new Player(this.#hero, this.#colliders);
     this.rig = new CameraRig(camera, this.#colliders);
-    this.fishing = new FishingView(scene, this.#hero, this.#water, this.#drops, this.#colliders);
+    this.fishing = new FishingView(scene, this.#hero, (x, z) => (inSierra(x, z) ? this.#lagoon : this.#lake), this.#drops, this.#colliders);
     this.#input = new Input(canvas);
     this.#host = {
       sim: () => this.sim, thumbnails: renderThumbnails(renderer), settings: () => this.#settings, persistent: this.#storage.persistent,
@@ -177,11 +204,12 @@ export class Game {
       resolveCatch: (keep) => { this.#resolveCatch(keep); }, sound: (name) => { this.#audio[name](); }, farmSound: (name) => { this.#audio[name](); },
       feed: (siteId, kg) => { this.#closePanel(); this.#startToss(siteId, kg); },
       stock: (siteId) => { this.#stock(siteId); },
-      harvest: (siteId, share) => { this.#closePanel(); this.#do(this.sim.dispatch("farm.harvest", { siteId, share })); },
-      poured: (siteId) => { this.#closePanel(); this.#audio.pour(); this.#farm.pour(siteId); },
-      vehicleNear: () => this.#vehicleNear(), shedNear: (id) => { const p = this.#fleet.position(id); return p !== null && Math.hypot(p.x - SHED.x, p.z - SHED.z) < 14; },
+      harvest: (siteId, share, live) => { this.#closePanel(); this.#do(this.sim.dispatch("farm.harvest", { siteId, share, live })); },
+      poured: (siteId) => { this.#closePanel(); this.#audio.pour(); this.#farmOf(siteId).pour(siteId); },
+      vehicleNear: () => this.#vehicleNear(), shedNear: (id) => { const p = this.#fleet.position(id); if (p === null) return false; const shed = this.#farms[regionAt(p.x, p.z)].place.shed; return Math.hypot(p.x - shed.x, p.z - shed.z) < 16; },
+      region: () => this.#region,
       playerAt: () => this.#here(), delivery: () => { this.#fleet.sync(this.sim.snapshot().travel); const d = this.#east.spots.delivery; return this.#fleet.nearest(d.x, d.z, 1.2) === null ? d : { ...d, x: d.x - 4.4 }; },
-      tow: (id) => { void this.#tow(id); },
+      tow: (id, to) => { void this.#tow(id, to); }, capitalTrip: (id, shares) => { void this.#capitalTrip(id, shares); },
       portrait: portraitStudio(renderer), showWorker: (id, inPerson) => { this.#panels.showWorker(id, inPerson); }, showCrew: () => { this.#panels.show("notebook", "crew"); },
     };
     this.#panels = new Panels(this.#host);
@@ -248,11 +276,12 @@ export class Game {
     this.rig.snap(this.player.position, 1.45);
   }
 
-  #respawn(): void {
+  #respawn(region: RegionId = "valley"): void {
+    const at = region === "valley" ? SPAWN : CABIN_SPAWN;
     this.#riding = null;
     this.fishing.reset();
-    this.player.place(SPAWN.x, SPAWN.z, SPAWN.facing);
-    this.rig.yaw = SPAWN.facing;
+    this.player.place(at.x, at.z, at.facing);
+    this.rig.yaw = at.facing;
     this.rig.pitch = 0.16;
     this.rig.snap(this.player.position, 1.45);
   }
@@ -302,12 +331,12 @@ export class Game {
     sim.on("crew.report", (entry) => {
       if (this.#news) { this.#crewNews.push(entry); return; }
       if (isLoud(entry.kind)) this.#hud.queue(crewLine(entry, (id) => this.#siteName(id)));
-      if (entry.kind === "harvested" && entry.siteId) { this.#farm.pour(entry.siteId); audio.distantSplash(14, 0); }
+      if (entry.kind === "harvested" && entry.siteId) { this.#farmOf(entry.siteId).pour(entry.siteId); if ((entry.region ?? "valley") === this.#region) audio.distantSplash(14, 0); }
     });
     sim.on("crew.quit", ({ name }) => { this.#tell(`${name} renunció: no estaba a gusto con su paga`); });
     sim.on("farm.built", ({ siteId }) => { this.#tell(`El ${this.#siteName(siteId).toLowerCase()} ya tiene agua`); });
     sim.on("farm.deaths", ({ siteId, count, cause }) => {
-      const pond = sim.snapshot().farm.ponds.find((p) => p.siteId === siteId), id = pond?.phase === "ready" ? pond.lot?.speciesId : undefined, key = `${id ?? ""}|${cause}|${this.#siteName(siteId)}`;
+      const pond = pondIn(sim.snapshot(), siteId), id = pond?.phase === "ready" ? pond.lot?.speciesId : undefined, key = `${id ?? ""}|${cause}|${this.#siteName(siteId)}`;
       if (this.#news) this.#news.set(key, (this.#news.get(key) ?? 0) + count);
       else this.#hud.queue(this.#deathLine(key, count));
     });
@@ -318,7 +347,7 @@ export class Game {
     sim.on("farm.fryLost", () => { this.#tell("Los alevines de la bolsa se quedaron sin oxígeno"); });
     sim.on("farm.creditPaid", ({ cents }) => { this.#hud.queue(`Pagaste ${money(cents)} a la cooperativa`); });
     sim.on("farm.harvested", ({ siteId, speciesId, count, kg, fry }) => {
-      audio.splash(1); audio.bag(); this.#farm.pour(siteId);
+      audio.splash(1); audio.bag(); this.#farmOf(siteId).pour(siteId);
       this.#hud.queue(`Cosechaste ${count} ${plural(speciesId, count)}, ${kg.toFixed(1)} kg en hielo junto a la bodega`);
       if (fry > 0) this.#hud.queue(`En la red salieron ${fry} crías: puedes sembrarlas otra vez`);
       void this.#save();
@@ -332,19 +361,26 @@ export class Game {
     sim.on("stall.closed", ({ kg, netCents }) => { this.#tell(kg > 0.05 ? `El puesto vendió ${kg.toFixed(1)} kg y te deja ${netCents < 0 ? "−" : ""}${money(Math.abs(netCents))}` : "El puesto no vendió nada hoy"); });
     sim.on("upgrade.ready", ({ upgradeId }) => { this.#tell(`Ya está listo tu ${(market.upgrades.find((u) => u.id === upgradeId)?.name ?? "").toLowerCase()}`); });
     sim.on("vehicle.stalled", () => { this.#stalled = STALL_SECONDS; audio.stall(); this.#hud.notify("Se apagó el motor. Necesita servicio en el taller", 2.6); });
-    sim.on("vehicle.empty", ({ vehicleId }) => { audio.stall(); this.#hud.notify(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} se quedó sin combustible. Empújala despacio o pide la grúa en la libreta`, 4); });
-    sim.on("vehicle.worn", ({ vehicleId }) => { this.#hud.queue(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} ya falla: llévala al taller de San Jacinto`); });
-    sim.on("vehicle.bought", ({ vehicleId }) => { this.#hud.queue(`La ${defOf(vehicleId)?.name.toLowerCase() ?? ""} ya es tuya. Te espera frente a la agencia`); void this.#save(); });
+    sim.on("vehicle.empty", ({ vehicleId }) => { audio.stall(); this.#hud.notify(`${capital(theVehicle(vehicleId))} se quedó sin combustible. Avanza despacio o pide la grúa en la libreta`, 4); });
+    sim.on("vehicle.worn", ({ vehicleId }) => { this.#hud.queue(`${capital(theVehicle(vehicleId))} ya falla: ${gender(vehicleId, "llévalo", "llévala")} al taller de San Jacinto`); });
+    sim.on("vehicle.bought", ({ vehicleId }) => { this.#hud.queue(`${capital(theVehicle(vehicleId))} ya es ${gender(vehicleId, "tuyo", "tuya")}. Te espera frente a la agencia`); void this.#save(); });
+    sim.on("farm.stream", ({ dry, days }) => { if (sim.snapshot().commerce.company.highlands) this.#tell(dry ? `El arroyo de la sierra bajó mucho. Durará unos ${days} días: reparte bien el agua entre los canales` : "El arroyo de la sierra volvió a su nivel"); });
+    sim.on("plant.done", ({ region, speciesId, form, kg }) => { this.#tell(`${goodsName(speciesId, form)}: ${Math.round(kg)} kg listos ${region === "valley" ? "en la bodega" : "en la sierra"}`); });
+    sim.on("company.level", ({ level }) => { this.#audio.caught(true); this.#hud.queue(`Ya eres: ${company.levels[level]?.name ?? ""}`); void this.#save(); });
+    sim.on("company.audit", ({ passed, fault, siteId, lost }) => { this.#tell(passed ? "Pasaste la inspección del Sello Agua Limpia" : `La inspección encontró ${fault === "sick" ? "peces enfermos" : fault === "dirty" ? "agua sucia" : "demasiados peces"}${siteId ? ` en ${this.#siteName(siteId).toLowerCase()}` : ""}${lost ? " y perdiste el sello" : ". A la segunda se pierde el sello"}`); });
+    sim.on("company.tax", ({ cents }) => { this.#tell(`Pagaste ${money(cents)} de impuestos de la estación`); });
+    sim.on("company.loanPaid", () => { this.#tell("Terminaste de pagar tu préstamo"); });
+    sim.on("company.loanLate", ({ feeCents }) => { this.#tell(`No alcanzó para el abono del préstamo: te cobraron ${money(feeCents)} de recargo`); });
     sim.on("weather.changed", ({ weather }) => { if (this.mode === "play") this.#hud.notify({ clear: "Se despeja el cielo", cloudy: "Se nubla", rain: "Empieza a llover", storm: "Viene tormenta", fog: "Baja la niebla" }[weather]); });
   }
 
   #wire(): void {
     const audio = this.#audio;
     this.#hero.onFootfall(() => { audio.footstep(this.player.surface(), this.#input.running); });
-    this.#farm.onSplash = (x, z, power) => { const dx = x - this.player.position.x, dz = z - this.player.position.z; audio.distantSplash(Math.hypot(dx, dz) + 26 * (1 - Math.min(1, power * 3)), clamp(-Math.sin(Math.atan2(dx, dz) - this.rig.yaw), -0.9, 0.9)); };
+    for (const id of REGION_IDS) this.#farms[id].onSplash = (x, z, power) => { const dx = x - this.player.position.x, dz = z - this.player.position.z; audio.distantSplash(Math.hypot(dx, dz) + 26 * (1 - Math.min(1, power * 3)), clamp(-Math.sin(Math.atan2(dx, dz) - this.rig.yaw), -0.9, 0.9)); };
     this.#life.onJump = (at) => { const d = at.clone().sub(this.player.position), side = Math.sin(Math.atan2(d.x, d.z) - this.rig.yaw); audio.distantSplash(d.length(), clamp(-side, -0.9, 0.9)); };
     this.fishing.onSplashdown = (distanceM, depthM) => {
-      const result = this.sim.dispatch("fishing.cast", { distanceM, depthM });
+      const result = this.sim.dispatch("fishing.cast", { distanceM, depthM, region: this.#region });
       if (!result.ok) this.#hud.notify(OPEN_ERRORS[result.error] ?? "Ahora no se puede lanzar");
       return result.ok;
     };
@@ -409,9 +445,9 @@ export class Game {
   /** En las tiendas cuenta el que más carga; en la gasolinera y el taller, el que tiene motor. */
   #vehicleNear(): VehicleView | null {
     if (this.#riding !== null) return this.#vehicle(this.#riding);
-    const { x, z } = this.player.position, motor = this.#shop === "fuel" || this.#shop === "dealer", reach = this.#shop === "dealer" ? 26 : 16;
+    const { x, z } = this.player.position, motor = this.#shop === "fuel" || this.#shop === "dealer" || this.#shop === "capital", reach = this.#shop === "dealer" ? 26 : 16;
     const near = this.sim.snapshot().travel.vehicles.filter((v) => { const p = this.#fleet.position(v.id); return p !== null && Math.hypot(p.x - x, p.z - z) < reach; });
-    return near.sort((a, b) => (motor ? Number(b.tankL > 0) - Number(a.tankL > 0) || Math.hypot((this.#fleet.position(a.id)?.x ?? 0) - x, (this.#fleet.position(a.id)?.z ?? 0) - z) - Math.hypot((this.#fleet.position(b.id)?.x ?? 0) - x, (this.#fleet.position(b.id)?.z ?? 0) - z) : b.capacityKg - a.capacityKg))[0] ?? null;
+    return near.sort((a, b) => (motor ? Number(b.tankL > 0) - Number(a.tankL > 0) || Number(this.#shop === "capital" && b.longHaul) - Number(this.#shop === "capital" && a.longHaul) || Math.hypot((this.#fleet.position(a.id)?.x ?? 0) - x, (this.#fleet.position(a.id)?.z ?? 0) - z) - Math.hypot((this.#fleet.position(b.id)?.x ?? 0) - x, (this.#fleet.position(b.id)?.z ?? 0) - z) : b.capacityKg - a.capacityKg))[0] ?? null;
   }
 
   #board(id: string): void {
@@ -426,6 +462,7 @@ export class Game {
   #mount(id: string, at: Place | null): void {
     const drive = this.#fleet.board(id);
     if (!drive) return;
+    this.#shop = null;
     if (at) { drive.place(at.x, at.z, at.yaw); this.rig.yaw = at.yaw; }
     this.#riding = id;
     this.#stalled = 0;
@@ -487,32 +524,52 @@ export class Game {
     void this.#save();
   }
 
-  #bus(to: "city" | "valley"): void {
+  #bus(to: "city" | RegionId): void {
     const { moneyCents, date } = this.sim.snapshot(), [from, until] = city.bus.hours;
     if (date.hour < from || date.hour >= until) { this.#audio.refuse(); this.#hud.notify(`El autobús pasa de ${from}:00 a ${until}:00`); return; }
     if (moneyCents < city.bus.price * 100) { this.#audio.refuse(); this.#hud.notify("No te alcanza para el pasaje"); return; }
     void this.#fade(() => {
       if (!this.#do(this.sim.dispatch("travel.bus", { to }))) return;
       const { bus } = this.#east.spots;
-      this.#stand(to === "city" ? { x: bus.x + 2.6, z: bus.z + 1.5, yaw: 1.4 } : { x: VALLEY_STOP.x, z: VALLEY_STOP.z - 1.6, yaw: -Math.PI / 2 });
+      this.#stand(to === "city" ? { x: bus.x + 2.6, z: bus.z + 1.5, yaw: 1.4 } : to === "highlands" ? { x: SIERRA_STOP.x - 2, z: SIERRA_STOP.z + 0.6, yaw: -0.4 } : { x: VALLEY_STOP.x, z: VALLEY_STOP.z - 1.6, yaw: -Math.PI / 2 });
       this.#sky.snap(this.sim.snapshot().weather);
-    }, to === "city" ? `Camino a ${city.name}` : "De vuelta al valle");
+    }, to === "city" ? `Camino a ${city.name}` : to === "highlands" ? "Subiendo a La Sierra" : "De vuelta al valle");
   }
 
-  async #tow(id: string): Promise<void> {
+  /** A dónde lleva el autobús desde cada parada: la primera con E, la otra con F. */
+  #busStop(): readonly ("city" | RegionId)[] | null {
+    return this.#near(this.#east.spots.bus, 3) ? ["valley", "highlands"] : this.#near(VALLEY_STOP, 2.3) ? ["city", "highlands"] : this.#near(SIERRA_STOP, 2.6) ? ["city", "valley"] : null;
+  }
+
+  /** Cinco horas de carretera: ida, venta y regreso. */
+  async #capitalTrip(id: string, shares: Readonly<Record<string, number>>): Promise<void> {
+    this.#panels.hide();
+    this.#reportTravel(true);
+    const before = this.sim.snapshot();
+    let line = "";
+    await this.#fade(() => {
+      if (!this.#do(this.sim.dispatch("travel.capital", { vehicleId: id, shares }))) return;
+      const { moneyCents, date } = this.sim.snapshot(), gain = moneyCents - before.moneyCents;
+      line = `Volviste de la capital a las ${date.hour}:${String(date.minute).padStart(2, "0")}, con ${money(Math.abs(gain))} ${gain >= 0 ? "más" : "menos"}`;
+      this.#sky.snap(this.sim.snapshot().weather);
+    }, "Camino a la capital");
+    if (line) this.#hud.queue(line);
+  }
+
+  async #tow(id: string, to: RegionId): Promise<void> {
     this.#panels.hide();
     const riding = this.#riding === id;
     this.#reportTravel(true);
     await this.#fade(() => {
-      if (!this.#do(this.sim.dispatch("vehicle.tow", { vehicleId: id }))) return;
-      if (riding) { this.#riding = null; this.#respawn(); }
+      if (!this.#do(this.sim.dispatch("vehicle.tow", { vehicleId: id, to }))) return;
+      if (riding) { this.#riding = null; this.#respawn(to); }
       this.#fleet.sync(this.sim.snapshot().travel);
     }, "La grúa va en camino");
   }
 
   // ---------- Granja ----------
 
-  #siteName(siteId: string): string { return this.sim.snapshot().farm.ponds.find((p) => p.siteId === siteId)?.name ?? siteId; }
+  #siteName(siteId: string): string { return pondIn(this.sim.snapshot(), siteId)?.name ?? siteId; }
   #deathLine(key: string, count: number): string {
     const [id = "", cause = "natural", place = ""] = key.split("|");
     return `${count === 1 ? "Murió" : "Murieron"} ${count} ${id ? plural(id, count) : count === 1 ? "pez" : "peces"} ${CAUSES[cause as DeathCause]} en el ${place.toLowerCase()}`;
@@ -534,7 +591,7 @@ export class Game {
     this.#closePanel();
     if (hands?.kind !== "fry" || !this.#do(this.sim.dispatch("farm.stock", { siteId }))) return;
     this.#audio.pour();
-    this.#farm.pour(siteId);
+    this.#farmOf(siteId).pour(siteId);
     this.#hud.notify(`Soltaste ${hands.count} ${plural(hands.speciesId, hands.count)}`);
     void this.#save();
   }
@@ -543,11 +600,11 @@ export class Game {
 
   /** Ración recomendada sin abrir la hoja del estanque. */
   #quickFeed(s: GameSnapshot): void {
-    const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), pond = s.farm.ponds.find((p) => p.siteId === siteId);
+    const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), { storeKg, ponds } = farmIn(s, this.#region), pond = ponds.find((p) => p.siteId === siteId);
     if (this.fishing.busy || this.#toss || pond?.phase !== "ready" || !pond.lot) return;
-    const kg = Math.min(pond.lot.roomKg, pond.lot.dailyKg, s.farm.storeKg);
+    const kg = Math.min(pond.lot.roomKg, pond.lot.dailyKg, storeKg);
     if (s.farm.hands) this.#hud.notify("Tienes las manos ocupadas");
-    else if (s.farm.storeKg <= 0.01) { this.#audio.refuse(); this.#hud.notify("No queda alimento en la bodega"); }
+    else if (storeKg <= 0.01) { this.#audio.refuse(); this.#hud.notify("No queda alimento en la bodega"); }
     else if (pond.lot.roomKg < pond.lot.dailyKg * 0.12) this.#hud.notify("Ya comieron. Si sirves más, se pudre en el agua");
     else this.#startToss(pond.siteId, kg);
   }
@@ -556,10 +613,10 @@ export class Game {
     const toss = this.#toss;
     if (!toss) return;
     toss.time += dt;
-    const target = this.#farm.center(toss.siteId);
+    const target = this.#farm.aim(toss.siteId, this.player.position);
     if (target) this.player.turnTo(Math.atan2(target.x - this.player.position.x, target.z - this.player.position.z), dt, 9);
     if (toss.time > (toss.thrown + TOSS_RELEASE) * TOSS_SECONDS && toss.thrown < HANDFULS) {
-      if (this.#do(this.sim.dispatch("farm.feed", { siteId: toss.siteId, kg: Math.min(toss.kg / HANDFULS, this.sim.snapshot().farm.storeKg) }))) { this.#farm.toss(toss.siteId, this.#hero.handPosition()); this.#audio.pellets(); }
+      if (this.#do(this.sim.dispatch("farm.feed", { siteId: toss.siteId, kg: Math.min(toss.kg / HANDFULS, farmIn(this.sim.snapshot(), this.#region).storeKg) }))) { this.#farm.toss(toss.siteId, this.#hero.handPosition()); this.#audio.pellets(); }
       toss.thrown++;
     }
     if (toss.time > HANDFULS * TOSS_SECONDS) this.#toss = null;
@@ -588,7 +645,11 @@ export class Game {
     switch (action) {
       case "menu": this.#openPanel("menu"); break;
       case "notebook": this.#openPanel("notebook"); break;
-      case "feed": if (this.#riding === null) this.#quickFeed(s); else if (this.#atPump()) this.#openShop("fuel"); break;
+      case "feed": {
+        const stop = this.#riding === null ? this.#busStop() : null;
+        if (stop?.[1]) this.#bus(stop[1]); else if (this.#riding === null) this.#quickFeed(s); else if (this.#atPump()) this.#openShop("fuel"); else if (this.#atRoadEnd()) this.#openShop("capital");
+        break;
+      }
       case "horn": if (this.#riding !== null) this.#audio.horn(this.#riding); break;
       case "cargo": { const id = this.#riding ?? this.#reachVehicle(2.4); if (id !== null) this.#openCargo(id); break; }
       case "cancel": if (s.farm.hands) this.#dropHands(s); else if (this.fishing.busy && !this.fishing.casting) { this.sim.dispatch("fishing.cancel", {}); this.fishing.reset(); } break;
@@ -604,36 +665,43 @@ export class Game {
 
   #shopOpen(s: GameSnapshot, shop: ShopId): boolean {
     const range = shop === "market" ? market.stall.hours : market.buyers.find((b) => b.id === BUYER_AT[shop])?.hours;
-    return shop === "fuel" ? s.travel.fuelOpen : range ? s.date.hour >= range[0] && s.date.hour < range[1] : s.travel.cityOpen;
+    return shop === "capital" ? true : shop === "fuel" ? s.travel.fuelOpen : range ? s.date.hour >= range[0] && s.date.hour < range[1] : s.travel.cityOpen;
   }
   #atPump(): boolean { const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding); return drive !== null && Math.abs(drive.speed) < 1 && this.#near(this.#east.spots.shops.fuel, this.#east.spots.shops.fuel.reach + 2.6); }
+  /** Detenido con un vehículo bajo el letrero de la capital. */
+  #atRoadEnd(): boolean { const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding), spot = this.#east.spots.shops.capital; return drive !== null && Math.abs(drive.speed) < 1 && this.#near(spot, spot.reach + 1.5); }
   #reachVehicle(reach: number): string | null { return this.#fleet.nearest(this.player.position.x, this.player.position.z, reach); }
-  #shopNear(): ShopId | null { return this.player.position.x < 600 ? null : (Object.keys(this.#east.spots.shops) as ShopId[]).find((id) => this.#near(this.#east.spots.shops[id], this.#east.spots.shops[id].reach)) ?? null; }
+  #shopNear(): ShopId | null { return this.#zone !== "city" && this.#zone !== "sierra" ? null : (Object.keys(this.#east.spots.shops) as ShopId[]).find((id) => this.#near(this.#east.spots.shops[id], this.#east.spots.shops[id].reach)) ?? null; }
 
   #interact(s: GameSnapshot): void {
     if (this.fishing.busy || this.#toss) return;
     if (this.#riding !== null) { this.#leave(); return; }
     const beside = this.#reachVehicle(1.2), shop = this.#shopNear();
-    if (beside !== null && (shop === null || shop === "fuel")) {
+    if (beside !== null && (shop === null || shop === "fuel" || shop === "capital")) {
       if (!s.farm.hands) this.#board(beside);
       else if (this.sim.dispatch("cargo.stow", { vehicleId: beside }).ok) { this.#audio.thud(); this.#hud.notify("Subiste la carga"); void this.#save(); }
       else { this.#audio.refuse(); this.#hud.notify("No cabe: ya va llena"); }
       return;
     }
     if (shop !== null) { this.#openShop(shop); return; }
-    if (this.#near(this.#east.spots.bus, 3)) { this.#bus("valley"); return; }
-    if (this.#near(VALLEY_STOP, 2.3)) { this.#bus("city"); return; }
+    const stop = this.#busStop();
+    if (stop?.[0]) { this.#bus(stop[0]); return; }
     if (this.#near(this.#buildings.counterPoint, 2.1)) { if (s.standOpen) this.#openPanel("shop"); else { this.#audio.refuse(); this.#hud.notify("Doña Meche abre a las 6:00"); } }
-    else if (this.#near(this.#buildings.doorPoint, 1.7)) void this.#sleep();
-    else if (this.#near(this.#crew.boardPoint, 1.7)) this.#openPanel("board");
+    else if (this.#near(this.#buildings.doorPoint, 1.7)) void this.#sleep("valley");
+    else if (this.#near(CABIN_DOOR, 1.7)) { if (s.commerce.company.highlands) void this.#sleep("highlands"); else { this.#audio.refuse(); this.#hud.notify("La cabaña viene con la concesión de agua, que se tramita en la caja popular", 3.2); } }
+    else if (this.#near(this.#crew.boardPoint, 1.7)) { if (this.#region === "valley" || s.commerce.company.highlands) this.#openPanel("board"); else this.#hud.notify("El tablón está vacío"); }
     else if (this.#workerNear() !== null) { this.#setMode("panel"); this.#panels.showWorker(this.#workerNear() ?? "", true); }
     else if (this.#near(this.#farm.shedPoint, 1.9)) this.#useShed(s);
-    else if (s.buyerHere && this.#near(this.#farm.buyerSpot, 2.3)) this.#openPanel("buyer");
+    else if (s.buyerHere && this.#near(BUYER_SPOT, 2.3)) this.#openPanel("buyer");
+    else if (this.#plantNear(s)) { this.#setMode("panel"); this.#panels.showPlant(this.#region); }
     else {
       const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw);
       if (siteId !== null) { this.#setMode("panel"); this.#panels.showPond(siteId); }
     }
   }
+
+  /** Está frente a la sala de proceso ya terminada de esta granja. */
+  #plantNear(s: GameSnapshot): boolean { const id = PLANT_OF[this.#region], at = this.#farm.upgradePoint(id); return at !== null && this.#near(at, 2) && s.commerce.upgrades.some((u) => u.id === id && u.ready); }
 
   /** Con quién se puede hablar: alguien del equipo, cerca y enfrente. */
   #workerNear(): string | null {
@@ -644,7 +712,7 @@ export class Game {
   }
 
   #useShed(s: GameSnapshot): void {
-    if (s.farm.hands?.kind === "feed") { if (this.sim.dispatch("farm.deposit", {}).ok) { this.#audio.thud(); this.#hud.notify(`Bodega: ${Math.round(s.farm.storeKg + s.farm.hands.kg)} kg de alimento`); void this.#save(); } else { this.#audio.refuse(); this.#hud.notify("La bodega está llena"); } }
+    if (s.farm.hands?.kind === "feed") { if (this.sim.dispatch("farm.deposit", { region: this.#region }).ok) { this.#audio.thud(); this.#hud.notify(`Bodega: ${Math.round(farmIn(s, this.#region).storeKg + s.farm.hands.kg)} kg de alimento`); void this.#save(); } else { this.#audio.refuse(); this.#hud.notify("La bodega está llena"); } }
     else this.#openPanel("notebook", "ponds");
   }
 
@@ -656,7 +724,7 @@ export class Game {
     if (this.sim.dispatch("farm.dropHands", {}).ok) this.#audio.thud();
   }
 
-  async #sleep(): Promise<void> {
+  async #sleep(where: RegionId): Promise<void> {
     this.#setMode("sleep");
     this.#veil.textContent = "";
     this.#veil.classList.add("on");
@@ -672,7 +740,7 @@ export class Game {
     this.#veil.replaceChildren(h("div", {}, `Día ${s.date.day + 1}`, ...lines.map((line) => h("p", {}, `${line}.`))));
     void this.#save();
     await new Promise((r) => setTimeout(r, 1300 + Math.min(5, lines.length) * 1100));
-    this.#respawn();
+    this.#respawn(where);
     this.#veil.classList.remove("on");
     this.#setMode("play");
   }
@@ -711,7 +779,7 @@ export class Game {
     if (this.mode === "title") return;
     const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding);
     this.#hud.drive(drive ? this.#vehicle(this.#riding) : null, drive?.kmh ?? 0);
-    this.#hud.update(s, currentGoal(s), this.mode === "play" ? this.#hints(s) : [], this.fishing.aiming ? this.fishing.charge : null);
+    this.#hud.update(s, this.#region === "highlands" ? s.sierra.airTempC : s.airTempC, currentGoal(s), this.mode === "play" ? this.#hints(s) : [], this.fishing.aiming ? this.fishing.charge : null);
   }
 
   #syncGear(s: GameSnapshot): void {
@@ -770,8 +838,8 @@ export class Game {
   #framing(s: GameSnapshot): Framing {
     const drive = this.#riding === null ? null : this.#fleet.drive(this.#riding);
     if (drive) {
-      const large = this.#riding === "pickup", v = Math.abs(drive.speed), back = drive.speed < -0.6;
-      return { target: this.player.position, interest: null, distance: (large ? 7.2 : 5.2) + v * 0.05, height: large ? 1.9 : 1.5, fov: 51 + Math.min(15, v * 0.75), shoulder: 0, forced: null, follow: { yaw: drive.yaw, pitch: 0.17 - drive.pitch * 0.55, rate: back ? 0 : Math.min(3.4, 0.4 + v * 0.35) } };
+      const truck = isTruck(this.#riding ?? ""), large = truck || this.#riding === "pickup", v = Math.abs(drive.speed), back = drive.speed < -0.6;
+      return { target: this.player.position, interest: null, distance: (truck ? 11 : large ? 7.2 : 5.2) + v * 0.05, height: truck ? 3 : large ? 1.9 : 1.5, fov: 51 + Math.min(15, v * 0.75), shoulder: 0, forced: null, follow: { yaw: drive.yaw, pitch: 0.17 - drive.pitch * 0.55, rate: back ? 0 : Math.min(3.4, 0.4 + v * 0.35) } };
     }
     const target = this.player.position, onLine = s.fishing.phase !== "idle" || this.fishing.casting;
     if (this.mode === "catch") return { target, interest: null, distance: 2.1 + Math.min(1, this.fishing.catchLength), height: 1.08, fov: 42, shoulder: 0.72, forced: { yaw: this.player.facing + Math.PI - 0.12, pitch: 0.05 } };
@@ -786,8 +854,15 @@ export class Game {
     this.#vegetation.wind.value = time;
     this.#vegetation.windStrength.value = sky.wind * 1.6;
     this.#water.update(time, sky, sky.wind, sky.rain);
-    this.#farm.update(dt, time, s.farm, s.commerce, sky, position);
+    const sierra = camera.position.x > 200 && camera.position.z > 150;
+    this.#sierraRoot.visible = Math.hypot(camera.position.x - REGIONS.highlands.center.x, camera.position.z - REGIONS.highlands.center.z) < FARM_IN_SIGHT;
+    // La granja que no se ve solo se pone al día de vez en cuando
+    this.#farRefresh -= dt;
+    const refresh = this.#farRefresh <= 0;
+    if (refresh) this.#farRefresh = FAR_REFRESH_SECONDS;
+    for (const id of REGION_IDS) if (refresh || (id === "valley" ? !sierra && camera.position.x < VALLEY_IN_SIGHT : this.#sierraRoot.visible)) this.#farms[id].update(dt, time, farmIn(s, id), s.commerce.upgrades, coldIn(s, id), sky, position);
     this.#east.update(time, sky, camera.position, s.commerce.stall);
+    this.#highlands.update(time, sky, camera.position, clamp(s.sierra.farm.streamLps / 21, 0, 1));
     this.#drops.update(dt, sky.ambient);
     this.#fill.position.copy(camera.position).setY(camera.position.y + 0.5);
     this.#fill.intensity = MathUtils.damp(this.#fill.intensity, this.mode === "catch" ? 5 : 0, 5, dt);
@@ -796,20 +871,20 @@ export class Game {
     this.#glow.emissiveIntensity = lit * 1.7;
     this.#lamps.update(dt, position, lit);
     this.#dark = lit;
-    this.#crew.update(this.mode === "play" || this.mode === "catch" || this.mode === "title" ? dt : 0, s, position, camera.position);
+    for (const id of REGION_IDS) this.#crews[id].update(this.mode === "play" || this.mode === "catch" || this.mode === "title" ? dt : 0, s, crewIn(s, id), position, camera.position);
     this.#fleet.update(this.mode === "play" ? dt : 0, camera.position, lit);
     const riding = this.#riding === null ? null : this.#fleet.drive(this.#riding);
     this.#people.update(dt, position, camera.position, Math.abs(riding?.speed ?? 0), (shop) => this.#shopOpen(s, shop), sky.night);
-    this.#valley.visible = camera.position.x < VALLEY_IN_SIGHT;
+    this.#valley.visible = camera.position.x < VALLEY_IN_SIGHT && camera.position.z < 170;
     this.#water.mirrors = camera.position.x < LAKE_IN_SIGHT;
-    const zone = zoneAt(position.x);
-    if (zone !== this.#zone) { const arrived = zone === "city" || (zone === "valley" && this.#zone === "road"); this.#zone = zone; if (zone === "city") this.sim.dispatch("world.place", { at: this.#here(), inCity: true }); if (arrived && this.mode === "play") this.#hud.notify(zone === "city" ? city.name : "El Valle", 2.6, true); }
+    const zone = zoneAt(position.x, position.z);
+    if (zone !== this.#zone) { const arrived = zone === "city" || zone === "sierra" || (zone === "valley" && this.#zone === "road"); this.#zone = zone; if (zone === "city") this.sim.dispatch("world.place", { at: this.#here(), inCity: true }); if (arrived && this.mode === "play") this.#hud.notify(zone === "city" ? city.name : REGION_NAME[zone === "sierra" ? "highlands" : "valley"], 2.6, true); }
     if (s.weather === "storm") {
       this.#thunder -= dt;
       if (this.#thunder < 0) { this.#thunder = 9 + Math.random() * 16; sky.flash(); this.#audio.thunder(0.5 + Math.random() * 2); }
     }
-    const nearWater = 1 - smoothstep(lakeShape(position.x, position.z), 0.95, 1.7);
-    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, motor: this.#farm.hum(s.farm, position), market: this.#shopOpen(s, "market") ? 1 - smoothstep(Math.hypot(position.x - this.#east.spots.stall.x, position.z - this.#east.spots.stall.z), 6, 30) : 0, city: s.travel.cityOpen ? smoothstep(position.x, 590, 650) : smoothstep(position.x, 590, 650) * 0.35 });
+    const nearWater = inSierra(position.x, position.z) ? Math.max(1 - smoothstep(lagoonShape(position.x, position.z), 0.95, 1.7), 0.8 * (1 - smoothstep(streamAt(position.x, position.z).d, 1, 14))) : 1 - smoothstep(lakeShape(position.x, position.z), 0.95, 1.7);
+    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, motor: this.#farm.hum(farmIn(s, this.#region), position), market: this.#shopOpen(s, "market") ? 1 - smoothstep(Math.hypot(position.x - this.#east.spots.stall.x, position.z - this.#east.spots.stall.z), 6, 30) : 0, city: s.travel.cityOpen ? smoothstep(position.x, 590, 650) : smoothstep(position.x, 590, 650) * 0.35 });
   }
 
   #hints(s: GameSnapshot): Hint[] {
@@ -822,22 +897,25 @@ export class Game {
     if (this.#riding !== null) {
       const v = this.#vehicle(this.#riding), drive = this.#fleet.drive(this.#riding), still = Math.abs(drive?.speed ?? 0) < 1.6;
       if (this.#atPump() && v && v.tankL > 0) return [{ key: "F", text: s.travel.fuelOpen ? "Cargar gasolina" : `La gasolinera abre a las ${city.fuelHours[0]}:00` }, { key: "E", text: "Bajar" }];
+      if (this.#atRoadEnd() && v) return [{ key: "F", text: v.longHaul ? "Salir a la capital" : "A la capital solo llegan los camiones" }, { key: "E", text: "Bajar" }];
       return still ? [{ key: "W", text: "Avanzar" }, { key: "E", text: "Bajar" }, { key: "C", text: "Carga" }] : [];
     }
     const { hands } = s.farm, shop = this.#shopNear(), beside = this.#reachVehicle(1.2);
-    if (beside !== null && (shop === null || shop === "fuel")) { const name = defOf(beside)?.name.toLowerCase() ?? ""; return hands ? [{ key: "E", text: `Subir a la ${name} lo que cargas` }, { key: "C", text: "Ver la carga" }] : [{ key: "E", text: beside === "bicycle" ? "Montar la bicicleta" : `Manejar la ${name}` }, { key: "C", text: "Ver la carga" }]; }
+    if (beside !== null && (shop === null || shop === "fuel" || shop === "capital")) { const name = theVehicle(beside); return hands ? [{ key: "E", text: `Subir ${name.replace(/^el /, "al ").replace(/^la /, "a la ")} lo que cargas` }, { key: "C", text: "Ver la carga" }] : [{ key: "E", text: beside === "bicycle" ? "Montar la bicicleta" : `Manejar ${name}` }, { key: "C", text: "Ver la carga" }]; }
     if (shop !== null) return [{ key: "E", text: SHOP_HINT[shop] }];
-    if (this.#near(this.#east.spots.bus, 3)) return [{ key: "E", text: `Autobús al valle, $${city.bus.price}` }];
-    if (this.#near(VALLEY_STOP, 2.3)) return [{ key: "E", text: `Autobús a ${city.name}, $${city.bus.price}` }];
+    const stop = this.#busStop();
+    if (stop) return stop.map((to, i) => ({ key: i === 0 ? "E" : "F", text: `Autobús a ${to === "city" ? city.name : REGION_NAME[to]}, $${city.bus.price}` }));
     if (hands && this.#near(this.#buildings.counterPoint, 2.1) && !s.standOpen) return [];
     if (this.#near(this.#buildings.counterPoint, 2.1)) return [{ key: "E", text: s.standOpen ? "Hablar con doña Meche" : "El puesto abre a las 6:00" }];
     if (this.#near(this.#buildings.doorPoint, 1.7)) return [{ key: "E", text: "Dormir hasta las 6:00" }];
+    if (this.#near(CABIN_DOOR, 1.7)) return [{ key: "E", text: s.commerce.company.highlands ? "Dormir en la cabaña hasta las 6:00" : "Cabaña cerrada" }];
     if (this.#near(this.#crew.boardPoint, 1.7)) return [{ key: "E", text: s.crew.board.length > 0 ? "Ver quién busca trabajo" : "Tablón de avisos" }];
-    const mate = this.#workerNear(), worker = s.crew.workers.find((w) => w.id === mate);
+    const mate = this.#workerNear(), worker = allWorkers(s).find((w) => w.id === mate);
     if (worker) return [{ key: "E", text: worker.guided || worker.role === "manager" ? `Hablar con ${firstName(worker.name)}` : `Orientar a ${firstName(worker.name)}` }];
-    if (this.#near(this.#farm.shedPoint, 1.9)) return [{ key: "E", text: hands?.kind === "feed" ? "Dejar el costal en la bodega" : `Bodega: ${Math.round(s.farm.storeKg)} kg de alimento` }];
-    if (s.buyerHere && this.#near(this.#farm.buyerSpot, 2.3)) return [{ key: "E", text: "Hablar con don Chuy, que compra cosecha" }];
-    const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), pond = s.farm.ponds.find((p) => p.siteId === siteId);
+    if (this.#near(this.#farm.shedPoint, 1.9)) return [{ key: "E", text: hands?.kind === "feed" ? "Dejar el costal en la bodega" : `Bodega: ${Math.round(farmIn(s, this.#region).storeKg)} kg de alimento` }];
+    if (s.buyerHere && this.#near(BUYER_SPOT, 2.3)) return [{ key: "E", text: "Hablar con don Chuy, que compra cosecha" }];
+    if (this.#plantNear(s)) { const { batch } = farmIn(s, this.#region); return [{ key: "E", text: batch ? `${goodsName(batch.speciesId, batch.form)}: faltan ${Math.max(1, Math.ceil(batch.hoursLeft))} h` : this.#region === "valley" ? "Filetear cosecha" : "Ahumar trucha" }]; }
+    const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), pond = allPonds(s).find((p) => p.siteId === siteId);
     if (pond) return this.#pondHints(s, pond);
     if (hands) return [{ key: "Q", text: hands.kind === "feed" ? "Tirar el costal" : "Soltar la bolsa" }];
     if (this.#facesWater(s)) return [{ key: "Clic", text: "Mantén para lanzar la línea" }];
@@ -845,7 +923,7 @@ export class Game {
   }
 
   #pondHints(s: GameSnapshot, pond: GameSnapshot["farm"]["ponds"][number]): Hint[] {
-    if (pond.phase === "wild") return [{ key: "E", text: `Ver el ${pond.name.toLowerCase()}` }];
+    if (pond.phase === "wild") return [{ key: "E", text: `Ver ${theSite(pond.name)}` }];
     if (pond.phase === "building") return [{ key: "E", text: `En obra, faltan ${Math.max(1, Math.ceil(pond.hoursLeft))} h` }];
     const { lot } = pond, { hands } = s.farm;
     if (!lot) return [{ key: "E", text: hands?.kind === "fry" ? `Soltar ${hands.count} ${plural(hands.speciesId, hands.count)}` : `Revisar el ${pond.name.toLowerCase()}` }];
@@ -854,8 +932,8 @@ export class Game {
   }
 
   #facesWater(s: GameSnapshot): boolean {
-    const { x, z } = this.player.position, reach = this.#castMetres(s.gear.rodId) * 0.6;
-    return [4, reach].some((d) => lakeShape(x + Math.sin(this.rig.yaw) * d, z + Math.cos(this.rig.yaw) * d) < 0.95);
+    const { x, z } = this.player.position, reach = this.#castMetres(s.gear.rodId) * 0.6, shape = inSierra(x, z) ? lagoonShape : lakeShape;
+    return [4, reach].some((d) => shape(x + Math.sin(this.rig.yaw) * d, z + Math.cos(this.rig.yaw) * d) < 0.95);
   }
 
   render(): void { this.stage.render(this.#water); }

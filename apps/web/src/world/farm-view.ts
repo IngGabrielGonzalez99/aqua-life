@@ -1,18 +1,24 @@
 import { BoxGeometry, Group, InstancedMesh, MathUtils, Object3D, Vector3 } from "three";
 import type { Mesh, Object3D as Root } from "three";
 import { species } from "@aqua/content";
-import type { CommerceView, FarmView as FarmState, PondView } from "@aqua/sim";
+import type { RegionId } from "@aqua/content";
+import type { FarmView as FarmState, PondView, UpgradeView } from "@aqua/sim";
 import type { Droplets } from "../render/droplets.ts";
 import { matteMaterial, paint } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import type { Sky } from "../render/sky.ts";
+import { crateKind, kindOf } from "../vehicles/models.ts";
 import { fromLocal } from "./buildings.ts";
 import type { Colliders } from "./colliders.ts";
-import { aeratorModel, coldRoomModel, crateGeometry, deckModel, feederModel, sackGeometry, shedModel, shoreModel, siloModel, stakesModel, truckModel, worksModel } from "./farm-models.ts";
-import { COLD_ROOM, groundHeight, nearestSite, pondLevel, setDug, SHED, SILO, SITES, siteShape, TRUCK } from "./heightfield.ts";
+import { aeratorModel, coldRoomModel, crateGeometry, deckModel, feederModel, sackGeometry, shedModel, shoreModel, plantModel, siloModel, stakesModel, truckModel, worksModel } from "./farm-models.ts";
+import { CanalScene } from "./canal-scene.ts";
+import { CANAL_SITES, COLD_ROOM, groundHeight, nearestSite, PLANT, pondLevel, setDug, SHED, SILO, SITES, siteShape, TRUCK } from "./heightfield.ts";
 import type { Site } from "./heightfield.ts";
 import { PondFish } from "./pond-fish.ts";
 import { PondWater } from "./pond-water.ts";
+import { SIERRA_COLD, SIERRA_SHED, SMOKEHOUSE } from "./sierra-layout.ts";
+import { smokehouseModel } from "./sierra-models.ts";
+import type { SiteScene, Spot3 } from "./site-scene.ts";
 import type { Terrain } from "./terrain.ts";
 import { DETAIL_LAYER } from "./vegetation.ts";
 import type { Vegetation } from "./vegetation.ts";
@@ -20,7 +26,7 @@ import type { Vegetation } from "./vegetation.ts";
 const PELLETS = 90, SACKS = 12, CRATES = 18, CRATE_KG = 20, FILL_FROM = 0.72, FAR = 70;
 const { clamp, smoothstep } = MathUtils;
 /** Por dónde se llega a cada estanque: ahí van la tarima y el comedero. */
-const ACCESS: Readonly<Record<string, number>> = { site_old: 2.35, site_north: 2.25, site_east: 2.6, site_south: -2.2 };
+const ACCESS: Readonly<Record<string, number>> = { site_old: 2.35, site_north: 2.25, site_east: 2.6, site_south: -2.2, site_plain: -0.9 };
 
 /** La granja queda tierra adentro y no se refleja en el lago: no hace falta dibujarla dos veces. */
 const skipReflection = (object: Object3D): void => { object.traverse((o) => { o.layers.set(DETAIL_LAYER); }); };
@@ -28,7 +34,7 @@ const skipReflection = (object: Object3D): void => { object.traverse((o) => { o.
 interface Pellet { readonly at: Vector3; readonly velocity: Vector3; flying: boolean; readonly site: Site }
 
 /** Todo lo que un terreno muestra según su estado: estacas, obra, agua, peces y equipo. */
-class PondScene {
+class PondScene implements SiteScene {
   readonly site: Site;
   readonly level: number;
   readonly water: PondWater;
@@ -42,6 +48,8 @@ class PondScene {
   readonly #aerator = aeratorModel();
   readonly #feeder = feederModel();
   readonly #drops: Droplets;
+  readonly #terrain: Terrain;
+  readonly #vegetation: Vegetation;
   readonly feederAt: Vector3;
   #dug = -1;
   #fill = 0;
@@ -51,8 +59,8 @@ class PondScene {
   #pour = 0;
   #flooded = false;
 
-  constructor(scene: Root, site: Site, drops: Droplets) {
-    this.site = site; this.#drops = drops;
+  constructor(scene: Root, site: Site, drops: Droplets, terrain: Terrain, vegetation: Vegetation) {
+    this.site = site; this.#drops = drops; this.#terrain = terrain; this.#vegetation = vegetation;
     this.level = pondLevel(site);
     this.water = new PondWater(site);
     this.water.mesh.position.set(site.x, this.level, site.z);
@@ -80,7 +88,7 @@ class PondScene {
   }
 
   /** Esculpe el terreno si cambió la obra. Devuelve `true` cuando el suelo es otro. */
-  shape(view: PondView, terrain: Terrain, vegetation: Vegetation, colliders: Colliders): void {
+  shape(view: PondView, colliders: Colliders): void {
     const progress = view.phase === "wild" ? 0 : view.phase === "building" ? view.progress : 1, dug = Math.round(smoothstep(progress, 0, FILL_FROM) * 24) / 24;
     this.#fill = smoothstep(progress, FILL_FROM, 1);
     this.#stakes.visible = view.phase === "wild" || (view.phase === "building" && dug < 0.3);
@@ -89,8 +97,8 @@ class PondScene {
     if (dug !== this.#dug) {
       this.#dug = dug;
       setDug(this.site.id, dug);
-      terrain.reshape(this.site);
-      vegetation.clearSite(this.site.id, dug > 0);
+      this.#terrain.reshape(this.site);
+      this.#vegetation.clearSite(this.site.id, dug > 0);
     }
     const flooded = this.#fill > 0.2;
     if (flooded !== this.#flooded) { this.#flooded = flooded; colliders.setFlooded(this.site.id, flooded); }
@@ -136,20 +144,43 @@ class PondScene {
   onSplash: ((x: number, z: number, power: number) => void) | null = null;
 }
 
-/** Granja completa: estanques, bodega con lo que hay guardado, cajas de cosecha y la camioneta del acopiador. */
+interface Upgrade { readonly id: string; readonly model: () => Mesh; readonly at: Spot3; readonly halfX: number; readonly halfZ: number; readonly top: number; /** Aquí se guarda la cosecha cuando existe. */ readonly cold?: boolean }
+/** Dónde queda cada cosa en una granja. */
+export interface FarmPlace {
+  readonly id: RegionId;
+  readonly sites: readonly Site[];
+  readonly scene: (root: Root, site: Site, drops: Droplets) => SiteScene;
+  readonly shed: Spot3;
+  readonly upgrades: readonly Upgrade[];
+}
+export const VALLEY_FARM = (terrain: Terrain, vegetation: Vegetation): FarmPlace => ({
+  id: "valley", sites: SITES, shed: SHED, scene: (root, site, drops) => new PondScene(root, site, drops, terrain, vegetation),
+  upgrades: [
+    { id: "coldroom", model: coldRoomModel, at: COLD_ROOM, halfX: 2.0, halfZ: 1.45, top: 2.8, cold: true },
+    { id: "silo", model: siloModel, at: SILO, halfX: 1.05, halfZ: 1.05, top: 4.6 },
+    { id: "plant", model: plantModel, at: PLANT, halfX: 4.1, halfZ: 2.7, top: 3.4 },
+  ],
+});
+export const SIERRA_FARM: FarmPlace = {
+  id: "highlands", sites: CANAL_SITES, shed: SIERRA_SHED, scene: (root, site, drops) => new CanalScene(root, site, drops),
+  upgrades: [
+    { id: "sierra_cold", model: coldRoomModel, at: SIERRA_COLD, halfX: 2.0, halfZ: 1.45, top: 2.8, cold: true },
+    { id: "smokehouse", model: smokehouseModel, at: SMOKEHOUSE, halfX: 1.9, halfZ: 1.3, top: 3 },
+  ],
+};
+
+/** Granja completa: estanques o canales, bodega con lo que hay guardado, cajas de cosecha y mejoras. */
 export class FarmScene {
-  readonly shedPoint = fromLocal(SHED, 0, 1.75);
-  readonly buyerSpot = { ...fromLocal(TRUCK, -2.75, 0.95), yaw: TRUCK.yaw + 0.35 };
+  readonly place: FarmPlace;
+  readonly shedPoint: { readonly x: number; readonly z: number };
   onSplash: (x: number, z: number, power: number) => void = () => undefined;
-  readonly #ponds: readonly PondScene[];
-  readonly #terrain: Terrain;
-  readonly #vegetation: Vegetation;
+  readonly #ponds: readonly SiteScene[];
   readonly #colliders: Colliders;
   readonly #sacks = new InstancedMesh(sackGeometry(), matteMaterial, SACKS);
   readonly #crates = new Map<string, InstancedMesh>();
   readonly #crateRoot = new Group();
   readonly #coldCrates = new Group();
-  readonly #upgrades: Readonly<Record<string, { readonly model: Mesh; readonly works: Mesh; readonly at: { readonly x: number; readonly z: number; readonly yaw: number }; readonly halfX: number; readonly halfZ: number; readonly top: number }>>;
+  readonly #upgrades: readonly { readonly def: Upgrade; readonly model: Mesh; readonly works: Mesh }[];
   readonly #spareAerator = aeratorModel().group;
   readonly #spareFeeder = feederModel().group;
   readonly #pelletMesh = new InstancedMesh(paint(new BoxGeometry(0.022, 0.014, 0.022), PAL.leather, 0.2), matteMaterial, PELLETS);
@@ -160,16 +191,18 @@ export class FarmScene {
   readonly #dummy = new Object3D();
   #crateHome = this.#crateRoot;
 
-  constructor(scene: Root, terrain: Terrain, vegetation: Vegetation, colliders: Colliders, drops: Droplets) {
-    this.#terrain = terrain; this.#vegetation = vegetation; this.#colliders = colliders;
-    this.#ponds = SITES.map((site) => new PondScene(scene, site, drops));
+  constructor(scene: Root, place: FarmPlace, colliders: Colliders, drops: Droplets) {
+    this.place = place; this.#colliders = colliders;
+    const { shed: at } = place;
+    this.shedPoint = fromLocal(at, 0, 1.75);
+    this.#ponds = place.sites.map((site) => place.scene(scene, site, drops));
     for (const pond of this.#ponds) {
       pond.onSplash = (x, z, power) => { this.onSplash(x, z, power); };
-      colliders.addPlatform({ ...pond.deckAt, halfX: 0.75, halfZ: 1.05, top: pond.site.rim + 0.09 });
+      if (!pond.site.canal) colliders.addPlatform({ ...pond.deckAt, halfX: 0.75, halfZ: 1.05, top: pond.site.rim + 0.09 });
     }
-    const y = groundHeight(SHED.x, SHED.z), shed = shedModel(), local = new Group();
-    local.position.set(SHED.x, y - 0.03, SHED.z);
-    local.rotation.y = SHED.yaw;
+    const y = groundHeight(at.x, at.z), shed = shedModel(), local = new Group();
+    local.position.set(at.x, y - 0.03, at.z);
+    local.rotation.y = at.yaw;
     this.#sacks.castShadow = this.#sacks.receiveShadow = true;
     this.#sacks.frustumCulled = false;
     for (let i = 0; i < SACKS; i++) {
@@ -187,26 +220,18 @@ export class FarmScene {
     this.#spareFeeder.position.set(2.5, 0.1, -1.75);
     local.add(shed, this.#sacks, this.#crateRoot, this.#spareAerator, this.#spareFeeder);
     scene.add(local);
-    colliders.addBlock({ ...fromLocal(SHED, 0, -0.3), yaw: SHED.yaw, halfX: 1.85, halfZ: 0.95, viewHeight: y + 2.6 });
-    const place = (model: Mesh, at: { readonly x: number; readonly z: number; readonly yaw: number }): Mesh => { model.position.set(at.x, groundHeight(at.x, at.z) - 0.03, at.z); model.rotation.y = at.yaw; model.visible = false; scene.add(model); return model; };
-    this.#upgrades = {
-      coldroom: { model: place(coldRoomModel(), COLD_ROOM), works: place(worksModel(), COLD_ROOM), at: COLD_ROOM, halfX: 2.0, halfZ: 1.45, top: 2.8 },
-      silo: { model: place(siloModel(), SILO), works: place(worksModel(), SILO), at: SILO, halfX: 1.05, halfZ: 1.05, top: 4.6 },
-    };
+    colliders.addBlock({ ...fromLocal(at, 0, -0.3), yaw: at.yaw, halfX: 1.85, halfZ: 0.95, viewHeight: y + 2.6 });
+    const put = (model: Mesh, spot: Spot3): Mesh => { model.position.set(spot.x, groundHeight(spot.x, spot.z) - 0.03, spot.z); model.rotation.y = spot.yaw; model.visible = false; scene.add(model); return model; };
+    this.#upgrades = place.upgrades.map((def) => ({ def, model: put(def.model(), def.at), works: put(worksModel(), def.at) }));
     this.#coldCrates.position.set(0.72, 0.19, 0.55);
-    this.#upgrades["coldroom"]?.model.add(this.#coldCrates);
-    const truck = truckModel();
-    truck.position.set(TRUCK.x, groundHeight(TRUCK.x, TRUCK.z) - 0.02, TRUCK.z);
-    truck.rotation.y = TRUCK.yaw;
-    scene.add(truck);
-    colliders.addBlock({ ...TRUCK, halfX: 2.35, halfZ: 0.95, viewHeight: groundHeight(TRUCK.x, TRUCK.z) + 1.7 });
+    this.#upgrades.find((u) => u.def.cold)?.model.add(this.#coldCrates);
     this.#pelletMesh.frustumCulled = false;
     this.#pelletMesh.count = 0;
     skipReflection(this.#pelletMesh);
     scene.add(this.#pelletMesh);
   }
 
-  #pond(siteId: string): PondScene | undefined { return this.#ponds.find((p) => p.site.id === siteId); }
+  #pond(siteId: string): SiteScene | undefined { return this.#ponds.find((p) => p.site.id === siteId); }
 
   /** Si el agua llegó mientras el jugador estaba dentro, lo saca a la orilla. */
   pushOut(player: Vector3): void {
@@ -219,8 +244,9 @@ export class FarmScene {
   /** Terreno junto al que está el jugador, si hay alguno. */
   siteNear(x: number, z: number, yaw: number): string | null {
     let best: string | null = null, score = Number.POSITIVE_INFINITY;
-    for (const site of SITES) {
-      const q = siteShape(site, x, z), dx = site.x - x, dz = site.z - z;
+    for (const { site } of this.#ponds) {
+      // En un canal se mide al muro, no al centro
+      const q = site.canal ? 0.9 + Math.hypot(Math.max(0, Math.abs(x - site.x) - site.rx - 0.3), Math.max(0, Math.abs(z - site.z) - site.rz)) * 0.32 : siteShape(site, x, z), dx = site.x - x, dz = site.z - z;
       // Entre dos orillas cercanas gana la que se está mirando
       const s = q - (0.4 * (dx * Math.sin(yaw) + dz * Math.cos(yaw))) / Math.max(0.1, Math.hypot(dx, dz));
       if (q < 1.5 && s < score) { score = s; best = site.id; }
@@ -230,8 +256,15 @@ export class FarmScene {
   /** Tarima desde la que se trabaja un estanque. */
   deckOf(siteId: string): { readonly x: number; readonly z: number; readonly yaw: number } | null { return this.#pond(siteId)?.deckAt ?? null; }
   /** Frente a las cajas de la cosecha: junto a la bodega o en el cuarto frío. */
-  get packingSpot(): { readonly x: number; readonly z: number; readonly yaw: number } { return this.#crateHome === this.#coldCrates ? { ...fromLocal(COLD_ROOM, 0.72, 2.05), yaw: COLD_ROOM.yaw + Math.PI } : { ...fromLocal(SHED, -2.95, 1.45), yaw: SHED.yaw + Math.PI }; }
+  get packingSpot(): { readonly x: number; readonly z: number; readonly yaw: number } {
+    const cold = this.place.upgrades.find((u) => u.cold)?.at, { shed } = this.place;
+    return cold && this.#crateHome === this.#coldCrates ? { ...fromLocal(cold, 0.72, 2.05), yaw: cold.yaw + Math.PI } : { ...fromLocal(shed, -2.95, 1.45), yaw: shed.yaw + Math.PI };
+  }
+  /** Frente a la puerta de una mejora. */
+  upgradePoint(id: string): { readonly x: number; readonly z: number } | null { const at = this.place.upgrades.find((u) => u.id === id); return at ? fromLocal(at.at, 0, at.halfZ + 1) : null; }
   center(siteId: string): { x: number; z: number } | null { return this.#pond(siteId)?.site ?? null; }
+  /** Hacia dónde se arroja el alimento desde donde está el jugador: en un canal, justo enfrente. */
+  aim(siteId: string, from: { x: number; z: number }): { x: number; z: number } | null { const site = this.#pond(siteId)?.site; return site?.canal ? { x: clamp(from.x, site.x - site.rx + 0.8, site.x + site.rx - 0.8), z: site.z } : site ?? null; }
   pour(siteId: string): void { this.#pond(siteId)?.pour(); }
 
   /** Un puñado de alimento sale de la mano y cae al agua. */
@@ -239,10 +272,10 @@ export class FarmScene {
     const pond = this.#pond(siteId);
     if (!pond) return;
     if (promised > 0) this.#promised.set(siteId, promised);
-    const { site } = pond, dx = site.x - hand.x, dz = site.z - hand.z, far = Math.hypot(dx, dz), reach = Math.min(far, 2.7), tx = hand.x + (dx / far) * reach, tz = hand.z + (dz / far) * reach;
+    const { site } = pond, to = this.aim(siteId, hand) ?? site, spread = site.canal ? 0.75 : 1, dx = to.x - hand.x, dz = to.z - hand.z, far = Math.hypot(dx, dz), reach = Math.min(far, 2.7), tx = hand.x + (dx / far) * reach, tz = hand.z + (dz / far) * reach;
     for (let i = 0; i < 22; i++) {
       if (this.#pellets.length >= PELLETS) this.#pellets.shift();
-      const x = tx + (Math.random() - 0.5) * 1.3, z = tz + (Math.random() - 0.5) * 1.1, time = 0.5 + Math.random() * 0.22;
+      const x = tx + (Math.random() - 0.5) * 1.3, z = tz + (Math.random() - 0.5) * 1.1 * spread, time = 0.5 + Math.random() * 0.22;
       this.#pellets.push({ at: hand.clone(), velocity: new Vector3((x - hand.x) / time, (pond.level - hand.y) / time + 4.9 * time, (z - hand.z) / time), flying: true, site });
     }
   }
@@ -279,14 +312,14 @@ export class FarmScene {
     return food;
   }
 
-  #updateStore(farm: FarmState, commerce: CommerceView): void {
-    for (const [id, u] of Object.entries(this.#upgrades)) {
-      const view = commerce.upgrades.find((k) => k.id === id);
+  #updateStore(farm: FarmState, upgrades: readonly UpgradeView[], coldKg: number): void {
+    for (const u of this.#upgrades) {
+      const { def } = u, view = upgrades.find((k) => k.id === def.id);
       u.works.visible = view !== undefined && !view.ready;
-      if (u.model.visible !== (view?.ready ?? false)) { u.model.visible = view?.ready ?? false; this.#colliders.setMoving(`obra-${id}`, u.model.visible ? { ...u.at, halfX: u.halfX, halfZ: u.halfZ, viewHeight: groundHeight(u.at.x, u.at.z) + u.top } : null); }
+      if (u.model.visible !== (view?.ready ?? false)) { u.model.visible = view?.ready ?? false; this.#colliders.setMoving(`obra-${def.id}`, u.model.visible ? { ...def.at, halfX: def.halfX, halfZ: def.halfZ, viewHeight: groundHeight(def.at.x, def.at.z) + def.top } : null); }
     }
     // La cosecha se guarda en el cuarto frío en cuanto lo hay
-    const cold = commerce.coldKg > 0, home = cold ? this.#coldCrates : this.#crateRoot;
+    const cold = coldKg > 0, home = cold ? this.#coldCrates : this.#crateRoot;
     if (this.#crateHome !== home) { this.#crateHome = home; for (const mesh of this.#crates.values()) home.add(mesh); }
     this.#sacks.count = Math.min(SACKS, Math.ceil(farm.storeKg / 25 - 0.02));
     this.#spareAerator.visible = (farm.equipment["aerator"] ?? 0) > 0;
@@ -294,27 +327,28 @@ export class FarmScene {
     let slot = 0;
     const counts = new Map<string, number>();
     for (const crate of farm.crates) for (let i = 0; i < Math.ceil(crate.kg / CRATE_KG) && slot < CRATES; i++, slot++) {
-      let mesh = this.#crates.get(crate.speciesId);
-      if (!mesh) { mesh = new InstancedMesh(crateGeometry(crate.speciesId), matteMaterial, CRATES); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; this.#crates.set(crate.speciesId, mesh); home.add(mesh); }
-      const n = counts.get(crate.speciesId) ?? 0;
+      const kind = crateKind(crate);
+      let mesh = this.#crates.get(kind);
+      if (!mesh) { mesh = new InstancedMesh(crateGeometry(...kindOf(kind)), matteMaterial, CRATES); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; this.#crates.set(kind, mesh); home.add(mesh); }
+      const n = counts.get(kind) ?? 0;
       this.#dummy.position.set((slot % 2) * -0.86, Math.floor(slot / 6) * 0.27, Math.floor((slot % 6) / 2) * -0.56);
       this.#dummy.rotation.set(0, 0, 0);
       this.#dummy.updateMatrix();
       mesh.setMatrixAt(n, this.#dummy.matrix);
       mesh.instanceMatrix.needsUpdate = true;
-      counts.set(crate.speciesId, n + 1);
+      counts.set(kind, n + 1);
     }
     for (const [id, mesh] of this.#crates) mesh.count = counts.get(id) ?? 0;
   }
 
   /** Coloca el mundo como dice la partida, sin esperar al siguiente cuadro. */
-  update(dt: number, time: number, farm: FarmState, commerce: CommerceView, sky: Sky, player: Vector3): void {
-    this.#updateStore(farm, commerce);
+  update(dt: number, time: number, farm: FarmState, upgrades: readonly UpgradeView[], coldKg: number, sky: Sky, player: Vector3): void {
+    this.#updateStore(farm, upgrades, coldKg);
     const food = this.#updatePellets(dt, farm);
     for (const view of farm.ponds) {
       const pond = this.#pond(view.siteId);
       if (!pond) continue;
-      pond.shape(view, this.#terrain, this.#vegetation, this.#colliders);
+      pond.shape(view, this.#colliders);
       pond.update(dt, time, view, sky, food.get(view.siteId) ?? null, player);
     }
   }
@@ -323,4 +357,15 @@ export class FarmScene {
   hum(farm: FarmState, player: Vector3): number {
     return farm.ponds.reduce((max, view) => { const c = this.center(view.siteId); return view.phase === "ready" && view.aerator && c ? Math.max(max, clamp(1 - Math.hypot(player.x - c.x, player.z - c.z) / 22, 0, 1)) : max; }, 0);
   }
+}
+
+/** Don Chuy junto a su camioneta. */
+export const BUYER_SPOT = { ...fromLocal(TRUCK, -2.75, 0.95), yaw: TRUCK.yaw + 0.35 };
+/** La camioneta del acopiador, siempre en su lugar a la orilla de la vereda. */
+export function createBuyerTruck(scene: Root, colliders: Colliders): void {
+  const truck = truckModel(), y = groundHeight(TRUCK.x, TRUCK.z);
+  truck.position.set(TRUCK.x, y - 0.02, TRUCK.z);
+  truck.rotation.y = TRUCK.yaw;
+  scene.add(truck);
+  colliders.addBlock({ ...TRUCK, halfX: 2.35, halfZ: 0.95, viewHeight: y + 1.7 });
 }

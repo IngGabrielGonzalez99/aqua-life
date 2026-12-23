@@ -1,5 +1,6 @@
 import type { BufferGeometry} from "three";
-import { CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Shape, SphereGeometry, Vector3 } from "three";
+import type { ProductForm } from "@aqua/content";
+import { Color, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Shape, SphereGeometry, Vector3 } from "three";
 import { fishGeometry } from "../fishing/fish-model.ts";
 import { beam, box, cylinder, jitter, merge, paint, rand, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
@@ -21,8 +22,40 @@ export function sackGeometry(): BufferGeometry {
   return merge([cloth, box([0.05, 0.03, 0.36], [0.35, 0.11, 0], PAL.straw), box([0.05, 0.03, 0.36], [-0.35, 0.11, 0], PAL.straw)]);
 }
 
-/** Caja de cosecha: madera, hielo y pescado encima. */
-export function crateGeometry(speciesId: string): BufferGeometry {
+/** Filetes en charola blanca con hielo: la caja de la sala de proceso. */
+function filletBox(speciesId: string): BufferGeometry {
+  const foam = new Color("#eef0ea"), flesh = new Color(speciesId === "trout" ? "#e08a63" : "#e7c3ae"), p: BufferGeometry[] = [box([0.78, 0.03, 0.5], [0, 0.03, 0], foam)];
+  for (const z of [-0.24, 0.24]) p.push(box([0.8, 0.23, 0.035], [0, 0.14, z], foam));
+  for (const x of [-0.385, 0.385]) p.push(box([0.035, 0.23, 0.5], [x, 0.14, 0], foam));
+  p.push(box([0.3, 0.09, 0.012], [0, 0.15, 0.262], PAL.teal), box([0.3, 0.09, 0.012], [0, 0.15, -0.262], PAL.teal));
+  for (let i = 0; i < 14; i++) p.push(paint(jitter(new IcosahedronGeometry(0.045, 0), 0.01).translate(rand(-0.33, 0.33), 0.2, rand(-0.19, 0.19)), foam, 0.05));
+  for (let i = 0; i < 8; i++) p.push(paint(jitter(new SphereGeometry(1, 8, 5), 0.05).scale(0.05, 0.02, 0.105).rotateY(rand(-0.2, 0.2)).translate(-0.28 + (i % 4) * 0.19, 0.245, i < 4 ? -0.11 : 0.11), flesh, 0.08));
+  return merge(p);
+}
+/** Trucha ahumada: caja baja con papel estraza. */
+function smokedBox(): BufferGeometry {
+  const p: BufferGeometry[] = [box([0.78, 0.03, 0.5], [0, 0.03, 0], PAL.wood)];
+  for (const z of [-0.25, 0.25]) p.push(box([0.8, 0.2, 0.025], [0, 0.13, z], PAL.trunk.clone().lerp(PAL.wood, 0.5)));
+  for (const x of [-0.39, 0.39]) p.push(box([0.025, 0.2, 0.5], [x, 0.13, 0], PAL.trunk.clone().lerp(PAL.wood, 0.5)));
+  p.push(box([0.76, 0.02, 0.47], [0, 0.19, 0], PAL.straw));
+  for (let i = 0; i < 6; i++) p.push(paint(fishGeometry("trout").clone().scale(0.4, 0.4, 0.4).rotateX(Math.PI / 2).rotateY(Math.PI / 2 + (i % 2) * Math.PI).translate(-0.3 + i * 0.12, 0.235, 0), new Color("#a8632c"), 0.14));
+  return merge(p);
+}
+/** Tina con agua para pez vivo. */
+function liveTub(speciesId: string): BufferGeometry {
+  const tub = new Color("#3f7f8c"), p: BufferGeometry[] = [box([0.76, 0.03, 0.48], [0, 0.03, 0], tub)];
+  for (const z of [-0.24, 0.24]) p.push(box([0.8, 0.26, 0.03], [0, 0.15, z], tub));
+  for (const x of [-0.385, 0.385]) p.push(box([0.03, 0.26, 0.5], [x, 0.15, 0], tub));
+  p.push(box([0.73, 0.02, 0.45], [0, 0.22, 0], new Color("#6fb0ae")));
+  for (let i = 0; i < 4; i++) p.push(fishGeometry(speciesId).clone().scale(0.32, 0.32, 0.32).rotateY(rand(0, 6)).translate(rand(-0.2, 0.2), 0.225, rand(-0.1, 0.1)));
+  return merge(p);
+}
+
+/** Caja de cosecha: madera, hielo y pescado encima. Cada presentación tiene la suya. */
+export function crateGeometry(speciesId: string, form?: ProductForm): BufferGeometry {
+  if (form === "fillet") return filletBox(speciesId);
+  if (form === "smoked") return smokedBox();
+  if (form === "live") return liveTub(speciesId);
   const p: BufferGeometry[] = [box([0.78, 0.03, 0.5], [0, 0.03, 0], PAL.wood)];
   for (const z of [-0.25, 0.25]) for (const y of [0.09, 0.21]) p.push(box([0.8, 0.1, 0.025], [0, y, z], PAL.woodPale));
   for (const x of [-0.39, 0.39]) for (const y of [0.09, 0.21]) p.push(box([0.025, 0.1, 0.5], [x, y, 0], PAL.woodPale));
@@ -230,5 +263,36 @@ export function siloModel(): Mesh {
   for (let i = 0; i < 14; i++) p.push(beam(V(-0.17, 0.35 + i * 0.29, r + 0.17), V(0.17, 0.35 + i * 0.29, r + 0.17), 0.012, 0.012, PAL.trunk, 4));
   // Franja pintada con el pez de la granja
   p.push(cylinder(r + 0.022, r + 0.022, 0.42, 20, [0, 3.2, 0], PAL.teal), fishGeometry("tilapia").clone().scale(0.75, 0.75, 0.2).rotateY(0).translate(0, 3.2, r + 0.05));
+  return solid(p);
+}
+
+/** Sala de proceso: nave blanca con zócalo de azulejo, andén, cortina de tiras y mesa de fileteo a la vista. Mira hacia +Z. */
+export function plantModel(): Mesh {
+  const p: BufferGeometry[] = [], w = 8, d = 4.8, h = 3, front = d / 2, wall = PAL.cream.clone().lerp(new Color("#ffffff"), 0.35), tile = new Color("#8fb9b8"), steel = PAL.metal.clone().lerp(PAL.cream, 0.35);
+  const panel = (size: Vec3, at: Vec3, color: Color): void => { p.push(box(size, at, color)); };
+  panel([w + 0.9, 0.34, d + 2.1], [0, 0.02, 0.55], PAL.rock);
+  for (let i = 0; i < 8; i++) panel([w / 8 - 0.015, h, 0.16], [-w / 2 + (i + 0.5) * (w / 8), h / 2 + 0.16, -front], wall);
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i++) panel([0.16, h, d / 5 - 0.015], [s * (w / 2), h / 2 + 0.16, -front + (i + 0.5) * (d / 5)], wall);
+  // Frente: dos paños y un claro ancho por donde se ve el trabajo
+  for (const [x, wide] of [[-3.1, 1.8], [3.3, 1.4]] as const) panel([wide, h, 0.16], [x, h / 2 + 0.16, front], wall);
+  panel([w, 0.72, 0.16], [0, h - 0.2, front], wall);
+  for (let i = 0; i < 16; i++) { const x = -w / 2 + (i + 0.5) * (w / 16); if (x < -2.2 || x > 2.6) for (let k = 0; k < 2; k++) panel([w / 16 - 0.03, 0.42, 0.04], [x, 0.42 + k * 0.45, front + 0.1], (i + k) % 2 ? tile : PAL.cream); for (let k = 0; k < 3; k++) panel([w / 16 - 0.03, 0.5, 0.03], [x, 0.5 + k * 0.53, -front + 0.1], (i + k) % 2 ? tile : PAL.cream); }
+  panel([w - 0.2, 0.05, d - 0.2], [0, 0.2, 0], new Color("#a99f8e"));
+  // Lámina a un agua con canalón y ventilas
+  for (let i = 0; i < 19; i++) panel([0.47, 0.045, d + 1.7], [-w / 2 - 0.2 + i * 0.468, h + 0.48 + (i % 2) * 0.018, 0.35], PAL.teal.clone().lerp(PAL.metal, rand(0.1, 0.5)));
+  for (const x of [-2, 1.6]) p.push(cylinder(0.24, 0.3, 0.5, 9, [x, h + 0.75, -0.6], steel), cylinder(0.08, 0.36, 0.22, 9, [x, h + 1.12, -0.6], PAL.metal));
+  p.push(cylinder(0.07, 0.07, w + 0.8, 7, [0, h + 0.38, front + 1.05], PAL.metal, [0, 0, Math.PI / 2]));
+  for (const x of [-3.9, 0.2, 3.9]) p.push(cylinder(0.06, 0.07, h + 0.2, 7, [x, h / 2 + 0.25, front + 1.0], PAL.metal));
+  // Mesa de acero con filetes, tarja, básculas y cortina de tiras
+  panel([3.5, 0.07, 0.95], [0.1, 1.05, 0.5], steel); for (const x of [-1.5, 1.7]) for (const z of [0.15, 0.85]) p.push(cylinder(0.03, 0.03, 0.85, 6, [x, 0.62, z], PAL.metal));
+  for (let i = 0; i < 7; i++) p.push(fishGeometry(i % 2 ? "trout" : "tilapia").clone().scale(0.42, 0.42, 0.42).rotateX(Math.PI / 2).rotateY(1.4 + rand(-0.2, 0.2)).translate(-1.3 + i * 0.24, 1.12, 0.5 + rand(-0.1, 0.1)));
+  for (let i = 0; i < 5; i++) p.push(paint(jitter(new SphereGeometry(1, 8, 5), 0.05).scale(0.07, 0.025, 0.15).translate(0.65 + i * 0.2, 1.12, 0.5), new Color(i % 2 ? "#e08a63" : "#e7c3ae"), 0.07));
+  panel([0.5, 0.02, 0.36], [0.4, 1.1, 0.5], PAL.woodPale); panel([0.42, 0.1, 0.36], [-2.6, 1.2, -1.7], steel); panel([1.5, 0.95, 0.7], [-2.7, 0.68, -1.75], steel); panel([1.7, 1.9, 0.75], [2.7, 1.15, -1.75], steel);
+  for (const x of [2.3, 3.1]) panel([0.03, 0.5, 0.05], [x, 1.3, -1.35], PAL.rockDark);
+  for (let i = 0; i < 9; i++) panel([0.15, 2.05, 0.012], [1.35 + i * 0.145, 1.3, front - 0.05 - (i % 2) * 0.03], PAL.cream.clone().lerp(tile, 0.4));
+  // Andén con cajas listas y manguera
+  for (let i = 0; i < 4; i++) p.push(filletBox("trout").translate(-3.1 + (i % 2) * 0.05, 0.19 + i * 0.27, front + 0.6));
+  for (let i = 0; i < 3; i++) p.push(cylinder(0.2 - i * 0.015, 0.21 - i * 0.015, 0.05, 11, [3.3, 0.24 + i * 0.05, front + 0.55], PAL.red));
+  p.push(cylinder(0.09, 0.16, 0.14, 9, [0.2, h + 0.1, front + 0.55], PAL.rockDark));
   return solid(p);
 }

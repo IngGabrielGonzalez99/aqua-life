@@ -1,7 +1,7 @@
 import { economy, fishing, items, market, species } from "@aqua/content";
-import type { ItemDef } from "@aqua/content";
+import type { ItemDef, RegionId } from "@aqua/content";
 import { eventOn } from "@aqua/sim";
-import type { CandidateView, CommandError, GameSnapshot, Place, Simulation, VehicleView } from "@aqua/sim";
+import type { CandidateView, CommandError, GameSnapshot, Place, SaleShares, Simulation, VehicleView } from "@aqua/sim";
 import { DEFAULTS } from "../app/settings.ts";
 import type { Settings } from "../app/settings.ts";
 import { h, money, weight } from "./dom.ts";
@@ -10,14 +10,15 @@ import type { PanelKit } from "./farm-panels.ts";
 import { CrewPanels } from "./crew-panels.ts";
 import { MarketPanels } from "./market-panels.ts";
 import { TravelPanels } from "./travel-panels.ts";
+import { CompanyPanels } from "./company-panels.ts";
 import type { ShopId } from "../world/city.ts";
 
 const NAMES = new Map(species.map((s) => [s.id, s.name]));
-const LAKE_SPECIES = species.filter((s) => fishing.bite[s.id] !== undefined);
+const WATERS = [["valley", "Lago del valle"], ["highlands", "Laguna de la sierra"]] as const;
 const SEASONS = { spring: "Primavera", summer: "Verano", autumn: "Otoño", winter: "Invierno" } as const;
 const freshnessWord = (f: number): string => (f > 0.8 ? "Recién sacado" : f > 0.5 ? "Fresco" : f > 0.2 ? "Pierde frescura" : "Ya casi no sirve");
 const hourRange = ([a, b]: readonly [number, number]): string => `de ${a}:00 a ${b}:00`;
-const ERRORS: Readonly<Partial<Record<CommandError, string>>> = { closed: "A esta hora está cerrado.", not_enough_money: "Todavía no te alcanza.", already_owned: "Ya tienes una igual o mejor.", not_enough_space: "No hay espacio para tanto.", hands_full: "Tienes las manos ocupadas.", too_soon: "Hay que esperar un poco más.", no_vehicle: "Pesa demasiado para llevarlo a pie: acerca un vehículo.", vehicle_out: "Lo trae tu chofer: espera a que vuelva.", no_fuel: "No tiene combustible.", nothing_to_do: "No hay nada que hacer ahí.", too_little: "No alcanza para lo que pide.", too_many: "Ya no puedes con más pedidos.", sick: "No acepta pescado enfermo.", not_fresh: "Lo quiere más fresco.", too_small: "Lo quiere más grande.", no_credit: "La cooperativa ya no te fía hasta la próxima cosecha." };
+const ERRORS: Readonly<Partial<Record<CommandError, string>>> = { closed: "A esta hora está cerrado.", not_enough_money: "Todavía no te alcanza.", already_owned: "Ya tienes una igual o mejor.", not_enough_space: "No hay espacio para tanto.", hands_full: "Tienes las manos ocupadas.", too_soon: "Hay que esperar un poco más.", no_vehicle: "Pesa demasiado para llevarlo a pie: acerca un vehículo.", vehicle_out: "Lo trae tu chofer: espera a que vuelva.", no_fuel: "No tiene combustible.", nothing_to_do: "No hay nada que hacer ahí.", too_little: "No alcanza para lo que pide.", too_many: "Ya llegaste al límite de tu nivel de empresa.", sick: "No acepta pescado enfermo.", not_fresh: "Lo quiere más fresco.", too_small: "Lo quiere más grande.", wrong_form: "No compra esa presentación.", no_papers: "Primero hay que subir de nivel la empresa.", not_available_here: "Aquí no se puede.", no_credit: "La cooperativa ya no te fía hasta la próxima cosecha." };
 
 export interface PanelHost {
   readonly sim: () => Simulation;
@@ -34,23 +35,26 @@ export interface PanelHost {
   /** Cierra el panel y arroja el alimento. */
   feed(siteId: string, kg: number): void;
   stock(siteId: string): void;
-  harvest(siteId: string, share: number): void;
+  harvest(siteId: string, share: number, live: boolean): void;
   poured(siteId: string): void;
   /** Vehículo propio estacionado cerca del jugador, para cargarle lo que compre. */
   vehicleNear(): VehicleView | null;
   /** El vehículo está junto a la bodega. */
   shedNear(vehicleId: string): boolean;
+  /** Granja donde anda el jugador; en la ciudad y la carretera, el valle. */
+  region(): RegionId;
   playerAt(): Place;
   /** Lugar libre donde entregan un vehículo nuevo. */
   delivery(): Place;
-  tow(vehicleId: string): void;
+  tow(vehicleId: string, to: RegionId): void;
+  capitalTrip(vehicleId: string, shares: SaleShares): void;
   portrait(who: CandidateView): string;
   showWorker(workerId: string, inPerson: boolean): void;
   showCrew(): void;
 }
 
-export type PanelName = "shop" | "notebook" | "menu" | "pond" | "buyer" | "city" | "cargo" | "board" | "worker";
-export type BookTab = "pack" | "fish" | "ponds" | "crew" | "market" | "deals" | "vehicles" | "map" | "accounts" | "calendar";
+export type PanelName = "shop" | "notebook" | "menu" | "pond" | "buyer" | "city" | "cargo" | "board" | "worker" | "plant";
+export type BookTab = "pack" | "company" | "fish" | "ponds" | "crew" | "market" | "deals" | "vehicles" | "map" | "accounts" | "calendar";
 
 /** Paneles que pausan el juego. Se redibujan completos: son pequeños y así nunca muestran datos viejos. */
 export class Panels {
@@ -63,6 +67,7 @@ export class Panels {
   readonly #travel: TravelPanels;
   readonly #market: MarketPanels;
   readonly #crew: CrewPanels;
+  readonly #company: CompanyPanels;
   #menuTab: "options" | "controls" = "options";
   readonly #unselected = new Set<string>();
   #message = "";
@@ -72,12 +77,16 @@ export class Panels {
     const kit: PanelKit = { host, run: (r) => this.#run(r), redraw: () => { this.#draw(); }, picture: (id, name) => this.#picture(id, name), close: (text) => this.#close(text), itemRow: (id, s) => { const item = items.find((i) => i.id === id); return item ? this.#itemRow(item, s) : h("div"); }, message: () => this.#message, say: (text) => { this.#message = text; this.#draw(); } };
     this.#farm = new FarmPanels(kit);
     this.#market = new MarketPanels(kit);
-    this.#travel = new TravelPanels(kit, this.#market);
+    this.#company = new CompanyPanels(kit);
+    this.#travel = new TravelPanels(kit, this.#market, this.#company);
     this.#crew = new CrewPanels(kit);
   }
 
   /** Hoja de un estanque o terreno. */
   showPond(siteId: string): void { this.#farm.open(siteId); this.show("pond"); }
+
+  /** Sala de fileteado o ahumadero. */
+  showPlant(region: RegionId): void { this.#farm.region = region; this.show("plant"); }
 
   showCity(shop: ShopId): void { this.#travel.shop = shop; this.show("city"); }
   showWorker(workerId: string, inPerson: boolean): void { this.#crew.workerId = workerId; this.#crew.inPerson = inPerson; this.show("worker"); }
@@ -102,7 +111,7 @@ export class Panels {
   #draw(first = false): void {
     if (this.open === null) return;
     const s = this.#host.sim().snapshot(), focused = document.activeElement?.getAttribute("data-focus"), scroll = this.root.querySelector(".body")?.scrollTop ?? 0;
-    const panel = this.open === "shop" ? this.#shop(s) : this.open === "notebook" ? this.#notebook(s) : this.open === "pond" ? this.#farm.pond(s) : this.open === "buyer" ? this.#market.sale(s, "granja") : this.open === "city" ? this.#travel.draw(s) : this.open === "cargo" ? this.#travel.cargo(s) : this.open === "board" ? this.#crew.board(s) : this.open === "worker" ? this.#crew.sheet(s) : this.#menu();
+    const panel = this.open === "shop" ? this.#shop(s) : this.open === "notebook" ? this.#notebook(s) : this.open === "pond" ? this.#farm.pond(s) : this.open === "buyer" ? this.#market.sale(s, "granja") : this.open === "city" ? this.#travel.draw(s) : this.open === "cargo" ? this.#travel.cargo(s) : this.open === "board" ? this.#crew.board(s) : this.open === "worker" ? this.#crew.sheet(s) : this.open === "plant" ? this.#farm.plant(s) : this.#menu();
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
     const layer = h("div", { class: "panel-layer", onclick: (e) => { if (e.target === layer) this.#host.close(); }, onkeydown: (e) => { this.#trapFocus(e as KeyboardEvent, panel); } }, panel);
@@ -177,9 +186,9 @@ export class Panels {
   }
 
   #notebook(s: GameSnapshot): HTMLElement {
-    const body = { pack: () => this.#pack(s), fish: () => this.#species(s), ponds: () => this.#farm.notebook(s), crew: () => this.#crew.notebook(s), market: () => this.#market.prices(s), deals: () => this.#market.deals(s), vehicles: () => this.#travel.vehicles(s), map: () => this.#travel.map(s), accounts: () => this.#market.accounts(s), calendar: () => this.#calendar(s) }[this.#bookTab]();
+    const body = { pack: () => this.#pack(s), company: () => this.#company.notebook(s), fish: () => this.#species(s), ponds: () => this.#farm.notebook(s), crew: () => this.#crew.notebook(s), market: () => this.#market.prices(s), deals: () => this.#market.deals(s), vehicles: () => this.#travel.vehicles(s), map: () => this.#travel.map(s), accounts: () => this.#market.accounts(s), calendar: () => this.#calendar(s) }[this.#bookTab]();
     return h("section", { class: "panel paper notebook", "aria-label": "Libreta" },
-      h("header", {}, h("h2", {}, "Libreta"), this.#tabs([["pack", "Mochila"], ["fish", "Peces"], ["ponds", "Estanques"], ["crew", "Personal"], ["market", "Mercado"], ["deals", "Pedidos"], ["vehicles", "Vehículos"], ["map", "Mapa"], ["accounts", "Cuentas"], ["calendar", "Calendario"]], this.#bookTab, (tab) => { this.#bookTab = tab; })),
+      h("header", {}, h("h2", {}, "Libreta"), this.#tabs([["pack", "Mochila"], ["company", "Empresa"], ["fish", "Peces"], ["ponds", "Estanques"], ["crew", "Personal"], ["market", "Mercado"], ["deals", "Pedidos"], ["vehicles", "Vehículos"], ["map", "Mapa"], ["accounts", "Cuentas"], ["calendar", "Calendario"]], this.#bookTab, (tab) => { this.#bookTab = tab; })),
       h("div", { class: "body" }, ...body), h("footer", {}, h("span", {}, this.#message), this.#close("Cerrar")));
   }
 
@@ -201,20 +210,20 @@ export class Panels {
   }
 
   #species(s: GameSnapshot): HTMLElement[] {
-    return [h("div", { class: "species" }, ...LAKE_SPECIES.map((sp) => {
+    return WATERS.flatMap(([region, title]) => [h("h3", { class: "section" }, title), h("div", { class: "species" }, ...species.filter((sp) => fishing.bite[sp.id] !== undefined && sp.region === region).map((sp) => {
       const record = s.log[sp.id], bite = fishing.bite[sp.id];
       if (record === undefined || bite === undefined) return h("div", { class: "entry unknown" }, this.#picture(sp.id, "Silueta de una especie sin descubrir"), h("div", {}, h("strong", {}, "Sin descubrir"), h("small", {}, bite && bite.depthM[0] > 1.2 ? "Vive en lo hondo." : "Se acerca a la orilla.")));
       return h("div", { class: "entry" }, this.#picture(sp.id, sp.name), h("div", {}, h("strong", {}, sp.name), h("small", {}, `${record.count === 1 ? "Una captura" : `${record.count} capturas`}, récord de ${weight(record.bestKg)}. Pica ${hourRange(bite.hours)}.`)));
-    }))];
+    }))]);
   }
 
   #calendar(s: GameSnapshot): HTMLElement[] {
     const { dayOfSeason, season, year, day } = s.date, first = day - dayOfSeason, notes = (d: number): string[] => [...s.commerce.contracts.filter((c) => day + c.dueInDays === d).map((c) => `Entrega para ${c.client}`), ...(eventOn(d) ? [eventOn(d)?.name ?? ""] : [])];
-    const peak = species.filter((sp) => sp.seasonPeak === season && sp.region === "valley").map((sp) => sp.name.toLowerCase()), days = Array.from({ length: economy.calendar.daysPerSeason }, (_, i) => ({ i, notes: notes(first + i), fair: eventOn(first + i) !== null, due: s.commerce.contracts.some((c) => c.dueInDays === i - dayOfSeason) }));
+    const peak = species.filter((sp) => sp.seasonPeak === season && (sp.region === "valley" || s.commerce.company.highlands)).map((sp) => sp.name.toLowerCase()), days = Array.from({ length: economy.calendar.daysPerSeason }, (_, i) => ({ i, notes: notes(first + i), fair: eventOn(first + i) !== null, due: s.commerce.contracts.some((c) => c.dueInDays === i - dayOfSeason) }));
     const event = market.events.find((e) => e.season === season);
     return [h("h3", { class: "section" }, `${SEASONS[season]}, año ${year + 1}`), h("div", { class: "calendar" }, ...days.map(({ i, notes: list, fair, due }) => h("span", { class: `${i < dayOfSeason ? "past" : i === dayOfSeason ? "today" : ""}${fair ? " fair" : ""}${due ? " due" : ""}`, title: list.join(". ") || undefined, "aria-current": i === dayOfSeason ? "date" : undefined }, String(i + 1)))),
       ...(event ? [h("p", {}, h("i", { class: "key fair" }), `${event.name}, días ${event.from + 1} a ${event.to + 1}. ${event.text}`)] : []), h("p", {}, h("i", { class: "key due" }), "Fecha límite de un pedido."), ...(peak.length > 0 ? [h("p", {}, `Es temporada de ${peak.join(" y ")}: se paga mejor.`)] : []),
-      h("p", { class: "soft" }, `El puesto de doña Meche abre ${hourRange(fishing.standHours)}. Para adelantar la noche, duerme en tu casa.`)];
+      h("p", { class: "soft" }, `El puesto de doña Meche abre ${hourRange(fishing.standHours)}. Para adelantar la noche, duerme en tu casa${s.commerce.company.highlands ? " o en la cabaña de la sierra" : ""}.`)];
   }
 
   #menu(): HTMLElement {
@@ -243,7 +252,7 @@ export class Panels {
     return h("section", { class: "catch paper", "aria-label": "Captura" },
       fish.isNew ? h("div", { class: "stamp" }, "Especie nueva") : fish.isRecord ? h("div", { class: "stamp" }, "Tu récord") : null,
       h("h2", {}, NAMES.get(fish.speciesId) ?? fish.speciesId), h("p", { class: "big num" }, weight(fish.weightKg)),
-      h("p", {}, fish.fits ? "Llévalo al puesto mientras esté fresco, o devuélvelo al lago." : "No cabe en la mochila. Vende algo antes de llenarla."),
+      h("p", {}, fish.fits ? "Llévalo al puesto mientras esté fresco, o devuélvelo al agua." : "No cabe en la mochila. Vende algo antes de llenarla."),
       h("div", { class: "choices" }, h("button", { class: "main", disabled: !fish.fits, onclick: () => { host.resolveCatch(true); } }, "Guardar", h("kbd", {}, "E")), h("button", { onclick: () => { host.resolveCatch(false); } }, "Soltar", h("kbd", {}, "R"))));
   }
 }

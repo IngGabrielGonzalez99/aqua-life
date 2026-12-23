@@ -109,7 +109,7 @@ export function createTradeHost({ world, farm, crew, other, busy, payroll, start
   /** Vale la pena seguir hasta la capital: paga más que la ciudad después del viaje, o hay un pedido esperando. */
   function capitalPays(id: string, v: VehicleState): boolean {
     const def = getVehicle(id);
-    if (!def?.longHaul || capital === undefined || crew.orders.sellTo !== "best" || hour() >= rules.haul.capitalBefore || world.moneyCents < capitalCost(id)) return false;
+    if (!def?.longHaul || capital === undefined || commerce.company.level < city.capital.minLevel || crew.orders.sellTo !== "best" || hour() >= rules.haul.capitalBefore || world.moneyCents < capitalCost(id)) return false;
     const due = commerce.contracts.some((c) => clientOf(c.clientId)?.at === "capital" && isOpen(c) && pickForContract(c, v.cargo.crates) !== null);
     if (due) return true;
     const lost = def.refrigerated || def.liveWell ? 0 : (city.capital.outMinutes / 60) / farmDef.crateFreshnessHours, there = v.cargo.crates.map((c) => ({ ...c, freshness: Math.max(0, c.freshness - lost) }));

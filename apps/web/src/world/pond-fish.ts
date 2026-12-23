@@ -82,7 +82,7 @@ export class PondFish {
       f.speed = damp(f.speed, pace * clamp(0.35 + far, 0.35, 1.6), 2.4, dt);
       const nx = f.x + Math.cos(f.yaw) * f.speed * dt, nz = f.z - Math.sin(f.yaw) * f.speed * dt, edge = siteShape(site, nx, nz);
       if (edge < 0.86 || edge < siteShape(site, f.x, f.z)) { f.x = nx; f.z = nz; }
-      const y = this.#level - depth - length * 0.12, rise = y - f.y;
+      const y = this.#level - depth * (site.canal ? 0.62 : 1) - length * 0.12, rise = y - f.y;
       f.y = damp(f.y, y, eats ? 4 : 1.2, dt);
       f.pitch = damp(f.pitch, gasp ? 0.6 : clamp(rise * 1.2, -0.4, 0.4), 3, dt);
       f.phase += dt * (3 + (f.speed / Math.max(0.05, length)) * 3.2);

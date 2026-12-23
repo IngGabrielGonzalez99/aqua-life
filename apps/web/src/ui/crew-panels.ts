@@ -1,10 +1,11 @@
 import { crew as rules, economy, species } from "@aqua/content";
-import type { ShiftId, SkillId, TaskId } from "@aqua/content";
-import { farmableSpecies } from "@aqua/sim";
+import type { RegionId, ShiftId, SkillId, TaskId } from "@aqua/content";
+import { speciesIn } from "@aqua/sim";
 import type { CandidateView, CrewLogEntry, GameSnapshot, OrdersView, WorkerView } from "@aqua/sim";
 import { h, money } from "./dom.ts";
 import { activity, crewLine, firstName, isTrouble, roleName, taskName, traitName } from "./crew-text.ts";
 import type { PanelKit } from "./farm-panels.ts";
+import { allWorkers, crewIn, farmIn, openRegions, pondIn, REGION_NAME, theSite } from "./words.ts";
 
 const SHIFTS = Object.keys(rules.shifts) as ShiftId[], LOG_LINES = 14, WAGE_STEP = 5;
 const hours = ([a, b]: readonly [number, number]): string => `${a}:00 a ${b}:00`;
@@ -13,7 +14,9 @@ const careWord = (v: number): string => (v < 0.45 ? "Baja" : v < 0.62 ? "Regular
 const paceWord = (v: number): string => (v < 0.93 ? "Pausado" : v < 1.07 ? "Normal" : v < 1.2 ? "Rápido" : "Muy rápido");
 const moodWord = ({ mood: v, wage, fairWage }: WorkerView): readonly [string, "good" | "fair" | "bad"] => (v > 0.7 ? ["Le gusta trabajar aquí", "good"] : v > 0.4 ? ["Trabaja sin queja", "good"] : v > 0.22 ? [wage < fairWage ? "Quiere ganar más" : "Anda de malas", "fair"] : ["Piensa irse", "bad"]);
 const oddsText = (v: number): string => (v < 0.02 ? "Casi nunca falla" : `Falla 1 de cada ${Math.max(2, Math.round(1 / v))} veces`);
-const SELL: readonly (readonly [OrdersView["sellTo"], string, string])[] = [["best", "Donde paguen mejor", "En San Jacinto si alguien maneja; si no, a don Chuy"], ["granja", "A don Chuy", "Aquí mismo, a precio de mayoreo"], ["hold", "Guardarla", "Tú decides cuándo y a quién"]];
+const SELL_VALLEY: readonly (readonly [OrdersView["sellTo"], string, string])[] = [["best", "Donde paguen mejor", "En San Jacinto si alguien maneja; si no, a don Chuy"], ["granja", "A don Chuy", "Aquí mismo, a precio de mayoreo"], ["hold", "Guardarla", "Tú decides cuándo y a quién"]];
+
+const SELL: Readonly<Record<RegionId, typeof SELL_VALLEY>> = { valley: SELL_VALLEY, highlands: [["best", "Donde paguen mejor", "En San Jacinto o en la capital, si alguien maneja. A la fonda la llevas tú"], ["hold", "Guardarla", "Tú decides cuándo y a quién"]] };
 
 /** Tablón de avisos, ficha de cada trabajador y pestaña Personal de la libreta. */
 export class CrewPanels {
@@ -21,6 +24,8 @@ export class CrewPanels {
   /** Se abrió hablando con la persona, no desde la libreta. */
   inPerson = false;
   #firing = false;
+  /** Granja cuyas instrucciones se están viendo. */
+  region: RegionId | null = null;
   readonly #kit: PanelKit;
 
   constructor(kit: PanelKit) { this.#kit = kit; }
@@ -38,16 +43,16 @@ export class CrewPanels {
   // ---------- Tablón de avisos ----------
 
   board(s: GameSnapshot): HTMLElement {
-    const { crew } = s, sim = this.#kit.host.sim(), full = crew.workers.length >= rules.maxStaff, left = crew.boardInDays;
+    const { crew } = s, region = this.#kit.host.region(), staff = allWorkers(s).length, most = s.commerce.company.maxStaff, sim = this.#kit.host.sim(), full = staff >= most, left = crew.boardInDays;
     const paper = (c: CandidateView, i: number): HTMLElement => {
       const trait = rules.traits.find((t) => t.id === c.trait), role = rules.roles.find((r) => r.id === c.role), short = s.moneyCents < c.wage * 100;
       return h("article", { class: "seeker", "aria-label": c.name }, this.#face(c), h("h3", {}, c.name), h("p", { class: "job" }, roleName(c)), h("p", {}, role?.description ?? ""), this.#skills(c),
         h("p", { class: "quote" }, h("b", {}, traitName(c)), `. ${trait?.text ?? ""}`),
         h("p", { class: "ask" }, h("span", { class: "num" }, `$${c.wage}`), " al día"),
-        this.#button(full ? "Equipo completo" : short ? "No alcanza para su día" : "Contratar", `hire-${c.id}`, () => { if (this.#kit.run(sim.dispatch("crew.hire", { candidateId: c.id }))) { this.#kit.host.farmSound("thud"); this.#kit.say(`${firstName(c.name)} empieza en el turno de la mañana, de ${hours(rules.shifts.morning.hours)}. Puedes cambiárselo en la libreta, en Personal.`); } }, { main: true, disabled: full || short, first: i === 0 }));
+        this.#button(full ? "Equipo completo" : short ? "No alcanza para su día" : "Contratar", `hire-${c.id}`, () => { if (this.#kit.run(sim.dispatch("crew.hire", { candidateId: c.id }))) { if (region === "highlands") sim.dispatch("crew.assign", { workerId: c.id, region }); this.#kit.host.farmSound("thud"); this.#kit.say(`${firstName(c.name)} empieza ${region === "highlands" ? "aquí en la sierra, " : ""}en el turno de la mañana, de ${hours(rules.shifts.morning.hours)}. Puedes cambiárselo en la libreta, en Personal.`); } }, { main: true, disabled: full || short, first: i === 0 }));
     };
     return h("section", { class: "panel board", "aria-label": "Tablón de avisos" },
-      h("header", {}, h("div", { style: "flex:1" }, h("h2", {}, "Se busca trabajo"), h("p", {}, `${crew.workers.length} de ${rules.maxStaff} personas en tu equipo`)), h("span", { class: "num purse" }, money(s.moneyCents))),
+      h("header", {}, h("div", { style: "flex:1" }, h("h2", {}, "Se busca trabajo"), h("p", {}, `${staff} de ${most} personas en tu equipo${region === "highlands" ? ". Quien contrates aquí se queda en la sierra" : ""}`)), h("span", { class: "num purse" }, money(s.moneyCents))),
       h("div", { class: "body" }, crew.board.length === 0 ? h("p", { class: "empty" }, "Ya no quedan papelitos. Pronto llega más gente buscando trabajo.") : h("div", { class: "seekers" }, ...crew.board.map(paper))),
       h("footer", {}, h("span", { role: "status" }, this.#kit.message() || (crew.advertised ? "Tu anuncio ya está puesto: mañana llegan otros candidatos." : `Los papelitos cambian ${left <= 1 ? "mañana" : `en ${left} días`}.`)), h("div", { style: "display:flex;gap:.7rem" }, this.#kit.close("Cerrar"),
         this.#button(crew.advertised ? "Anuncio puesto" : `Poner un anuncio, $${rules.board.adPrice}`, "ad", () => { this.#kit.run(sim.dispatch("crew.advertise", {})); }, { disabled: crew.advertised || s.moneyCents < rules.board.adPrice * 100 }))));
@@ -55,13 +60,13 @@ export class CrewPanels {
 
   // ---------- Ficha ----------
 
-  #site(s: GameSnapshot): (id: string) => string { return (id) => s.farm.ponds.find((p) => p.siteId === id)?.name ?? id; }
-  #doing(w: WorkerView, s: GameSnapshot): string { return activity(w, this.#site(s), (id) => s.crew.workers.find((o) => o.id === id)?.name); }
+  #site(s: GameSnapshot): (id: string) => string { return (id) => pondIn(s, id)?.name ?? id; }
+  #doing(w: WorkerView, s: GameSnapshot): string { return activity(w, this.#site(s), (id) => allWorkers(s).find((o) => o.id === id)?.name); }
 
   sheet(s: GameSnapshot): HTMLElement {
-    const w = s.crew.workers.find((o) => o.id === this.workerId);
+    const w = allWorkers(s).find((o) => o.id === this.workerId), region: RegionId = s.crew.workers.some((o) => o.id === this.workerId) ? "valley" : "highlands", regions = openRegions(s);
     if (!w) return h("section", { class: "panel paper clipboard", "aria-label": "Trabajador" }, h("header", {}, h("h2", {}, "Ya no trabaja aquí")), h("footer", {}, h("span", {}), this.#kit.close("Cerrar")));
-    const { host } = this.#kit, sim = host.sim(), who = firstName(w.name), out = w.job?.task === "haul", [mood, tone] = moodWord(w), trait = rules.traits.find((t) => t.id === w.trait), manager = s.crew.workers.some((o) => o.role === "manager" && !o.resting);
+    const { host } = this.#kit, sim = host.sim(), who = firstName(w.name), out = w.job?.task === "haul", [mood, tone] = moodWord(w), trait = rules.traits.find((t) => t.id === w.trait), manager = crewIn(s, region).workers.some((o) => o.role === "manager" && !o.resting);
     const run = (r: Parameters<PanelKit["run"]>[0]): boolean => this.#kit.run(r), base = economy.workerDailyWage[w.role], low = Math.ceil((base * rules.wage.least) / WAGE_STEP) * WAGE_STEP, high = Math.floor(base * rules.wage.most);
     const reading = (label: string, word: string, kind = "good", note = ""): HTMLElement => h("div", { class: `reading ${kind}` }, h("dt", {}, label), h("dd", {}, h("strong", {}, word), note ? h("small", {}, note) : null));
     const wage = (by: number) => (): void => { run(sim.dispatch("crew.setWage", { workerId: w.id, wage: w.wage + by })); };
@@ -74,6 +79,7 @@ export class CrewPanels {
             reading("Supervisión", w.role === "manager" ? "No la necesita" : w.guided ? "Ya tiene instrucciones" : "Trabaja por su cuenta", w.guided || w.role === "manager" ? "good" : "fair", guide), reading("Errores", oddsText(w.slipOdds), w.slipOdds > 0.12 ? "bad" : w.slipOdds > 0.06 ? "fair" : "good", `${w.done} tareas hechas, ${w.mistakes} con error.`))),
         h("div", {}, h("h3", { class: "section" }, "Turno"),
           h("div", { class: "choice levels" }, ...SHIFTS.map((id) => { const { name, hours: range, pay } = rules.shifts[id], b = this.#button(name, `shift-${id}`, () => { run(sim.dispatch("crew.setShift", { workerId: w.id, shift: id })); }, { pressed: w.shift === id }); b.append(h("small", {}, `${hours(range)}${pay > 1 ? `, paga ${Math.round((pay - 1) * 100)}% más` : ""}`)); return b; })),
+          ...(regions.length > 1 ? [h("h3", { class: "section" }, "Granja"), h("div", { class: "choice" }, ...regions.map((id) => this.#button(REGION_NAME[id], `farm-${id}`, () => { if (run(sim.dispatch("crew.assign", { workerId: w.id, region: id })) && this.inPerson) host.close(); }, { pressed: region === id, disabled: region === id || out })))] : []),
           h("h3", { class: "section" }, "Tareas"), h("p", { class: "soft tight" }, "Hace primero lo que está más arriba."), this.#tasks(w),
           h("h3", { class: "section" }, "Salario"), h("div", { class: "serve pay" }, h("div", { class: "stepper" }, this.#button("−", "wage-less", wage(-WAGE_STEP), { disabled: w.wage - WAGE_STEP < low, name: "Bajar el salario" }), h("span", { class: "num", "aria-live": "polite" }, `$${w.wage}`), this.#button("+", "wage-more", wage(WAGE_STEP), { disabled: w.wage + WAGE_STEP > high, name: "Subir el salario" })), h("small", {}, w.wage >= w.fairWage ? `Con lo que sabe vale $${w.fairWage}. Le pagas bien.` : `Con lo que sabe vale $${w.fairWage}. Si le pagas mucho menos, se va.`)),
           h("div", { class: "actions" }, this.#button(w.resting ? "Que vuelva a trabajar" : "Dar descanso sin goce", "rest", () => { run(sim.dispatch("crew.setResting", { workerId: w.id, resting: !w.resting })); }, { disabled: out }),
@@ -97,33 +103,36 @@ export class CrewPanels {
   // ---------- Libreta ----------
 
   notebook(s: GameSnapshot): HTMLElement[] {
-    const { crew } = s, { workers } = crew;
+    const regions = openRegions(s), region = this.region ?? this.#kit.host.region(), workers = allWorkers(s), here = crewIn(s, region);
     if (workers.length === 0) return [h("p", { class: "empty" }, "Trabajas sin ayuda. En el tablón de avisos, junto al puesto de doña Meche, la gente del pueblo deja sus datos: alguien puede dar de comer, cuidar el agua o llevar la cosecha mientras tú haces otra cosa."), ...this.#log(s)];
     const payroll = workers.filter((w) => !w.resting).reduce((n, w) => n + w.payCents, 0);
     return [
       h("p", { class: "lead" }, `${workers.length === 1 ? "Una persona trabaja contigo" : `${workers.length} personas trabajan contigo`}. La raya cuesta ${money(payroll)} al día y se paga al amanecer.`),
-      h("div", { class: "rows" }, ...workers.map((w) => {
+      ...(regions.length > 1 ? [h("div", { class: "choice view" }, ...regions.map((id) => this.#button(`${REGION_NAME[id]}, ${crewIn(s, id).workers.length}`, `crew-${id}`, () => { this.region = id; this.#kit.redraw(); }, { pressed: region === id })))] : []),
+      ...(here.workers.length === 0 ? [h("p", {}, "Aquí no trabaja nadie. En la ficha de cada persona puedes pasarla a esta granja.")] : []),
+      h("div", { class: "rows" }, ...here.workers.map((w) => {
         const [mood, tone] = moodWord(w), notes = [w.unpaidDays > 0 ? "Le debes dinero" : tone === "good" ? "" : mood, !w.guided && w.role !== "manager" && !w.resting && w.present ? "Sin supervisión" : ""].filter(Boolean).join(". ");
         return h("div", { class: "row hand" }, this.#face(w), h("div", {}, h("strong", {}, w.name), h("small", {}, `${roleName(w)}, turno de la ${rules.shifts[w.shift].name.toLowerCase()}. ${this.#doing(w, s)}.`), notes ? h("small", { class: "alarm" }, `${notes}.`) : null), h("span", { class: "num" }, money(w.payCents)), this.#button("Ver ficha", `open-${w.id}`, () => { this.workerId = w.id; this.inPerson = false; this.#kit.host.showWorker(w.id, false); }));
-      })), ...this.#orders(s), ...this.#log(s)];
+      })), ...this.#orders(s, region), ...this.#log(s, region)];
   }
 
-  #orders(s: GameSnapshot): HTMLElement[] {
-    const { orders } = s.crew, sim = this.#kit.host.sim(), set = (change: Partial<OrdersView>) => (): void => { this.#kit.run(sim.dispatch("crew.setOrders", change)); }, has = (task: TaskId): boolean => s.crew.workers.some((w) => w.tasks.includes(task) && !w.resting);
+  #orders(s: GameSnapshot, region: RegionId): HTMLElement[] {
+    const { orders, workers } = crewIn(s, region), sim = this.#kit.host.sim(), set = (change: Partial<OrdersView>) => (): void => { this.#kit.run(sim.dispatch("crew.setOrders", { ...change, region })); }, has = (task: TaskId): boolean => workers.some((w) => w.tasks.includes(task) && !w.resting);
     const stepper = (id: string, value: number, text: string, by: number, high: number, change: (v: number) => Partial<OrdersView>, name: string): HTMLElement => h("div", { class: "stepper" }, this.#button("−", `less-${id}`, set(change(Math.max(0, value - by))), { disabled: value <= 0, name: `Menos ${name}` }), h("span", { class: "num", "aria-live": "polite" }, text), this.#button("+", `more-${id}`, set(change(Math.min(high, value + by))), { disabled: value >= high, name: `Más ${name}` }));
     const line = (label: string, note: string, control: HTMLElement): HTMLElement => h("div", { class: "order" }, h("div", {}, h("strong", {}, label), note ? h("small", {}, note) : null), control);
-    const reserve = Math.round(orders.reserveCents / 100), ponds = s.farm.ponds.filter((p) => p.phase !== "wild");
-    return [h("h3", { class: "section" }, "Instrucciones para el equipo"),
-      h("div", { class: "choice levels" }, ...SELL.map(([id, name, text]) => { const b = this.#button(name, `sell-${id}`, set({ sellTo: id }), { pressed: orders.sellTo === id }); b.append(h("small", {}, text)); return b; })),
+    const reserve = Math.round(orders.reserveCents / 100), ponds = farmIn(s, region).ponds.filter((p) => p.phase !== "wild"), plant = s.commerce.upgrades.find((u) => u.id === (region === "valley" ? "plant" : "smokehouse"));
+    return [h("h3", { class: "section" }, openRegions(s).length > 1 ? `Instrucciones para ${REGION_NAME[region]}` : "Instrucciones para el equipo"),
+      h("div", { class: "choice levels" }, ...SELL[region].map(([id, name, text]) => { const b = this.#button(name, `sell-${id}`, set({ sellTo: id }), { pressed: orders.sellTo === id }); b.append(h("small", {}, text)); return b; })),
       !has("haul") && !has("manage") && orders.sellTo !== "hold" ? h("p", { class: "soft tight" }, "Ahora nadie vende la cosecha: eso lo hacen un chofer o un encargado.") : h("span", {}),
       line("Alimento que no debe faltar", has("haul") || has("manage") ? "Costales en la bodega. Con muchos peces piden más." : "Lo compra un chofer o un encargado. Por ahora te toca a ti.", stepper("sacks", orders.feedSacks, `${orders.feedSacks}`, 1, 60, (v) => ({ feedSacks: v }), "costales")),
       line("Dinero que no deben tocar", "Con menos de esto no compran nada.", stepper("reserve", reserve, `$${reserve.toLocaleString("es-MX")}`, 100, 20_000, (v) => ({ reserveCents: v * 100 }), "reserva")),
       line("Cosechar cuando den la talla", has("harvest") ? "" : "Nadie tiene esa tarea ahora.", h("div", { class: "choice" }, this.#button("Sí", "auto-yes", set({ harvest: true }), { pressed: orders.harvest }), this.#button("No", "auto-no", set({ harvest: false }), { pressed: !orders.harvest }))),
-      ...ponds.map((p) => { const plan = orders.restock[p.siteId] ?? "none"; return line(`Resembrar el ${p.name.toLowerCase()}`, "", h("div", { class: "choice" }, ...[["none", "No"], ["same", "Lo mismo"], ...farmableSpecies.map((x) => [x.id, species.find((k) => k.id === x.id)?.name ?? x.id])].map(([id = "", name = ""]) => this.#button(name, `plan-${p.siteId}-${id}`, set({ restock: { ...orders.restock, [p.siteId]: id } }), { pressed: plan === id })))); })];
+      ...(plant ? [line(region === "valley" ? "Filetear la cosecha" : "Ahumar la trucha", has("process") ? "Lo que no va a un pedido pasa por la sala de proceso." : "Nadie tiene esa tarea ahora.", h("div", { class: "choice" }, this.#button("Sí", "process-yes", set({ process: true }), { pressed: orders.process }), this.#button("No", "process-no", set({ process: false }), { pressed: !orders.process })))] : []),
+      ...ponds.map((p) => { const plan = orders.restock[p.siteId] ?? "none"; return line(`Resembrar ${theSite(p.name)}`, "", h("div", { class: "choice" }, ...[["none", "No"], ["same", "Lo mismo"], ...speciesIn(region).map((x) => [x.id, species.find((k) => k.id === x.id)?.name ?? x.id])].map(([id = "", name = ""]) => this.#button(name, `plan-${p.siteId}-${id}`, set({ restock: { ...orders.restock, [p.siteId]: id } }), { pressed: plan === id })))); })];
   }
 
-  #log(s: GameSnapshot): HTMLElement[] {
-    const lines = [...s.crew.log].reverse().slice(0, LOG_LINES), today = s.date.day, day = (e: CrewLogEntry): number => Math.floor(e.at / 1440), when = (e: CrewLogEntry): string => `${day(e) === today ? "Hoy" : day(e) === today - 1 ? "Ayer" : `Día ${day(e) + 1}`}, ${Math.floor((e.at % 1440) / 60)}:${String(Math.floor(e.at % 60)).padStart(2, "0")}`;
+  #log(s: GameSnapshot, region: RegionId = "valley"): HTMLElement[] {
+    const lines = [...crewIn(s, region).log].reverse().slice(0, LOG_LINES), today = s.date.day, day = (e: CrewLogEntry): number => Math.floor(e.at / 1440), when = (e: CrewLogEntry): string => `${day(e) === today ? "Hoy" : day(e) === today - 1 ? "Ayer" : `Día ${day(e) + 1}`}, ${Math.floor((e.at % 1440) / 60)}:${String(Math.floor(e.at % 60)).padStart(2, "0")}`;
     if (lines.length === 0) return [];
     return [h("h3", { class: "section" }, "Bitácora"), h("ol", { class: "logbook" }, ...lines.map((e) => h("li", { class: isTrouble(e.kind) ? "bad" : "" }, h("time", {}, when(e)), h("span", {}, `${crewLine(e, this.#site(s))}.`))))];
   }
