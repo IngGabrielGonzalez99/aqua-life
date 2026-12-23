@@ -6,6 +6,7 @@ import type { CommandError, CrewLogEntry, DeathCause, GameSnapshot, Place, SaveF
 import { GameAudio } from "../audio/audio.ts";
 import { Character } from "../character/character.ts";
 import { FishingView } from "../fishing/fishing-view.ts";
+import { LegendShadow } from "../fishing/legend-shadow.ts";
 import type { FishingWater } from "../fishing/fishing-view.ts";
 import { CameraRig } from "../player/camera-rig.ts";
 import type { Framing } from "../player/camera-rig.ts";
@@ -30,7 +31,7 @@ import { Hud } from "../ui/hud.ts";
 import type { Hint } from "../ui/hud.ts";
 import { grams, plural } from "../ui/farm-panels.ts";
 import { Panels } from "../ui/panels.ts";
-import { allPonds, allWorkers, capital, coldIn, crewIn, farmIn, gender, goodsName, pondIn, REGION_NAME, theSite, theVehicle } from "../ui/words.ts";
+import { allPonds, allWorkers, capital, coldIn, crewIn, farmIn, gender, goodsName, legendOf, pondIn, REGION_NAME, theSite, theVehicle } from "../ui/words.ts";
 import type { BookTab, PanelHost, PanelName } from "../ui/panels.ts";
 import { createBuildings, glassMaterial } from "../world/buildings.ts";
 import type { Buildings } from "../world/buildings.ts";
@@ -90,6 +91,7 @@ export class Game {
   readonly player: Player;
   readonly rig: CameraRig;
   readonly fishing: FishingView;
+  readonly legend: LegendShadow;
   sim: Simulation = createSimulation({ seed: 1 });
   mode: Mode = "title";
   readonly #input: Input;
@@ -205,6 +207,7 @@ export class Game {
     this.player = new Player(this.#hero, this.#colliders);
     this.rig = new CameraRig(camera, this.#colliders);
     this.fishing = new FishingView(scene, this.#hero, (x, z) => (inSierra(x, z) ? this.#lagoon : this.#lake), this.#drops, this.#colliders);
+    this.legend = new LegendShadow(scene, (x, z) => (inSierra(x, z) ? this.#lagoon : this.#lake), this.#drops);
     this.#input = new Input(canvas);
     this.#padFocus = new PadFocus(ui);
     this.#thumbnails = renderThumbnails(renderer);
@@ -328,11 +331,24 @@ export class Game {
     const { sim } = this, audio = this.#audio;
     sim.on("fishing.nibble", () => { this.fishing.nibble(); audio.nibble(); });
     sim.on("fishing.bite", () => { this.fishing.bite(); audio.bite(); this.#hud.notify("¡Pica!", 1.4, true); });
-    sim.on("fishing.hooked", ({ strength }) => { audio.hook(); this.fishing.showHooked(strength); this.#hud.notify(strength > 0.7 ? "¡Es grande!" : "¡Enganchado!", 1.2); });
+    sim.on("fishing.hooked", ({ strength, legendId }) => { audio.hook(); this.fishing.showHooked(strength, legendId); if (legendId) this.legend.hide(); this.#hud.notify(legendId ? `¡Es ${this.#legendName(legendId)}!` : strength > 0.7 ? "¡Es grande!" : "¡Enganchado!", legendId ? 2.4 : 1.2, legendId !== null); });
     sim.on("fishing.lost", ({ reason }) => {
       this.fishing.reset();
       if (reason === "line_snapped") audio.snap(); else audio.escape();
-      this.#hud.notify(LOST[reason] ?? "", 2.8);
+      const fled = this.#fled;
+      this.#fled = null;
+      this.#hud.notify(fled ? `${reason === "line_snapped" ? "Reventó la línea" : reason === "escaped" ? "Se soltó" : reason === "too_early" ? "Muy pronto: lo espantaste" : "Tardaste en clavar"}. ${this.#legendName(fled, true)} se fue por hoy${reason === "line_snapped" || (reason === "escaped" && sim.snapshot().gear.rodId !== "rod_carbon") ? ". Con una caña más fuerte será otra cosa" : ""}` : LOST[reason] ?? "", fled ? 4 : 2.8);
+    });
+    sim.on("legend.lured", () => { this.legend.lure(); this.#hud.notify("La sombra cambia de rumbo. No te muevas", 3); });
+    sim.on("legend.ignored", ({ why }) => { this.legend.ignore(); this.#hud.notify(why === "bait" ? "La sombra pasó de largo: querrá otra carnada" : "La sombra no se acerca a tan poca agua: lanza más adentro", 3.4); });
+    sim.on("legend.fled", ({ legendId }) => { this.#fled = legendId; this.legend.flee(this.fishing.bobber.position); audio.splash(1); });
+    sim.on("legend.caught", ({ legendId, weightKg, isFirst }) => {
+      this.fishing.land(legendId, weightKg, true);
+      this.legend.hide();
+      audio.caught(true);
+      this.#hud.clearNotice();
+      this.#setMode("catch");
+      this.#card.replaceChildren(Panels.legendCard(this.#host, { id: legendId, weightKg, isFirst, bestKg: sim.snapshot().legends.find((l) => l.id === legendId)?.bestKg ?? 0 }));
     });
     sim.on("fishing.caught", (e) => {
       this.fishing.land(e.speciesId, e.weightKg);
@@ -401,9 +417,14 @@ export class Game {
     for (const id of REGION_IDS) this.#farms[id].onSplash = (x, z, power) => { const dx = x - this.player.position.x, dz = z - this.player.position.z; audio.distantSplash(Math.hypot(dx, dz) + 26 * (1 - Math.min(1, power * 3)), clamp(-Math.sin(Math.atan2(dx, dz) - this.rig.yaw), -0.9, 0.9)); };
     this.#life.onJump = (at) => { const d = at.clone().sub(this.player.position), side = Math.sin(Math.atan2(d.x, d.z) - this.rig.yaw); audio.distantSplash(d.length(), clamp(-side, -0.9, 0.9)); };
     this.fishing.onSplashdown = (distanceM, depthM) => {
-      const result = this.sim.dispatch("fishing.cast", { distanceM, depthM, region: this.#region });
+      const result = this.sim.dispatch("fishing.cast", { distanceM, depthM, region: this.#region, legendId: this.legend.near(this.fishing.bobber.position.x, this.fishing.bobber.position.z) });
       if (!result.ok) this.#hud.notify(OPEN_ERRORS[result.error] ?? "Ahora no se puede lanzar");
       return result.ok;
+    };
+    this.legend.onRoll = (at, first) => {
+      const dx = at.x - this.player.position.x, dz = at.z - this.player.position.z, away = Math.hypot(dx, dz);
+      audio.distantSplash(away * 0.45, clamp(-Math.sin(Math.atan2(dx, dz) - this.rig.yaw), -0.9, 0.9));
+      if (first && away < 34 && this.mode === "play" && this.#riding === null) this.#hud.notify("Algo enorme asomó el lomo en el agua", 3.2, true);
     };
     this.fishing.onEvent = (event) => {
       if (event === "cast") audio.cast();
@@ -841,8 +862,14 @@ export class Game {
     this.#setMode("play");
   }
 
-  #resolveCatch(keep: boolean): void {
+  /** Se fue en este mismo instante: el aviso de la pesca perdida lo menciona. */
+  #fled: string | null = null;
+  /** Su nombre, si ya le contaron la historia. */
+  #legendName(id: string, capital = false): string { const known = this.sim.snapshot().legends.find((l) => l.id === id), name = legendOf(id)?.name; return known && name && (known.heard || known.count > 0) ? name : capital ? "Ese gigante" : "un gigante"; }
+
+  #resolveCatch(wanted: boolean): void {
     if (this.mode !== "catch") return;
+    const { fishing } = this.sim.snapshot(), keep = wanted && !(fishing.phase === "landed" && fishing.legend);
     if (!this.sim.dispatch("fishing.resolve", { keep }).ok) { this.#audio.refuse(); return; }
     if (keep) this.#audio.bag();
     this.fishing.resolve(keep);
@@ -968,6 +995,7 @@ export class Game {
     for (const id of REGION_IDS) if (refresh || (id === "valley" ? !sierra && camera.position.x < VALLEY_IN_SIGHT : this.#sierraRoot.visible)) this.#farms[id].update(dt, time, farmIn(s, id), s.commerce.upgrades, coldIn(s, id), sky, position);
     this.#east.update(time, sky, camera.position, s.commerce.stall);
     this.#highlands.update(time, sky, camera.position, clamp(s.sierra.farm.streamLps / 21, 0, 1));
+    this.legend.update(this.mode === "play" || this.mode === "catch" ? dt : 0, s.legends.find((l) => l.here && legendOf(l.id)?.region === this.#region)?.id ?? null, position, this.fishing.floating);
     this.#drops.update(dt, sky.ambient);
     this.#fill.position.copy(camera.position).setY(camera.position.y + 0.5);
     this.#fill.intensity = MathUtils.damp(this.#fill.intensity, this.mode === "catch" ? 5 : 0, 5, dt);

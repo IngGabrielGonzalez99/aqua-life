@@ -1,4 +1,4 @@
-import type { ProductForm, RegionId, RoleId, Season, ShiftId, SkillId, StallLevel, TaskId } from "@aqua/content";
+import type { ProductForm, RegionId, RoleId, Season, ShiftId, SkillId, StallLevel, TaskId, TellerId, WeatherId } from "@aqua/content";
 import type { CalendarDate } from "../core/clock.ts";
 import type { DeathCause } from "../aquaculture/farm.ts";
 import type { Stage, WaterState } from "../aquaculture/growth.ts";
@@ -67,7 +67,7 @@ export interface Commands {
   "time.setSpeed": { readonly speed: TimeSpeed };
   "time.sleep": Record<string, never>;
   /** La profundidad la mide el cliente en su terreno; las reglas solo la usan para elegir especie. */
-  "fishing.cast": { readonly distanceM: number; readonly depthM: number; /** Aguas donde cae el anzuelo. Sin decirlo, el lago del valle. */ readonly region?: RegionId };
+  "fishing.cast": { readonly distanceM: number; readonly depthM: number; /** Aguas donde cae el anzuelo. Sin decirlo, el lago del valle. */ readonly region?: RegionId; /** Pez legendario junto al que cayó, según el cliente. */ readonly legendId?: string | null };
   "fishing.hook": Record<string, never>;
   "fishing.reel": { readonly pulling: boolean };
   /** Qué hacer con el pez en la mano. */
@@ -157,6 +157,8 @@ export interface Commands {
   /** Concesión de agua para abrir la granja de la sierra. */
   "company.openHighlands": Record<string, never>;
   /** El camión va a la capital, vende lo indicado, entrega pedidos y regresa. */
+  /** Platica con un vecino: cuenta las historias que toquen y paga las que ya se cumplieron. */
+  "legend.talk": { readonly teller: TellerId };
   "travel.capital": { readonly vehicleId: string; readonly shares: SaleShares };
   "travel.bus": { readonly to: "city" | "valley" | "highlands" };
   "world.place": { readonly at: Place; readonly inCity: boolean };
@@ -173,9 +175,18 @@ export interface GameEvents {
   "weather.changed": { readonly weather: Weather };
   "fishing.nibble": Record<string, never>;
   "fishing.bite": { readonly windowSeconds: number };
-  "fishing.hooked": { readonly strength: number };
+  "fishing.hooked": { readonly strength: number; readonly legendId: string | null };
   "fishing.caught": { readonly speciesId: string; readonly weightKg: number; readonly isRecord: boolean; readonly isNew: boolean };
   "fishing.lost": { readonly reason: LostReason };
+  /** El pez dejó de pasear y va hacia el anzuelo. */
+  "legend.lured": { readonly legendId: string };
+  /** Pasó junto al anzuelo sin hacer caso. */
+  "legend.ignored": { readonly legendId: string; readonly why: "bait" | "depth" };
+  /** Se escapó: no vuelve hasta la próxima vez que le toque salir. */
+  "legend.fled": { readonly legendId: string };
+  "legend.caught": { readonly legendId: string; readonly weightKg: number; readonly isFirst: boolean };
+  "legend.heard": { readonly legendId: string };
+  "legend.paid": { readonly legendId: string; readonly cents: number };
   "money.changed": { readonly deltaCents: number; readonly balanceCents: number; readonly reason: MoneyReason };
   "farm.built": { readonly siteId: string };
   "farm.deaths": { readonly siteId: string; readonly count: number; readonly cause: DeathCause };
@@ -209,7 +220,7 @@ export interface GameEvents {
   "inventory.changed": { readonly usedKg: number; readonly capacityKg: number };
 }
 
-export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle" | "stall" | "penalty" | "wages" | "company" | "loan" | "tax";
+export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle" | "stall" | "penalty" | "wages" | "company" | "loan" | "tax" | "prize";
 export type AuditFault = "sick" | "dirty" | "crowded";
 
 export interface DealView { readonly id: string; readonly clientId: string; readonly client: string; /** Comprador en cuyo local se entrega. */ readonly at: string; readonly speciesId: string; readonly kg: number; readonly every: number; readonly deliveries: number; readonly minG: number; readonly minFresh: number; readonly centsPerKg: number }
@@ -357,7 +368,7 @@ export interface TravelView {
   readonly fuelOpen: boolean;
 }
 
-export type Weather = "clear" | "cloudy" | "rain" | "storm" | "fog";
+export type Weather = WeatherId;
 
 /** Datos planos y serializables: sirven igual para la interfaz, el guardado y otro motor. */
 export interface GameSnapshot {
@@ -381,6 +392,7 @@ export interface GameSnapshot {
   readonly commerce: CommerceView;
   readonly crew: CrewView;
   readonly log: Readonly<Record<string, CatchRecord>>;
+  readonly legends: readonly LegendView[];
   readonly ledger: Ledger;
 }
 
@@ -397,6 +409,18 @@ export interface CatchRecord {
   readonly bestKg: number;
 }
 
+export interface LegendView {
+  readonly id: string;
+  /** Ya le contaron la historia. */
+  readonly heard: boolean;
+  readonly count: number;
+  readonly bestKg: number;
+  /** Anda ahora mismo en sus aguas. */
+  readonly here: boolean;
+  /** Lo sacó y todavía no se lo cuenta a quien ofreció el premio. */
+  readonly owed: boolean;
+}
+
 export interface Ledger {
   readonly earnedCents: number;
   readonly spentCents: number;
@@ -411,7 +435,7 @@ export type FishingState =
   | { readonly phase: "waiting"; readonly distanceM: number }
   | { readonly phase: "bite"; readonly distanceM: number; readonly secondsLeft: number }
   | { readonly phase: "reeling"; readonly tension: number; readonly distanceM: number; readonly running: boolean; readonly stamina: number }
-  | { readonly phase: "landed"; readonly speciesId: string; readonly weightKg: number; readonly fits: boolean };
+  | { readonly phase: "landed"; /** Especie o pez legendario. */ readonly speciesId: string; readonly weightKg: number; readonly fits: boolean; /** Un legendario solo se puede soltar. */ readonly legend: boolean };
 
 export interface SaveFile {
   readonly version: number;

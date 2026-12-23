@@ -4,7 +4,7 @@ import { readyKg } from "@aqua/sim";
 import type { GameSnapshot } from "@aqua/sim";
 import { money } from "./dom.ts";
 import { isEating } from "./farm-panels.ts";
-import { crewIn, farmIn, goodsLabel, openRegions, theSite } from "./words.ts";
+import { crewIn, farmIn, goodsLabel, legendOf, openRegions, TELLERS, theSite } from "./words.ts";
 
 export interface Goal { readonly title: string; readonly text: string; readonly progress: number | null }
 
@@ -118,6 +118,8 @@ export function currentGoal(s: GameSnapshot): Goal {
   if (travel?.urgent) return travel;
   if (trade?.urgent) return trade;
   if (farm?.urgent) return farm;
+  const owed = s.legends.find((l) => l.owed), prize = legendOf(owed?.id ?? "");
+  if (prize) return { title: `Cuenta que viste a ${prize.name}`, text: `Hay un premio de ${money(prize.prize * 100)} esperándote ${TELLERS[prize.teller].place}.`, progress: null };
   if (s.gear.bestRodId === "rod_basic" && s.farm.ponds.every((p) => p.phase === "wild")) return saving("rod_fiber", "Estrena una caña de fibra", "Llega más lejos y aguanta más.");
   if (farm) return farm;
   if (crew) return crew;
@@ -133,5 +135,8 @@ export function currentGoal(s: GameSnapshot): Goal {
   if (s.gear.bestRodId === "rod_fiber") return saving("rod_carbon", "Ahorra para la caña de carbono", "La necesitas para los peces grandes.");
   if (s.log["gar"] === undefined) return { title: "Encuentra al pejelagarto", text: "Sale en lo hondo, entre las 17:00 y las 23:00. Prueba con el señuelo.", progress: null };
   if (caught < 6) return { title: "Completa la libreta", text: `Conoces ${caught} de las 6 especies del lago. Cambia de hora, de fondo y de carnada.`, progress: caught / 6 };
-  return { title: "El lago ya no tiene secretos", text: "Conoces las seis especies. Ahora, a romper tus récords.", progress: 1 };
+  const chased = s.legends.find((l) => l.heard && l.count === 0), legend = legendOf(chased?.id ?? ""), rumor = legendOf(s.legends.find((l) => l.count === 0 && (legendOf(l.id)?.region === "valley" || s.commerce.company.highlands))?.id ?? "");
+  if (legend) return { title: `Busca a ${legend.name}`, text: legend.clue, progress: null };
+  if (rumor) return { title: "Hay un rumor en el agua", text: `Pesca un poco más y pregunta ${TELLERS[rumor.teller].place}.`, progress: null };
+  return { title: "El lago ya no tiene secretos", text: "Conoces las seis especies y sus leyendas. Ahora, a romper tus récords.", progress: 1 };
 }

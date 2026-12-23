@@ -9,7 +9,7 @@ const vertexShader = "attribute float shape; varying vec3 vWorld; varying float 
 const fragmentShader = /* glsl */ `
   uniform vec3 uSun, uSunColor, uAmbient, uFogColor, uSky;
   uniform vec4 uRipples[${RIPPLES}];
-  uniform float uTime, uFog, uWind, uRain, uDirt, uFill;
+  uniform float uTime, uFog, uWind, uRain, uDirt, uFill, uMurk;
   varying vec3 vWorld; varying float vShape;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
@@ -33,7 +33,7 @@ const fragmentShader = /* glsl */ `
     color += uSunColor * pow(max(dot(reflect(-v, normalize(vec3(n.x*1.7,1.,n.z*1.7))), uSun), 0.), 260.) * .8 * smoothstep(-.02,.06,uSun.y);
     color = mix(color, vec3(.33,.36,.14)*light, scum*.55);
     float dist = length(cameraPosition - vWorld), fog = 1. - exp(-uFog*uFog*dist*dist);
-    float murk = mix(.52, .95, smoothstep(.02,.6,uDirt));
+    float murk = mix(uMurk, .95, smoothstep(.02,.6,uDirt));
     gl_FragColor = vec4(mix(color, uFogColor, fog), clamp(mix(.2, murk, depth) + fresnel*.7 + scum*.4, 0., .97) * smoothstep(uFill, uFill - .03, vShape));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -45,11 +45,13 @@ export class PondWater {
   readonly #ripples = Array.from({ length: RIPPLES }, () => new Vector4(0, 0, -99, 0));
   readonly #uniforms = {
     uSun: { value: new Vector3(0, 1, 0) }, uSunColor: { value: new Color() }, uAmbient: { value: new Color() }, uFogColor: { value: new Color() }, uSky: { value: new Color() }, uRipples: { value: this.#ripples },
-    uTime: { value: 0 }, uFog: { value: 0 }, uWind: { value: 0.4 }, uRain: { value: 0 }, uDirt: { value: 0 }, uFill: { value: 1 },
+    uTime: { value: 0 }, uFog: { value: 0 }, uWind: { value: 0.4 }, uRain: { value: 0 }, uDirt: { value: 0 }, uFill: { value: 1 }, uMurk: { value: 0.52 },
   };
   #next = 0;
 
-  constructor(site: Site, shapeAt = (x: number, z: number): number => siteShape(site, x, z)) {
+  /** `murk`: cuánto tapa el fondo el agua limpia en lo hondo. */
+  constructor(site: Site, shapeAt = (x: number, z: number): number => siteShape(site, x, z), murk = 0.52) {
+    this.#uniforms.uMurk.value = murk;
     // En un canal el agua es pareja: no hay orilla que se aclare
     const g: BufferGeometry = site.canal ? new PlaneGeometry(site.rx * 2, site.rz * 2, 10, 3).rotateX(-Math.PI / 2) : new CircleGeometry(1.12, 48).rotateX(-Math.PI / 2).scale(site.rx, 1, site.rz), p = g.getAttribute("position"), count = p.count;
     const values = new Float32Array(count);

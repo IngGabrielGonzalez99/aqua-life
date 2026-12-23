@@ -24,7 +24,7 @@ const { smoothstep } = MathUtils;
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
 const GREEN = { background: "#2f5d4c", ink: "#f4ecd4", border: "#f4ecd4" } as const;
 const MOSS = PAL.pineLit.clone().lerp(PAL.grassB, 0.5);
-/** Laguna vista como un estanque más: el agua se dibuja igual y siempre está limpia. */
+/** Laguna vista como un estanque más: el agua se dibuja igual y siempre está limpia. Es honda: las sombras de los pinos casi no llegan al fondo y no se confunden con un pez. */
 const LAGOON_SITE: Site = { id: "lagoon", x: LAGOON.x, z: LAGOON.z, rx: LAGOON.rx, rz: LAGOON.rz, rim: LAGOON.level };
 
 function shade(x: number, y: number, z: number, normalY: number, c: Color): Color {
@@ -161,7 +161,7 @@ export class SierraWorld {
     this.#stream.mesh.renderOrder = 1;
     root.add(this.#stream.mesh);
     nearby.add(this.#stream.mesh, 355, 335, 190);
-    this.lagoon = new PondWater(LAGOON_SITE, lagoonShape);
+    this.lagoon = new PondWater(LAGOON_SITE, lagoonShape, 0.86);
     this.lagoon.mesh.position.set(LAGOON.x, LAGOON.level, LAGOON.z);
     root.add(this.lagoon.mesh);
     nearby.add(this.lagoon.mesh, LAGOON.x, LAGOON.z, 230);

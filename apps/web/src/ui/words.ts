@@ -1,5 +1,5 @@
-import { city, market, species, vehicles } from "@aqua/content";
-import type { ProductForm, RegionId } from "@aqua/content";
+import { city, legends, market, species, vehicles } from "@aqua/content";
+import type { LegendDef, ProductForm, RegionId, TellerId } from "@aqua/content";
 import { parseGoods } from "@aqua/sim";
 import type { CrewView, FarmView, GameSnapshot, PondView } from "@aqua/sim";
 
@@ -25,6 +25,13 @@ export function goodsName(speciesId: string, form?: ProductForm): string {
 export const goodsLabel = (key: string): string => { const { speciesId, form } = parseGoods(key); return goodsName(speciesId, form); };
 /** Clave del retrato de una mercancía. */
 export const goodsPicture = (speciesId: string, form?: ProductForm): string => (form ? `${speciesId}:${form}` : speciesId);
+
+export const legendOf = (id: string): LegendDef | undefined => legends.find((l) => l.id === id);
+/** Quién cuenta cada historia: su nombre y dónde encontrarlo. */
+export const TELLERS: Readonly<Record<TellerId, { readonly name: string; readonly place: string }>> = {
+  meche: { name: "Doña Meche", place: "en el puesto de doña Meche" }, chuy: { name: "Don Chuy", place: "junto a la camioneta de don Chuy" }, perla: { name: "La dueña de La Perla", place: "en la pescadería La Perla" },
+  fonda: { name: "La cocinera de la fonda", place: "en la fonda de la sierra" }, anzuelo: { name: "El dueño de El Anzuelo", place: "en la ferretería El Anzuelo" },
+};
 
 /** "el estanque chico", "la terraza de abajo". */
 export const theSite = (name: string): string => name.startsWith("El ") ? name.toLowerCase() : `${name.startsWith("Terraza") ? "la" : "el"} ${name.toLowerCase()}`;

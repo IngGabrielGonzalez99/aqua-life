@@ -1,7 +1,7 @@
 import { Box3, DirectionalLight, Group, HemisphereLight, OrthographicCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderTarget } from "three";
 import type { Object3D, WebGLRenderer } from "three";
 import type { ProductForm } from "@aqua/content";
-import { items, market, species, vehicles } from "@aqua/content";
+import { items, legends, market, species, vehicles } from "@aqua/content";
 import { vehicleModel } from "../vehicles/models.ts";
 import { backpackModel } from "../character/character.ts";
 import { Rod } from "../character/rod.ts";
@@ -53,7 +53,7 @@ export function renderThumbnails(renderer: WebGLRenderer): ReadonlyMap<string, s
   canvas.width = W;
   canvas.height = H;
   if (context === null) return out;
-  const models: [string, Object3D][] = [...species.map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")], ...([["coldroom", coldRoomModel()], ["silo", siloModel()], ["sierra_cold", coldRoomModel()], ["plant", plantModel()], ["smokehouse", smokehouseModel()]] as const).map(([id, model]): [string, Object3D] => { model.rotation.set(0.16, -0.5, 0); return [id, new Group().add(model)]; }), ...goods().map((key): [string, Object3D] => { const [id = "", form] = key.split(":"), crate = solid([crateGeometry(id, form as ProductForm)]); crate.rotation.set(0.62, -0.45, 0); return [key, new Group().add(crate)]; }), ...vehicles.map(({ id }): [string, Object3D] => { const { root } = vehicleModel(id); root.rotation.set(0.2, 0.95, 0); return [id, new Group().add(root)]; })];
+  const models: [string, Object3D][] = [...[...species, ...legends].map((s): [string, Object3D] => { const fish = createFish(s.id, 1); fish.rotation.y = -0.28; return [s.id, fish]; }), ...items.map((item): [string, Object3D] => [item.id, itemModel(item.id)]), ["feed_sack", itemModel("feed_sack")], ...([["coldroom", coldRoomModel()], ["silo", siloModel()], ["sierra_cold", coldRoomModel()], ["plant", plantModel()], ["smokehouse", smokehouseModel()]] as const).map(([id, model]): [string, Object3D] => { model.rotation.set(0.16, -0.5, 0); return [id, new Group().add(model)]; }), ...goods().map((key): [string, Object3D] => { const [id = "", form] = key.split(":"), crate = solid([crateGeometry(id, form as ProductForm)]); crate.rotation.set(0.62, -0.45, 0); return [key, new Group().add(crate)]; }), ...vehicles.map(({ id }): [string, Object3D] => { const { root } = vehicleModel(id); root.rotation.set(0.2, 0.95, 0); return [id, new Group().add(root)]; })];
   for (const [id, model] of models) {
     scene.add(model);
     model.updateMatrixWorld(true);

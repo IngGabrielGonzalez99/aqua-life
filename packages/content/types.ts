@@ -115,6 +115,41 @@ export interface FishingDef {
   readonly standHours: Range;
 }
 
+/** Quien cuenta la historia de un pez legendario y paga por saber que es cierta. */
+export type TellerId = "meche" | "chuy" | "perla" | "fonda" | "anzuelo";
+export type WeatherId = "clear" | "cloudy" | "rain" | "storm" | "fog";
+
+/** Un pez único, con nombre. No se vende: se saca, se suelta y vuelve más grande. */
+export interface LegendDef {
+  readonly id: string;
+  readonly name: string;
+  /** Qué clase de pez es. */
+  readonly kind: string;
+  readonly region: RegionId;
+  readonly weightKg: Range;
+  /** Aparece entre estas horas, con uno de estos climas. */
+  readonly hours: Range;
+  readonly weather: readonly WeatherId[];
+  readonly bait: string;
+  readonly minDepthM: number;
+  /** Probabilidad de que aparezca un día en que se cumple lo demás. */
+  readonly chance: number;
+  /** Puede pasar de 1, que es el más fuerte de los peces comunes. */
+  readonly strength: number;
+  /** Cuántas veces más aguanta que un pez común de su fuerza, siempre mayor que 1. */
+  readonly grit: number;
+  readonly windowSeconds: number;
+  /** Días que descansa después de que lo sacan. */
+  readonly restDays: number;
+  readonly prize: number;
+  readonly teller: TellerId;
+  /** Capturas que hacen falta para que le cuenten la historia al jugador. */
+  readonly afterCatches: number;
+  readonly tale: string;
+  readonly clue: string;
+  readonly thanks: string;
+}
+
 interface ItemBase {
   readonly id: string;
   readonly name: string;

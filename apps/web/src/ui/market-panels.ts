@@ -21,7 +21,7 @@ const GREETING: Readonly<Record<string, string>> = {
   central: "«Aquí se mueve por tonelada. Si trae menos de ochenta kilos, mejor en el mercado.»", portal: "«Compro poquito, pero pago bien. Eso sí: fresco y de buen tamaño, que va directo al plato.»",
   fonda: "«Trucha del arroyo, fresca o ahumada, es lo que me piden los que suben a la sierra. Aquí se la compro.»",
 };
-const SOURCES: Readonly<Record<string, string>> = { granja: "Don Chuy", ciudad: "La Perla", central: "Central", portal: "El Portal", fonda: "La fonda", capital: "La capital", puesto: "Tu puesto", pedidos: "Pedidos", pueblo: "Doña Meche", otros: "Otros" };
+const SOURCES: Readonly<Record<string, string>> = { granja: "Don Chuy", ciudad: "La Perla", central: "Central", portal: "El Portal", fonda: "La fonda", capital: "La capital", puesto: "Tu puesto", pedidos: "Pedidos", pueblo: "Doña Meche", leyendas: "Premios por leyendas", otros: "Otros" };
 const REASONS: Readonly<Partial<Record<MoneyReason, string>>> = { purchase: "Pesca y carnada", farm: "Granja y alimento", upkeep: "Mantenimiento y luz", vehicle: "Vehículos y viajes", stall: "Renta y comisión del puesto", penalty: "Pedidos fallados", wages: "Salarios", company: "Trámites de la empresa", loan: "Abonos del préstamo", tax: "Impuestos" };
 /** Compradores que todavía no están al alcance no se comparan. */
 const reachable = (s: GameSnapshot): readonly BuyerDef[] => market.buyers.filter((b) => (b.id !== "fonda" || s.commerce.company.highlands) && (b.id !== "capital" || s.commerce.company.level >= city.capital.minLevel));

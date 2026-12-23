@@ -10,6 +10,7 @@ export { fairWage, inShift, mistakeOdds } from "./crew/crew.ts";
 export * from "./economy/market.ts";
 export * from "./fishing/bite.ts";
 export * from "./fishing/fight.ts";
+export { isHere, newLegends } from "./fishing/legends.ts";
 export * from "./world/weather.ts";
 export { BAR_SLOTS } from "./inventory/bag.ts";
 export { gearKg, performanceOf } from "./vehicles/vehicles.ts";

@@ -13,7 +13,7 @@ export interface BiteContext {
 const OFF_HOURS = 0.2;
 const DEPTH_FALLOFF_M = 0.6;
 
-function inHours(hour: number, [from, to]: readonly [number, number]): boolean {
+export function inHours(hour: number, [from, to]: readonly [number, number]): boolean {
   return from <= to ? hour >= from && hour < to : hour >= from || hour < to;
 }
 

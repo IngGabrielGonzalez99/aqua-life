@@ -1,5 +1,5 @@
 import { economy, fishing, items, market, species } from "@aqua/content";
-import type { ItemDef, RegionId } from "@aqua/content";
+import type { ItemDef, RegionId, TellerId } from "@aqua/content";
 import { eventOn } from "@aqua/sim";
 import type { CandidateView, CommandError, GameSnapshot, Place, SaleShares, Simulation, VehicleView } from "@aqua/sim";
 import { DEFAULTS } from "../app/settings.ts";
@@ -14,6 +14,7 @@ import { CrewPanels } from "./crew-panels.ts";
 import { MarketPanels } from "./market-panels.ts";
 import { TravelPanels } from "./travel-panels.ts";
 import { CompanyPanels } from "./company-panels.ts";
+import { legendOf, TELLERS } from "./words.ts";
 import type { ShopId } from "../world/city.ts";
 
 const NAMES = new Map(species.map((s) => [s.id, s.name]));
@@ -119,8 +120,29 @@ export class Panels {
     this.#crew.reset();
     if (bookTab) this.#bookTab = bookTab;
     if (name === "shop") this.#shopTab = this.#host.sim().snapshot().inventory.catch.length > 0 ? "sell" : this.#shopTab === "sell" ? "buy" : this.#shopTab;
+    this.#talk = this.#listenTo(name);
     this.#host.sound("paper");
     this.#draw(true);
+  }
+
+  /** Lo que cuenta el vecino en esta visita. */
+  #talk: { readonly teller: TellerId; readonly lines: readonly string[] } | null = null;
+
+  /** Al visitar a quien sabe de un pez legendario, cuenta su historia o paga lo prometido. */
+  #listenTo(name: PanelName): { teller: TellerId; lines: string[] } | null {
+    const sim = this.#host.sim(), s = sim.snapshot(), { shop } = this.#travel, fonda = market.buyers.find((b) => b.id === "fonda")?.hours ?? [9, 19];
+    const teller: TellerId | null = name === "shop" ? (s.standOpen ? "meche" : null) : name === "buyer" ? (s.buyerHere ? "chuy" : null) : name !== "city" ? null
+      : shop === "fish" && s.travel.cityOpen ? "perla" : shop === "gear" && s.travel.cityOpen ? "anzuelo" : shop === "fonda" && s.date.hour >= fonda[0] && s.date.hour < fonda[1] ? "fonda" : null;
+    if (teller === null) return null;
+    const heard = new Set(s.legends.filter((l) => l.heard).map((l) => l.id)), owed = new Set(s.legends.filter((l) => l.owed).map((l) => l.id)), lines: string[] = [];
+    sim.dispatch("legend.talk", { teller });
+    for (const l of sim.snapshot().legends) {
+      const def = legendOf(l.id);
+      if (def?.teller !== teller) continue;
+      if (owed.has(l.id) && !l.owed) lines.push(`«${def.thanks}» Te da ${money(def.prize * 100)}.`);
+      else if (l.heard && !heard.has(l.id)) lines.push(`«${def.tale}»`, `Si lo sacas, te promete ${money(def.prize * 100)}. Quedó anotado en tu libreta, en Peces.`);
+    }
+    return lines.length > 0 ? { teller, lines } : null;
   }
 
   /** Tecla de la barra con la mochila abierta. */
@@ -135,6 +157,7 @@ export class Panels {
     if (this.open === null) return;
     const s = this.#host.sim().snapshot(), focused = document.activeElement?.getAttribute("data-focus"), scroll = this.root.querySelector(".body")?.scrollTop ?? 0;
     const panel = this.open === "shop" ? this.#shop(s) : this.open === "notebook" ? this.#notebook(s) : this.open === "pond" ? this.#farm.pond(s) : this.open === "buyer" ? this.#market.sale(s, "granja") : this.open === "city" ? this.#travel.draw(s) : this.open === "cargo" ? this.#travel.cargo(s) : this.open === "board" ? this.#crew.board(s) : this.open === "worker" ? this.#crew.sheet(s) : this.open === "plant" ? this.#farm.plant(s) : this.#menu();
+    if (this.#talk) panel.querySelector(".body")?.prepend(h("div", { class: "tale" }, h("strong", {}, TELLERS[this.#talk.teller].name), ...this.#talk.lines.map((line) => h("p", {}, line))));
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
     const layer = h("div", { class: "panel-layer", onclick: (e) => { if (e.target === layer) this.#host.close(); }, onkeydown: (e) => { this.#trapFocus(e as KeyboardEvent, panel); } }, panel);
@@ -216,11 +239,21 @@ export class Panels {
   }
 
   #species(s: GameSnapshot): HTMLElement[] {
-    return WATERS.flatMap(([region, title]) => [h("h3", { class: "section" }, title), h("div", { class: "species" }, ...species.filter((sp) => fishing.bite[sp.id] !== undefined && sp.region === region).map((sp) => {
+    return [...WATERS.flatMap(([region, title]) => [h("h3", { class: "section" }, title), h("div", { class: "species" }, ...species.filter((sp) => fishing.bite[sp.id] !== undefined && sp.region === region).map((sp) => {
       const record = s.log[sp.id], bite = fishing.bite[sp.id];
       if (record === undefined || bite === undefined) return h("div", { class: "entry unknown" }, this.#picture(sp.id, "Silueta de una especie sin descubrir"), h("div", {}, h("strong", {}, "Sin descubrir"), h("small", {}, bite && bite.depthM[0] > 1.2 ? "Vive en lo hondo." : "Se acerca a la orilla.")));
       return h("div", { class: "entry" }, this.#picture(sp.id, sp.name), h("div", {}, h("strong", {}, sp.name), h("small", {}, `${record.count === 1 ? "Una captura" : `${record.count} capturas`}, récord de ${weight(record.bestKg)}. Pica ${hourRange(bite.hours)}.`)));
-    }))]);
+    }))]), ...this.#legends(s)];
+  }
+
+  #legends(s: GameSnapshot): HTMLElement[] {
+    const caught = s.legends.filter((l) => l.count > 0).length;
+    return [h("h3", { class: "section" }, `Leyendas, ${caught} de ${s.legends.length}`), h("p", { class: "soft" }, "Peces únicos, con nombre. Busca una sombra grande que asoma el lomo y lanza cerca de ella. No se venden: se sueltan, y con los días vuelven más pesados."),
+      h("div", { class: "species" }, ...s.legends.map((l) => {
+        const def = legendOf(l.id), place = def ? TELLERS[def.teller].place : "";
+        if (!def || (!l.heard && l.count === 0)) return h("div", { class: "entry unknown" }, this.#picture(l.id, "Silueta de un pez del que no has oído hablar"), h("div", {}, h("strong", {}, "Un rumor"), h("small", {}, `Cuando hayas pescado más, pregunta ${place}.`)));
+        return h("div", { class: `entry${l.count === 0 ? " unknown" : ""}` }, this.#picture(l.id, def.name), h("div", {}, h("strong", {}, def.name), h("small", {}, `${def.kind}. ${def.clue}${l.count > 0 ? ` ${l.count === 1 ? "Un encuentro" : `${l.count} encuentros`}, ${weight(l.bestKg)}.` : ""}${l.owed ? ` Te deben un premio ${place}.` : ""}`)));
+      }))];
   }
 
   #calendar(s: GameSnapshot): HTMLElement[] {
@@ -273,6 +306,15 @@ export class Panels {
     this.#listening = name;
     this.#stopListening = () => { window.removeEventListener("keydown", hear, { capture: true }); this.#listening = null; this.#stopListening = () => undefined; };
     this.#draw();
+  }
+
+  /** Tarjeta de un pez legendario: no hay nada que decidir, solo se le mira y se le suelta. */
+  static legendCard(host: PanelHost, { id, weightKg, isFirst, bestKg }: { id: string; weightKg: number; isFirst: boolean; bestKg: number }): HTMLElement {
+    const def = legendOf(id), owner = def ? TELLERS[def.teller] : null, free = def?.name.startsWith("La ") ? "Suéltala" : "Suéltalo";
+    return h("section", { class: "catch paper", "aria-label": "Captura legendaria" }, h("div", { class: "stamp" }, isFirst ? "Leyenda" : weightKg >= bestKg ? "Más grande que nunca" : "Otra vez tú"),
+      h("h2", {}, def?.name ?? id), h("p", { class: "big num" }, weight(weightKg)),
+      h("p", {}, isFirst ? `${def?.kind ?? "Pez"} de los que no hay dos. ${free} y ve a contarlo ${owner?.place ?? ""}: hay un premio esperando.` : `Volvió, y con más peso. ${free} para que siga creciendo.`),
+      h("div", { class: "choices" }, h("button", { class: "main", onclick: () => { host.resolveCatch(false); } }, "Soltar", h("kbd", {}, keyShown("E")))));
   }
 
   /** Tarjeta del pez recién sacado. */

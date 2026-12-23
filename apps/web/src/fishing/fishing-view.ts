@@ -7,7 +7,7 @@ import type { Droplets } from "../render/droplets.ts";
 import { PAL } from "../render/palette.ts";
 import type { Colliders } from "../world/colliders.ts";
 import { groundHeight } from "../world/heightfield.ts";
-import { createFish, fishGeometry, fishLength } from "./fish-model.ts";
+import { createFish, fishGeometry, fishLength, fishMaterial } from "./fish-model.ts";
 
 const { damp, lerp, clamp } = MathUtils;
 const silhouetteMaterial = new MeshStandardMaterial({ color: "#26332f", roughness: 0.35 });
@@ -22,7 +22,7 @@ type Local =
   | { readonly phase: "swing"; seconds: number; readonly power: number }
   | { readonly phase: "flight"; seconds: number; readonly total: number; readonly from: Vector3; readonly to: Vector3; readonly wet: boolean; readonly distance: number }
   | { readonly phase: "line" }
-  | { readonly phase: "landed" };
+  | { readonly phase: "landed"; /** En brazos: no cabe en una mano. */ readonly heavy: boolean };
 
 /** Agua donde se pesca: el lago del valle o la laguna de la sierra. */
 export interface FishingWater { readonly level: number; ripple(x: number, z: number, strength: number): void }
@@ -77,6 +77,8 @@ export class FishingView {
   /** De 0 a 1 y de vuelta: soltar en el momento justo decide la distancia. */
   get charge(): number { return this.#local.phase === "aim" ? 0.5 - 0.5 * Math.cos(Math.min(this.#local.seconds, 60) * 2.1) : 0; }
   get casting(): boolean { return this.#local.phase === "swing" || this.#local.phase === "flight"; }
+  /** La boya, mientras flota en espera de que piquen. */
+  get floating(): Vector3 | null { return this.#local.phase === "line" && this.#fish === null ? this.bobber.position : null; }
   /** Largo del pez que se muestra, en metros. */
   get catchLength(): number { return this.#local.phase === "landed" && this.#fish ? this.#fish.scale.x : 0; }
   get aimYaw(): number { return this.#aimYaw; }
@@ -94,15 +96,15 @@ export class FishingView {
     this.bobber.visible = this.#line.visible = this.#marker.visible = false;
   }
 
-  /** El pez queda en la mano. */
-  land(speciesId: string, weightKg: number): void {
+  /** El pez queda en la mano o, si es enorme, atravesado en los brazos. */
+  land(speciesId: string, weightKg: number, heavy = false): void {
     this.reset();
-    this.#local = { phase: "landed" };
+    this.#local = { phase: "landed", heavy };
     const fish = createFish(speciesId, weightKg), length = fishLength(speciesId, weightKg);
-    fish.rotation.set(0, 0, Math.PI / 2);
-    fish.position.set(0, -length * 0.47, 0.03);
+    fish.rotation.set(0, 0, heavy ? 0 : Math.PI / 2);
+    fish.position.set(0, heavy ? 0.12 : -length * 0.47, heavy ? 0.13 : 0.03);
     this.#fish = fish;
-    this.#character.catchAnchor.add(fish);
+    if (heavy) this.#character.setCarry(fish); else this.#character.catchAnchor.add(fish);
     this.#ripple(1.2);
   }
 
@@ -162,8 +164,11 @@ export class FishingView {
     } else if (local.phase === "line") this.#followState(dt, state, pulling);
     else if (local.phase === "landed" && this.#fish) {
       // Colea con menos fuerza conforme se cansa
-      this.#fish.rotation.x = Math.sin(this.#time * 9) * 0.1 * (0.4 + 0.6 * Math.max(0, Math.sin(this.#time * 1.3)));
-      this.#fish.rotation.y = Math.sin(this.#time * 0.9) * 0.16;
+      if (local.heavy) { const t = this.#time; this.#fish.rotation.set(-0.12, Math.sin(t * 2.6) * 0.05, Math.sin(t * 7) * 0.03 * Math.max(0, Math.sin(t * 1.1))); }
+      else {
+        this.#fish.rotation.x = Math.sin(this.#time * 9) * 0.1 * (0.4 + 0.6 * Math.max(0, Math.sin(this.#time * 1.3)));
+        this.#fish.rotation.y = Math.sin(this.#time * 0.9) * 0.16;
+      }
     }
     this.#drawLine(dt);
     this.#updateFreed(dt);
@@ -218,11 +223,11 @@ export class FishingView {
     this.bobber.rotation.set(Math.min(1.2, speed * 0.3), yaw, 0);
   }
 
-  /** Silueta del pez enganchado: el tamaño avisa de su fuerza, pero la especie se descubre al sacarlo. */
-  showHooked(strength: number): void {
+  /** Silueta del pez enganchado: el tamaño avisa de su fuerza, pero la especie se descubre al sacarlo. Un legendario se reconoce. */
+  showHooked(strength: number, legendId: string | null = null): void {
     this.#fish?.removeFromParent();
-    this.#fish = new Mesh(fishGeometry("carp"), silhouetteMaterial);
-    this.#fish.scale.setScalar(0.22 + strength * 0.5);
+    this.#fish = legendId ? new Mesh(fishGeometry(legendId), fishMaterial) : new Mesh(fishGeometry("carp"), silhouetteMaterial);
+    this.#fish.scale.setScalar(legendId ? fishLength(legendId, 20) : 0.22 + strength * 0.5);
     this.#scene.add(this.#fish);
   }
 
@@ -270,7 +275,7 @@ export class FishingView {
       case "aim": return { stance: "aim", effort: this.charge };
       case "swing": return this.#local.seconds < SWING_BACK ? { stance: "aim", effort: 1 } : { stance: "cast", effort: 1 };
       case "flight": return { stance: this.#local.seconds < 0.35 ? "cast" : "wait", effort: 0.2 };
-      case "landed": return { stance: "show", effort: 0 };
+      case "landed": return { stance: this.#local.heavy ? "carry" : "show", effort: 0 };
       case "line": return state.phase === "reeling" ? { stance: "reel", effort: state.tension } : { stance: "wait", effort: state.phase === "bite" ? 0.35 : 0 };
     }
   }

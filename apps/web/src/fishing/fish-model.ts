@@ -6,6 +6,8 @@ interface FishLook {
   /** Alto y ancho del cuerpo respecto a su largo. */
   readonly height: number; readonly width: number;
   readonly snout: number; readonly stripes?: number; readonly line?: boolean; readonly whiskers?: boolean; readonly backFin?: number; readonly mask?: boolean;
+  /** Manchas repartidas por el cuerpo. */
+  readonly patches?: string;
   /** Largo en metros = k · peso^(1/3). */
   readonly k: number;
 }
@@ -19,6 +21,12 @@ const LOOKS: Readonly<Record<string, FishLook>> = {
   trout: { back: "#4c5f52", side: "#a9aa98", belly: "#e2dcc8", fin: "#8a7a66", height: 0.23, width: 0.13, snout: 0.95, line: true, k: 0.35 },
   sucker: { back: "#5b5a43", side: "#a39a72", belly: "#e0d8bd", fin: "#a5733f", height: 0.22, width: 0.17, snout: 1.15, whiskers: false, backFin: 0.5, k: 0.35 },
   golden: { back: "#6f7a35", side: "#e0a42e", belly: "#d4572a", fin: "#d9843a", height: 0.25, width: 0.13, snout: 0.95, line: true, k: 0.34 },
+  // Los legendarios
+  abuela: { back: "#b7ab8c", side: "#e4dcc3", belly: "#f1ead6", fin: "#d98a63", height: 0.34, width: 0.2, snout: 0.9, whiskers: true, patches: "#cf6f45", k: 0.37 },
+  goyo: { back: "#14191b", side: "#2b3233", belly: "#a9a08a", fin: "#191e20", height: 0.24, width: 0.25, snout: 1.25, whiskers: true, backFin: 0.35, patches: "#46504d", k: 0.4 },
+  machete: { back: "#39452c", side: "#8f966e", belly: "#e3dcb8", fin: "#59603a", height: 0.12, width: 0.1, snout: 2.4, backFin: 0.3, line: true, patches: "#2b331f", k: 0.53 },
+  catrina: { back: "#cfd4d2", side: "#eef0ec", belly: "#ffffff", fin: "#7d3f66", height: 0.25, width: 0.14, snout: 0.95, patches: "#2a2230", mask: true, k: 0.4 },
+  tonatiuh: { back: "#b5661c", side: "#f2b22c", belly: "#e2451f", fin: "#e8622a", height: 0.27, width: 0.14, snout: 0.95, line: true, patches: "#ffd65c", k: 0.4 },
 };
 
 export const fishLength = (speciesId: string, weightKg: number): number => (LOOKS[speciesId]?.k ?? 0.32) * Math.cbrt(weightKg);
@@ -34,6 +42,7 @@ export function fishGeometry(speciesId: string): BufferGeometry {
   if (look === undefined) throw new Error(`Falta el modelo de ${speciesId}`);
   const pos: number[] = [], col: number[] = [];
   const [back, side, belly, fin] = [look.back, look.side, look.belly, look.fin].map((h) => new Color(h)) as [Color, Color, Color, Color];
+  const patches = look.patches === undefined ? null : new Color(look.patches);
   const tri = (a: readonly number[], b: readonly number[], c: readonly number[], color: Color): void => { const tint = color.clone().multiplyScalar(rand(0.9, 1.1)); pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) col.push(tint.r, tint.g, tint.b); };
   const sides = 10, stations = 13;
   const profile = (t: number): number => Math.sin(Math.PI * Math.min(1, t ** (0.62 * look.snout) * 0.97 + 0.012)) ** 0.8 * (1 - 0.16 * t) + 0.12 * t;
@@ -46,6 +55,9 @@ export function fishGeometry(speciesId: string): BufferGeometry {
     const up = Math.sin(((i + 0.5) / sides) * Math.PI * 2 + Math.PI / 2), color = up > 0.55 ? back.clone() : up > -0.45 ? side.clone().lerp(back, Math.max(0, up) * 0.5) : belly.clone();
     if (look.stripes && up > -0.4 && Math.sin((r / stations) * Math.PI * look.stripes * 1.6) > 0.35 && r > 2) color.lerp(back, 0.5);
     if (look.line && Math.abs(up) < 0.32 && r > 1) color.lerp(back, 0.62);
+    if (patches && up > -0.7 && Math.sin(r * 2.1 + i * 3.7) + Math.sin(r * 1.3 - i * 1.9) > 0.95) color.lerp(patches, 0.8);
+    // La cara pintada: cuencas oscuras
+    if (look.mask && patches && r < 3 && Math.abs(up) < 0.75) color.lerp(patches, r === 1 ? 0.85 : 0.35);
     tri(at(r, i), at(r + 1, i), at(r, i + 1), color);
     tri(at(r, i + 1), at(r + 1, i), at(r + 1, i + 1), color);
   }

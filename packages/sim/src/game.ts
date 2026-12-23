@@ -1,5 +1,5 @@
-import { city, company as companyDef, crew as crewDef, economy, farm as farmDef, fishing as fishingDef, items, market as marketDef, species } from "@aqua/content";
-import type { BackpackDef, BaitDef, RegionId, RodDef, SpeciesDef } from "@aqua/content";
+import { city, company as companyDef, crew as crewDef, economy, farm as farmDef, fishing as fishingDef, items, legends as legendDefs, market as marketDef, species } from "@aqua/content";
+import type { BackpackDef, BaitDef, LegendDef, RegionId, RodDef, SpeciesDef } from "@aqua/content";
 import { crateId, farmableSpecies, FARM_STEP_MINUTES, farmView, getSite, goodsKey, harvest, maxCount, newFarm, newPond, pondOf, regionOf, sackKg, sitesIn, speciesIn, stepFarm, stock, upkeepCents, volumeOf } from "./aquaculture/farm.ts";
 import type { Crate, FarmState, PondState } from "./aquaculture/farm.ts";
 import { MINUTES_PER_DAY, toCalendar } from "./core/clock.ts";
@@ -20,6 +20,8 @@ import { rollFish } from "./fishing/bite.ts";
 import type { HookedFish } from "./fishing/bite.ts";
 import { startFight, stepFight } from "./fishing/fight.ts";
 import type { FightState } from "./fishing/fight.ts";
+import { isHere, legendOf, legendsView, newLegends, recordLegend, scare, weigh } from "./fishing/legends.ts";
+import type { LegendsState } from "./fishing/legends.ts";
 import { addRod, heldItem, hold, isSlot, newBag, place, placeFree, prune } from "./inventory/bag.ts";
 import type { Bag } from "./inventory/bag.ts";
 import { ageCargo, canCarry, cargoKg, driveKm, gearKg, getVehicle, isAt, moveCrates, newTravel, newVehicle, serviceCents, travelView } from "./vehicles/vehicles.ts";
@@ -29,22 +31,25 @@ import type {
   CapitalQuote, CatchRecord, CatchStack, CommandError, Commands, CommerceView, DayAccount, DealView, FishingState, GameEvents, LostReason, MarketView, MoneyReason, SaleQuote, SaleShares, SaveFile, Simulation, TimeSpeed, Weather,
 } from "./contracts/simulation.ts";
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 const STEP_SECONDS = 1 / 30;
 /** Tope por llamada: si la pestaña estuvo dormida, el juego se pausa en vez de saltar horas. */
 const MAX_ADVANCE_SECONDS = 0.5;
 const START_MINUTE = 6.5 * 60;
 const WAKE_HOUR = 6;
 const HOOK_GRACE_SECONDS = 0.12;
+/** Un pez legendario que ya vio el anzuelo no se hace esperar. */
+const LEGEND_WAIT_SECONDS = [5, 9] as const;
 /** Días de cuentas que se guardan: un año. */
 const ACCOUNT_DAYS = 48;
 
+type Hooked = HookedFish & { readonly legend?: LegendDef };
 type ActiveFishing =
   | { phase: "idle" }
-  | { phase: "waiting"; region: RegionId; distanceM: number; depthM: number; secondsLeft: number; nibbles: number[] }
-  | { phase: "bite"; distanceM: number; secondsLeft: number; fish: HookedFish }
-  | { phase: "reeling"; castM: number; fight: FightState; pulling: boolean; fish: HookedFish }
-  | { phase: "landed"; fish: HookedFish };
+  | { phase: "waiting"; region: RegionId; distanceM: number; depthM: number; secondsLeft: number; nibbles: number[]; legend: LegendDef | null }
+  | { phase: "bite"; distanceM: number; secondsLeft: number; fish: Hooked }
+  | { phase: "reeling"; castM: number; fight: FightState; pulling: boolean; fish: Hooked }
+  | { phase: "landed"; fish: Hooked };
 
 /** Todo lo que define una partida. Es JSON puro: guardar es copiarlo. */
 interface GameState {
@@ -56,6 +61,7 @@ interface GameState {
   bag: Bag;
   nextStackId: number;
   log: Record<string, CatchRecord>;
+  legends: LegendsState;
   markets: Record<string, MarketSlot>;
   farm: FarmState;
   /** La granja de la sierra y su equipo. */
@@ -73,7 +79,7 @@ interface GameState {
 function newState(seed: number): GameState {
   return {
     rng: seed, totalMinutes: START_MINUTE, speed: 1, weather: "clear", moneyCents: economy.startingMoney * 100,
-    bag: newBag(), nextStackId: 1, log: {}, markets: {}, farm: newFarm(), sierra: newFarm("highlands"), sierraCrew: newCrew(), travel: newTravel(), commerce: newCommerce(0), crew: newCrew(), rivalSales: [], accounts: [],
+    bag: newBag(), nextStackId: 1, log: {}, legends: newLegends(seed), markets: {}, farm: newFarm(), sierra: newFarm("highlands"), sierraCrew: newCrew(), travel: newTravel(), commerce: newCommerce(0), crew: newCrew(), rivalSales: [], accounts: [],
     ledger: { earnedCents: 0, spentCents: 0, soldKg: 0, today: { day: 0, earnedCents: 0, spentCents: 0 } },
   };
 }
@@ -97,14 +103,20 @@ function checkBag(bag: Bag): void {
   if (!good) throw new Error("Guardado dañado: bag");
 }
 
+function checkLegends(l: LegendsState): void {
+  const good = Number.isFinite(l.salt) && [l.heard, l.paid].every((list) => Array.isArray(list) && list.every((id) => typeof id === "string"))
+    && isRecord(l.caught) && Object.values(l.caught).every((c) => isRecord(c) && Number.isFinite(c["count"]) && Number.isFinite(c["bestKg"])) && isRecord(l.away) && Object.values(l.away).every(Number.isFinite);
+  if (!good) throw new Error("Guardado dañado: legends");
+}
+
 /** Rechaza un guardado dañado antes de que contamine la partida. */
 function parseSave(save: SaveFile): GameState {
   const fresh = newState(0);
-  // La versión 1 es anterior a la granja, la 2 a los vehículos, la 3 al comercio, la 4 al personal, la 5 a la sierra y la 6 al inventario: se añade lo que falta
+  // La versión 1 es anterior a la granja, la 2 a los vehículos, la 3 al comercio, la 4 al personal, la 5 a la sierra, la 6 al inventario y la 7 a los peces legendarios: se añade lo que falta
   const old = isRecord(save.state) ? { ...(save.version < 2 ? { farm: newFarm() } : {}), ...(save.version < 3 ? { travel: newTravel() } : {}),
-    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}), ...(save.version < 5 ? { crew: newCrew() } : {}), ...(save.version < 6 ? { sierra: newFarm("highlands"), sierraCrew: newCrew() } : {}), ...(save.version < 7 ? { bag: oldBag(save.state) } : {}) } : {};
+    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}), ...(save.version < 5 ? { crew: newCrew() } : {}), ...(save.version < 6 ? { sierra: newFarm("highlands"), sierraCrew: newCrew() } : {}), ...(save.version < 7 ? { bag: oldBag(save.state) } : {}), ...(save.version < 8 ? { legends: newLegends(Number(save.state["rng"]) || 0) } : {}) } : {};
   const state = isRecord(save.state) ? { ...save.state, ...old } : save.state;
-  if (![1, 2, 3, 4, 5, 6, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
+  if (![1, 2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
   for (const key of Object.keys(fresh) as (keyof GameState)[]) {
     const expected = fresh[key];
     const actual = state[key];
@@ -113,6 +125,7 @@ function parseSave(save: SaveFile): GameState {
   }
   const clean = structuredCloneJson(state as unknown as GameState);
   checkBag(clean.bag);
+  checkLegends(clean.legends);
   if (save.version < 6) {
     // Campos que nacen con la segunda granja
     Object.assign(clean.farm, { region: "valley", batch: null, dryUntil: 0 });
@@ -347,7 +360,9 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   }
 
   function lose(reason: LostReason): void {
+    const legend = fishing.phase === "waiting" ? fishing.legend : fishing.phase === "bite" || fishing.phase === "reeling" ? fishing.fish.legend : null;
     fishing = { phase: "idle" };
+    if (legend) { scare(state.legends, legend, state.totalMinutes); bus.emit("legend.fled", { legendId: legend.id }); }
     bus.emit("fishing.lost", { reason });
   }
 
@@ -357,7 +372,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const next = fishing.nibbles[0];
       if (next !== undefined && fishing.secondsLeft <= next) { fishing.nibbles.shift(); bus.emit("fishing.nibble", {}); }
       if (fishing.secondsLeft > 0) return;
-      const { region } = fishing, fish = rollFish(catchable.filter((s) => s.region === region), { depthM: fishing.depthM, hour: date().hour, weather: state.weather, bait: bait() }, fishingDef, rng);
+      const { region, legend } = fishing, fish: Hooked | null = legend ? { legend, speciesId: legend.id, weightKg: weigh(state.legends, legend, rng), strength: legend.strength, windowSeconds: legend.windowSeconds } : rollFish(catchable.filter((s) => s.region === region), { depthM: fishing.depthM, hour: date().hour, weather: state.weather, bait: bait() }, fishingDef, rng);
       if (fish === null) { fishing.secondsLeft = fishingDef.wait.maxSeconds; return; }
       spendBait();
       fishing = { phase: "bite", distanceM: fishing.distanceM, secondsLeft: fish.windowSeconds + HOOK_GRACE_SECONDS, fish };
@@ -367,16 +382,32 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (fishing.secondsLeft <= 0) lose("too_late");
     } else if (fishing.phase === "reeling") {
       const { fish } = fishing;
-      const { state: fight, outcome } = stepFight(fishing.fight, fishing.pulling, fish.strength, rod(), fishing.castM, dt, rng);
+      const { state: fight, outcome } = stepFight(fishing.fight, fishing.pulling, fish.strength, rod(), fishing.castM, dt, rng, fish.legend?.grit);
       fishing.fight = fight;
       if (outcome === "line_snapped" || outcome === "escaped") lose(outcome);
       if (outcome !== "landed") return;
+      if (fish.legend) {
+        const isFirst = recordLegend(state.legends, fish.legend, fish.weightKg, state.totalMinutes);
+        fishing = { phase: "landed", fish };
+        bus.emit("legend.caught", { legendId: fish.legend.id, weightKg: fish.weightKg, isFirst });
+        return;
+      }
       const previous = state.log[fish.speciesId];
       const isRecordCatch = previous !== undefined && fish.weightKg > previous.bestKg;
       state.log[fish.speciesId] = { count: (previous?.count ?? 0) + 1, bestKg: Math.max(previous?.bestKg ?? 0, fish.weightKg) };
       fishing = { phase: "landed", fish };
       bus.emit("fishing.caught", { speciesId: fish.speciesId, weightKg: fish.weightKg, isRecord: isRecordCatch, isNew: previous === undefined });
     }
+  }
+
+  /** El pez legendario que va por este lance, si el cliente dice que cayó a su lado y trae lo que le gusta. */
+  function courted(legendId: string | null, region: RegionId, depthM: number): LegendDef | null {
+    const def = legendId === null ? undefined : legendOf(legendId);
+    if (def === undefined || def.region !== region || !isHere(state.legends, def, state.totalMinutes, state.weather)) return null;
+    const why = bait()?.id !== def.bait ? "bait" as const : depthM < def.minDepthM ? "depth" as const : null;
+    if (why) { bus.emit("legend.ignored", { legendId: def.id, why }); return null; }
+    bus.emit("legend.lured", { legendId: def.id });
+    return def;
   }
 
   function spendBait(): void {
@@ -394,7 +425,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       case "waiting": return { phase: "waiting", distanceM: fishing.distanceM };
       case "bite": return { phase: "bite", distanceM: fishing.distanceM, secondsLeft: fishing.secondsLeft };
       case "reeling": return { phase: "reeling", tension: fishing.fight.tension, distanceM: fishing.fight.distanceM, running: fishing.fight.running, stamina: fishing.fight.stamina };
-      case "landed": return { phase: "landed", speciesId: fishing.fish.speciesId, weightKg: fishing.fish.weightKg, fits: usedKg() + fishing.fish.weightKg <= capacityKg() };
+      case "landed": return { phase: "landed", speciesId: fishing.fish.speciesId, weightKg: fishing.fish.weightKg, fits: !fishing.fish.legend && usedKg() + fishing.fish.weightKg <= capacityKg(), legend: fishing.fish.legend !== undefined };
     }
   };
 
@@ -554,17 +585,17 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       for (; left > 0; left -= 60) passMinutes(Math.min(60, left));
       return ok(undefined);
     },
-    "fishing.cast": ({ distanceM, depthM, region = "valley" }) => {
+    "fishing.cast": ({ distanceM, depthM, region = "valley", legendId = null }) => {
       if (fishing.phase !== "idle") return fail("wrong_state");
       if (state.travel.driving !== null) return fail("wrong_state");
       if (state.farm.hands !== null) return fail("hands_full");
       if (heldItem(state.bag) !== state.bag.rodId) return fail("no_rod");
       if (!(depthM > 0.2) || !(distanceM > 0) || distanceM > rod().castM + 1) return fail("not_available_here");
       if (state.speed > 1) state.speed = 1;
-      const { minSeconds, maxSeconds } = fishingDef.wait;
-      const secondsLeft = rng.range(minSeconds, maxSeconds) * (bait() === null ? 1 : 0.7);
+      const { minSeconds, maxSeconds } = fishingDef.wait, legend = courted(legendId, region, depthM);
+      const secondsLeft = legend ? rng.range(...LEGEND_WAIT_SECONDS) : rng.range(minSeconds, maxSeconds) * (bait() === null ? 1 : 0.7);
       const nibbles = Array.from({ length: Math.floor(rng.range(0, 3)) }, () => rng.range(1.2, secondsLeft - 1)).sort((a, b) => b - a);
-      fishing = { phase: "waiting", region, distanceM, depthM, secondsLeft, nibbles };
+      fishing = { phase: "waiting", region, distanceM, depthM, secondsLeft, nibbles, legend };
       return ok(undefined);
     },
     "fishing.hook": () => {
@@ -572,7 +603,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (fishing.phase !== "bite") return fail("wrong_state");
       const { fish, distanceM } = fishing;
       fishing = { phase: "reeling", castM: distanceM, fight: startFight(distanceM), pulling: false, fish };
-      bus.emit("fishing.hooked", { strength: fish.strength });
+      bus.emit("fishing.hooked", { strength: fish.strength, legendId: fish.legend?.id ?? null });
       return ok(undefined);
     },
     "fishing.reel": ({ pulling }) => {
@@ -584,6 +615,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (fishing.phase !== "landed") return fail("wrong_state");
       const { fish } = fishing;
       if (keep) {
+        if (fish.legend) return fail("not_available_here");
         if (usedKg() + fish.weightKg > capacityKg()) return fail("not_enough_space");
         state.bag.catch.push({ stackId: `c${state.nextStackId++}`, speciesId: fish.speciesId, weightKg: fish.weightKg, freshness: 1 });
         inventoryChanged();
@@ -593,6 +625,9 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     },
     "fishing.cancel": () => {
       if (fishing.phase === "landed") return fail("wrong_state");
+      // Cortar la línea a media pelea también lo espanta
+      const legend = fishing.phase === "bite" || fishing.phase === "reeling" ? fishing.fish.legend : null;
+      if (legend) { scare(state.legends, legend, state.totalMinutes); bus.emit("legend.fled", { legendId: legend.id }); }
       fishing = { phase: "idle" };
       return ok(undefined);
     },
@@ -1197,6 +1232,19 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       passMinutes(city.capital.outMinutes + city.capital.backMinutes + 30);
       return ok(undefined);
     }),
+    "legend.talk": ({ teller }) => {
+      const { legends: tales } = state, catches = Object.values(state.log).reduce((sum, c) => sum + c.count, 0);
+      for (const def of legendDefs) {
+        if (def.teller !== teller) continue;
+        const caught = tales.caught[def.id] !== undefined;
+        if (!tales.heard.includes(def.id) && (caught || catches >= def.afterCatches)) { tales.heard.push(def.id); bus.emit("legend.heard", { legendId: def.id }); }
+        if (!caught || tales.paid.includes(def.id)) continue;
+        tales.paid.push(def.id);
+        changeMoney(def.prize * 100, "prize", "leyendas");
+        bus.emit("legend.paid", { legendId: def.id, cents: def.prize * 100 });
+      }
+      return ok(undefined);
+    },
     "travel.bus": ({ to }) => {
       if (state.travel.driving !== null || fishing.phase !== "idle") return fail("wrong_state");
       if (!during(city.bus.hours)) return fail("closed");
@@ -1253,7 +1301,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
         gear: { rodId: state.bag.rodId, rods: state.bag.rods, bestRodId: bestRod().id, bar: state.bag.bar, held: state.bag.held, inHand: state.farm.hands === null ? heldItem(state.bag) : null, backpackId: state.bag.backpackId, baits: state.bag.baits, activeBait: state.bag.activeBait },
         fishing: fishingView(), farm: farmView(state.farm, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes, "valley"), hasLiveTank("valley")), crew: crewView(state.crew, "valley", now.day, state.totalMinutes),
         sierra: { farm: farmView(state.sierra, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes, "highlands"), hasLiveTank("highlands")), crew: crewView(state.sierraCrew, "highlands", now.day, state.totalMinutes), coldKg: coldCapacityKg(state.commerce, state.totalMinutes, "highlands"), airTempC: airTemperature(economy.climateC.highlands[now.season], now.hour + now.minute / 60, state.weather) },
-        travel: travelView(state.travel, vehiclesOut(), cityOpen(), during(city.fuelHours)), buyerHere: buyerHere(), commerce: commerceView(), log: state.log,
+        travel: travelView(state.travel, vehiclesOut(), cityOpen(), during(city.fuelHours)), buyerHere: buyerHere(), commerce: commerceView(), log: state.log, legends: legendsView(state.legends, state.totalMinutes, state.weather),
         ledger: { ...state.ledger, days: state.accounts, today: state.ledger.today.day === now.day ? state.ledger.today : { day: now.day, earnedCents: 0, spentCents: 0 } },
       };
     },

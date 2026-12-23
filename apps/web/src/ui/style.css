@@ -163,6 +163,8 @@ input[type="range"]::-moz-range-thumb { width: 1.1rem; height: 1.35rem; backgrou
 .clipboard::before { content: ""; position: absolute; top: -.7rem; left: 50%; width: 9rem; height: 1.5rem; margin-left: -4.5rem; border-radius: 4px 4px 2px 2px; background: linear-gradient(#8d9a9c, #5f6d70); box-shadow: 0 3px 6px #0006, 0 1px 0 #c4cdce inset; }
 .clipboard header img { width: 8rem; height: 4.2rem; object-fit: contain; margin: -.6rem 0 -.2rem; }
 .lead { font-size: 1.2rem; margin-bottom: .6rem; text-wrap: pretty; }
+.tale { border-left: 4px solid var(--clay); padding: .1rem 0 .1rem 1rem; margin-bottom: 1.1rem; }
+.tale p { margin-top: .3rem; font-size: 1.12rem; text-wrap: pretty; }
 .soft { color: var(--ink-soft); margin: .5rem 0; }
 .alarm { color: var(--clay-deep); font-weight: 700; }
 .calm { color: var(--teal); font-weight: 700; }
