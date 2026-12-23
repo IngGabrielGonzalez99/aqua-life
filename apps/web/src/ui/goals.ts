@@ -1,4 +1,5 @@
 import { city, items, market, species, vehicles } from "@aqua/content";
+import type { TaskId } from "@aqua/content";
 import { readyKg } from "@aqua/sim";
 import type { GameSnapshot } from "@aqua/sim";
 import { money } from "./dom.ts";
@@ -39,6 +40,18 @@ function tradeGoal(s: GameSnapshot): FarmGoal | null {
   return null;
 }
 
+/** Alguien del equipo ya se encarga: no hace falta pedírselo al jugador. */
+const covers = (s: GameSnapshot, task: TaskId): boolean => s.crew.workers.some((w) => !w.resting && w.tasks.includes(task));
+const teamSells = (s: GameSnapshot): boolean => s.crew.orders.sellTo !== "hold" && (covers(s, "manage") || (covers(s, "haul") && s.travel.vehicles.some((v) => v.tankL > 0)));
+
+/** Con varios estanques ya no alcanzan las manos: contratar y, el primer día, orientar. */
+function crewGoal(s: GameSnapshot): FarmGoal | null {
+  const { workers } = s.crew, ponds = s.farm.ponds.filter((p) => p.phase === "ready").length, fresh = workers.find((w) => w.daysWorked === 0 && w.present && !w.guided && w.role !== "manager" && w.job?.task !== "haul");
+  if (fresh) return { title: `Orienta a ${fresh.name.split(" ")[0] ?? ""}`, text: "Acércate y presiona E. Con instrucciones falla mucho menos y aprende más rápido.", urgent: false, progress: null };
+  if (workers.length === 0 && ponds >= 2 && s.moneyCents > 60_000) return { title: "Contrata ayuda", text: "En el tablón de avisos, junto al puesto de doña Meche, hay gente que busca trabajo.", urgent: false, progress: null };
+  return null;
+}
+
 /** El primer lote se guía paso a paso; después solo se avisa de lo que no puede esperar. */
 function farmGoal(s: GameSnapshot): FarmGoal | null {
   const { hands, ponds, storeKg, crates } = s.farm, step = (title: string, text: string, urgent = true, progress: number | null = null): FarmGoal => ({ title, text, urgent, progress });
@@ -48,18 +61,18 @@ function farmGoal(s: GameSnapshot): FarmGoal | null {
     return ready ? step("Suelta los alevines", `Llévalos al ${ready.name.toLowerCase()}. Quedan ${Math.floor(hands.hoursLeft)} horas de oxígeno en la bolsa.`) : step("Los alevines necesitan agua", building ? `El estanque estará listo en ${Math.ceil(building.hoursLeft)} horas.` : "No tienes un estanque libre donde soltarlos.");
   }
   // Con cuarto frío no corre prisa: el jugador decide cuándo vender
-  if (crates.length > 0 && s.commerce.coldKg === 0) { const [from, to] = market.buyers.find((b) => b.id === "granja")?.hours ?? [8, 18]; return step("Vende la cosecha", `Don Chuy compra junto a su camioneta, en el camino, de ${from}:00 a ${to}:00.${s.travel.visitedCity ? ` En ${city.name} pagan más: compara en la libreta, en Mercado.` : ""}`); }
+  if (crates.length > 0 && s.commerce.coldKg === 0 && !teamSells(s)) { const [from, to] = market.buyers.find((b) => b.id === "granja")?.hours ?? [8, 18]; return step("Vende la cosecha", `Don Chuy compra junto a su camioneta, en el camino, de ${from}:00 a ${to}:00.${s.travel.visitedCity ? ` En ${city.name} pagan más: compara en la libreta, en Mercado.` : ""}`); }
   const active = ponds.filter((p) => p.phase === "ready"), lots = active.filter((p) => p.lot), building = ponds.find((p) => p.phase === "building");
   if (active.length === 0 && !building) {
     const old = ponds.find((p) => p.siteId === "site_old"), cost = old?.phase === "wild" ? old.price * 100 : 0;
     return step("Restaura el estanque viejo", s.moneyCents >= cost ? "Ya te alcanza. Está al este de la casa, pasando la bodega." : `Criar deja más que pescar. Llevas ${money(s.moneyCents)} de ${money(cost)}.`, false, Math.min(1, s.moneyCents / cost));
   }
-  if (lots.length === 0) return building && active.length === 0 ? step("Prepárate para la siembra", `El estanque queda en ${Math.ceil(building.hoursLeft)} horas. Consigue alimento con doña Meche.`, false) : step("Siembra tu estanque", "Doña Meche vende alevines en la pestaña Granja de su puesto.", false);
+  if (lots.length === 0 && !(covers(s, "stock") && active.some((p) => (s.crew.orders.restock[p.siteId] ?? "none") !== "none"))) return building && active.length === 0 ? step("Prepárate para la siembra", `El estanque queda en ${Math.ceil(building.hoursLeft)} horas. Consigue alimento con doña Meche.`, false) : step("Siembra tu estanque", "Doña Meche vende alevines en la pestaña Granja de su puesto.", false);
   const sick = lots.find((p) => p.lot && p.lot.sick > 0 && !p.lot.treated), hungry = lots.find((p) => p.lot !== null && p.lot.hunger > 0.8 && !isEating(p.lot, p.feedKg) && !((p.feeder?.kg ?? 0) > 0 && (p.feeder?.hours.length ?? 0) > 0)), ripe = lots.find((p) => p.lot?.stage === "market"), foul = lots.find((p) => p.water.pollution > 0.5);
-  if (sick) return step("Hay peces enfermos", `Revisa el ${sick.name.toLowerCase()} antes de que se contagien.`);
-  if (ripe) return step("Lote listo para cosechar", `Los peces del ${ripe.name.toLowerCase()} ya dan la talla.`);
-  if (hungry) return step("Da de comer", storeKg > 0 ? `Los peces del ${hungry.name.toLowerCase()} tienen hambre. Acércate y presiona F.` : "No queda alimento. Lo venden en el puesto, también fiado.");
-  if (foul) return step("El agua se ensució", `Recambia agua en el ${foul.name.toLowerCase()}.`);
+  if (sick && !covers(s, "health")) return step("Hay peces enfermos", `Revisa el ${sick.name.toLowerCase()} antes de que se contagien.`);
+  if (ripe && !(covers(s, "harvest") && s.crew.orders.harvest)) return step("Lote listo para cosechar", `Los peces del ${ripe.name.toLowerCase()} ya dan la talla.`);
+  if (hungry && !(covers(s, "feed") && storeKg > 0)) return step("Da de comer", storeKg > 0 ? `Los peces del ${hungry.name.toLowerCase()} tienen hambre. Acércate y presiona F.` : "No queda alimento. Lo venden en el puesto, también fiado.");
+  if (foul && !covers(s, "water")) return step("El agua se ensució", `Recambia agua en el ${foul.name.toLowerCase()}.`);
   return null;
 }
 
@@ -73,12 +86,13 @@ export function currentGoal(s: GameSnapshot): Goal {
   if (s.ledger.soldKg === 0) return s.inventory.catch.length === 0
     ? { title: "Junta algo para vender", text: "Guarda lo que pesques en la mochila.", progress: null }
     : { title: "Vende tu pesca", text: "Doña Meche compra en el puesto del camino, de 6:00 a 20:00.", progress: null };
-  const farm = farmGoal(s), travel = travelGoal(s), trade = tradeGoal(s);
+  const farm = farmGoal(s), crew = crewGoal(s), travel = travelGoal(s), trade = tradeGoal(s);
   if (travel?.urgent) return travel;
   if (trade?.urgent) return trade;
   if (farm?.urgent) return farm;
   if (s.gear.rodId === "rod_basic" && s.farm.ponds.every((p) => p.phase === "wild")) return saving("rod_fiber", "Estrena una caña de fibra", "Llega más lejos y aguanta más.");
   if (farm) return farm;
+  if (crew) return crew;
   if (travel && !s.travel.visitedCity) return travel;
   if (s.gear.backpackId === null) return saving("pack_large", "Consigue la mochila con hielera", "El pescado fresco vale más.");
   if (trade) return trade;

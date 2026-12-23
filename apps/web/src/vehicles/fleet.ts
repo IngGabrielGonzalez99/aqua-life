@@ -22,7 +22,7 @@ export const defOf = (id: string): VehicleDef | undefined => vehicles.find((v) =
 const at = (o: Object3D): Vector3 => o.getWorldPosition(new Vector3());
 const euler = new Euler(), quaternion = new Quaternion();
 
-interface Unit { readonly id: string; readonly def: VehicleDef; readonly model: VehicleModel; readonly drive: Drive; key: string; placed: string; cargo: Object3D | null; forSale: boolean }
+interface Unit { readonly id: string; readonly def: VehicleDef; readonly model: VehicleModel; readonly drive: Drive; key: string; placed: string; cargo: Object3D | null; forSale: boolean; /** Lo trae el chofer. */ out: boolean }
 
 /** Todos los vehículos del jugador, y los que esperan comprador en la agencia. */
 export class Fleet {
@@ -47,7 +47,7 @@ export class Fleet {
     const def = defOf(id);
     if (!def) return null;
     const c = this.#colliders, model = vehicleModel(id), drive = new Drive(def, { floorAt: (x, z, y) => c.floorAt(x, z, y), blocksWheels: (x, y, z) => c.blocksWheels(x, y, z), push: (x, z, r) => c.push(x, z, r, id), surfaceAt });
-    const unit: Unit = { id, def, model, drive, key: "", placed: "", cargo: null, forSale };
+    const unit: Unit = { id, def, model, drive, key: "", placed: "", cargo: null, forSale, out: false };
     model.root.traverse((o) => { o.layers.set(DETAIL_LAYER); });
     this.#scene.add(model.root);
     this.#units.set(id, unit);
@@ -65,7 +65,8 @@ export class Fleet {
     for (const v of travel.vehicles) {
       const unit = this.#units.get(v.id) ?? this.#make(v.id, false);
       if (!unit) continue;
-      if (travel.driving !== v.id) { const spot = v.at ?? HOME[v.id] ?? SPARE; this.#park(unit, spot, `${spot.x.toFixed(2)},${spot.z.toFixed(2)},${spot.yaw.toFixed(2)}`); }
+      if (unit.out !== (v.outWith !== null)) { unit.out = v.outWith !== null; unit.placed = ""; if (!unit.out) unit.model.root.visible = true; }
+      if (travel.driving !== v.id && !unit.out) { const spot = v.at ?? HOME[v.id] ?? SPARE; this.#park(unit, spot, `${spot.x.toFixed(2)},${spot.z.toFixed(2)},${spot.yaw.toFixed(2)}`); }
       const key = cargoKey(v.cargo);
       if (key !== unit.key) {
         unit.key = key;
@@ -88,13 +89,14 @@ export class Fleet {
   }
 
   drive(id: string): Drive | null { return this.#units.get(id)?.drive ?? null; }
-  position(id: string): Vector3 | null { const d = this.#units.get(id)?.drive; return d ? new Vector3(d.x, d.y, d.z) : null; }
+  /** Dónde está, si se puede usar: el que anda con el chofer no cuenta. */
+  position(id: string): Vector3 | null { const u = this.#units.get(id), d = u?.drive; return d && !u.out ? new Vector3(d.x, d.y, d.z) : null; }
 
   /** Vehículo propio más cercano. `reach` se mide desde la carrocería, no desde el centro. */
   nearest(x: number, z: number, reach: number): string | null {
     let best: string | null = null, far = reach;
     for (const u of this.#units.values()) {
-      if (u.forSale) continue;
+      if (u.forSale || u.out) continue;
       const { drive } = u, dx = x - drive.x, dz = z - drive.z, c = Math.cos(drive.yaw), s = Math.sin(drive.yaw), d = Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - u.def.handling.widthM / 2), Math.max(0, Math.abs(dx * s + dz * c) - u.def.handling.lengthM / 2));
       if (d < far) { far = d; best = u.id; }
     }
@@ -120,6 +122,17 @@ export class Fleet {
       if (Math.hypot(free.x - x, free.z - z) < 0.05 && Math.abs(this.#colliders.floorAt(x, z, drive.y + 0.4) - drive.y) < 0.6 && !this.#colliders.blocksWheels(x, drive.y, z)) return new Vector3(x, 0, z);
     }
     return new Vector3(drive.x + Math.cos(drive.yaw) * out, 0, drive.z - Math.sin(drive.yaw) * out);
+  }
+
+  /** Mueve el que lleva el chofer hasta el punto de su ruta. */
+  follow(id: string, { x, z, yaw, reverse }: Place & { readonly reverse: boolean }, dt: number): void {
+    const u = this.#units.get(id);
+    if (!u?.out) return;
+    u.drive.follow(x, z, yaw, dt, reverse);
+    const { lengthM, widthM } = u.def.handling, { drive } = u;
+    this.#colliders.setMoving(id, { x, z, yaw, halfX: widthM / 2, halfZ: lengthM / 2 });
+    this.#pose(u, dt);
+    if (Math.abs(drive.speed) > 4 && u.model.root.visible && Math.random() < dt * 9) this.#dust.puff(u.model.root.localToWorld(new Vector3((Math.random() - 0.5) * widthM * 0.8, 0.12, -u.model.wheelbase / 2)), (id === "bicycle" ? 0.13 : 0.24) * Math.min(1.4, Math.abs(drive.speed) / 9), "#b59a78", 0.26);
   }
 
   /** Avanza el vehículo que se maneja. */
@@ -172,7 +185,7 @@ export class Fleet {
     this.#time += dt;
     this.#shudder = Math.max(0, this.#shudder - dt * 2.5);
     for (const u of this.#units.values()) {
-      const driven = u.id === this.#driving, on = driven && u.def.speedKmh > 0 ? Math.max(0.12, dark) : 0.04;
+      const driven = u.id === this.#driving, on = (driven || (u.out && Math.abs(u.drive.speed) > 0.3)) && u.def.speedKmh > 0 ? Math.max(0.12, dark) : 0.04;
       u.model.root.visible = Math.hypot(camera.x - u.drive.x, camera.z - u.drive.z) < 220;
       if (driven) this.#pose(u, dt);
       u.model.lamp.emissiveIntensity = on * 2.6;

@@ -20,7 +20,7 @@ const GREETING: Readonly<Record<string, string>> = {
   central: "«Aquí se mueve por tonelada. Si trae menos de ochenta kilos, mejor en el mercado.»", portal: "«Compro poquito, pero pago bien. Eso sí: fresco y de buen tamaño, que va directo al plato.»",
 };
 const SOURCES: Readonly<Record<string, string>> = { granja: "Don Chuy", ciudad: "La Perla", central: "Central", portal: "El Portal", puesto: "Tu puesto", pedidos: "Pedidos", pueblo: "Doña Meche", otros: "Otros" };
-const REASONS: Readonly<Partial<Record<MoneyReason, string>>> = { purchase: "Pesca y carnada", farm: "Granja y alimento", upkeep: "Mantenimiento y luz", vehicle: "Vehículos y viajes", stall: "Renta y comisión del puesto", penalty: "Pedidos fallados" };
+const REASONS: Readonly<Partial<Record<MoneyReason, string>>> = { purchase: "Pesca y carnada", farm: "Granja y alimento", upkeep: "Mantenimiento y luz", vehicle: "Vehículos y viajes", stall: "Renta y comisión del puesto", penalty: "Pedidos fallados", wages: "Salarios" };
 
 interface Group { readonly speciesId: string; readonly kg: number; readonly avgG: number; readonly freshness: number; readonly sick: boolean }
 /** Junta las cajas de una misma especie: se venden como un solo montón. */

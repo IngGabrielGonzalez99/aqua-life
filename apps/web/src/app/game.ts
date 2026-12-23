@@ -1,7 +1,7 @@
 import { Color, Group, MathUtils, PointLight, Vector3 } from "three";
 import { city, items, market, species } from "@aqua/content";
 import { createSimulation } from "@aqua/sim";
-import type { CommandError, DeathCause, GameSnapshot, Place, SaveFile, Simulation, TimeSpeed, VehicleView } from "@aqua/sim";
+import type { CommandError, CrewLogEntry, DeathCause, GameSnapshot, Place, SaveFile, Simulation, TimeSpeed, VehicleView } from "@aqua/sim";
 import { GameAudio } from "../audio/audio.ts";
 import { Character } from "../character/character.ts";
 import { FishingView } from "../fishing/fishing-view.ts";
@@ -14,10 +14,12 @@ import { Droplets } from "../render/droplets.ts";
 import { PAL } from "../render/palette.ts";
 import { Sky } from "../render/sky.ts";
 import { Stage } from "../render/stage.ts";
+import { portraitStudio } from "../render/portraits.ts";
 import { renderThumbnails } from "../render/thumbnails.ts";
 import { Water } from "../render/water.ts";
 import { solid } from "../render/geometry.ts";
 import { h, money } from "../ui/dom.ts";
+import { crewLine, firstName, isLoud, isTrouble } from "../ui/crew-text.ts";
 import { currentGoal } from "../ui/goals.ts";
 import { Hud } from "../ui/hud.ts";
 import type { Hint } from "../ui/hud.ts";
@@ -35,6 +37,7 @@ import { groundHeight, lakeShape, SHED } from "../world/heightfield.ts";
 import { Lamps } from "../world/lamps.ts";
 import { Life } from "../world/life.ts";
 import { People } from "../world/people.ts";
+import { CrewScene } from "../crew/crew-scene.ts";
 import { inCity, KM_PER_METER, zoneAt } from "../world/route.ts";
 import type { ShopId } from "../world/city.ts";
 import { createTerrain } from "../world/terrain.ts";
@@ -82,6 +85,7 @@ export class Game {
   readonly #valley = new Group();
   readonly #fleet: Fleet;
   readonly #people: People;
+  readonly #crew: CrewScene;
   #riding: string | null = null;
   #stalled = 0;
   #bumpClock = 0;
@@ -118,10 +122,16 @@ export class Game {
   #handsKey = "";
   #toss: { siteId: string; kg: number; time: number; thrown: number } | null = null;
   #dark = 0;
+  get crewScene(): CrewScene { return this.#crew; }
+  get fleet(): Fleet { return this.#fleet; }
+  deckOf(siteId: string): ReturnType<FarmScene["deckOf"]> { return this.#farm.deckOf(siteId); }
   get spots(): EastWorld["spots"] { return this.#east.spots; }
   get buyerSpot(): FarmScene["buyerSpot"] { return this.#farm.buyerSpot; }
   /** Lo que pasó en la granja mientras se dormía: se lee al despertar. */
   #news: Map<string, number> | null = null;
+  readonly #crewNews: CrewLogEntry[] = [];
+  /** Salarios de este cuadro: se muestran juntos. */
+  #wages = 0;
   #frames = 0;
   #frameSeconds = 0;
 
@@ -141,6 +151,7 @@ export class Game {
     this.#farm = new FarmScene(valley, terrain, this.#vegetation, this.#colliders, this.#drops);
     this.#east = new EastWorld(scene, this.#colliders, this.#lamps, this.#glow);
     this.#fleet = new Fleet(scene, this.#colliders, this.#east.spots.display);
+    this.#crew = new CrewScene(scene, valley, this.#colliders, this.#farm, this.#fleet);
     this.#people = new People(scene, this.#colliders, this.#east.spots);
     this.#life = new Life(scene, this.#water, this.#drops, this.#buildings.boat);
     this.#hero = new Character({ shirt: PAL.shirt, trousers: PAL.jean, boots: PAL.leather, skin: PAL.skin, hair: PAL.hair, hat: PAL.straw, apron: null, bun: false, build: 1 }, true);
@@ -171,6 +182,7 @@ export class Game {
       vehicleNear: () => this.#vehicleNear(), shedNear: (id) => { const p = this.#fleet.position(id); return p !== null && Math.hypot(p.x - SHED.x, p.z - SHED.z) < 14; },
       playerAt: () => this.#here(), delivery: () => { this.#fleet.sync(this.sim.snapshot().travel); const d = this.#east.spots.delivery; return this.#fleet.nearest(d.x, d.z, 1.2) === null ? d : { ...d, x: d.x - 4.4 }; },
       tow: (id) => { void this.#tow(id); },
+      portrait: portraitStudio(renderer), showWorker: (id, inPerson) => { this.#panels.showWorker(id, inPerson); }, showCrew: () => { this.#panels.show("notebook", "crew"); },
     };
     this.#panels = new Panels(this.#host);
     ui.append(this.#hud.root, this.#card, this.#panels.root, this.#cover, this.#veil);
@@ -280,7 +292,19 @@ export class Game {
       this.#setMode("catch");
       this.#card.replaceChildren(Panels.catchCard(this.#host, { ...e, fits: fishing.phase === "landed" && fishing.fits }));
     });
-    sim.on("money.changed", ({ deltaCents }) => { audio.coins(); this.#hud.moneyDelta(deltaCents); void this.#save(); });
+    sim.on("money.changed", ({ deltaCents, reason }) => {
+      if (this.#news) return;
+      // La raya se paga al amanecer; lo demás del personal suena solo si pasa cerca
+      if (reason === "wages" && this.mode !== "panel") this.#wages += deltaCents;
+      else { audio.coins(); this.#hud.moneyDelta(deltaCents); }
+      void this.#save();
+    });
+    sim.on("crew.report", (entry) => {
+      if (this.#news) { this.#crewNews.push(entry); return; }
+      if (isLoud(entry.kind)) this.#hud.queue(crewLine(entry, (id) => this.#siteName(id)));
+      if (entry.kind === "harvested" && entry.siteId) { this.#farm.pour(entry.siteId); audio.distantSplash(14, 0); }
+    });
+    sim.on("crew.quit", ({ name }) => { this.#tell(`${name} renunció: no estaba a gusto con su paga`); });
     sim.on("farm.built", ({ siteId }) => { this.#tell(`El ${this.#siteName(siteId).toLowerCase()} ya tiene agua`); });
     sim.on("farm.deaths", ({ siteId, count, cause }) => {
       const pond = sim.snapshot().farm.ponds.find((p) => p.siteId === siteId), id = pond?.phase === "ready" ? pond.lot?.speciesId : undefined, key = `${id ?? ""}|${cause}|${this.#siteName(siteId)}`;
@@ -493,6 +517,13 @@ export class Game {
     const [id = "", cause = "natural", place = ""] = key.split("|");
     return `${count === 1 ? "Murió" : "Murieron"} ${count} ${id ? plural(id, count) : count === 1 ? "pez" : "peces"} ${CAUSES[cause as DeathCause]} en el ${place.toLowerCase()}`;
   }
+  /** Lo que hizo el equipo mientras se dormía, en pocas líneas: primero lo que salió mal. */
+  #crewSummary(): string[] {
+    const news = this.#crewNews.splice(0), sum = (kinds: readonly string[], pick: (e: CrewLogEntry) => number): number => news.filter((e) => kinds.includes(e.kind)).reduce((n, e) => n + pick(e), 0);
+    const bad = news.filter((e) => isTrouble(e.kind)).map((e) => crewLine(e, (id) => this.#siteName(id))), harvested = sum(["harvested"], (e) => e.kg), sold = sum(["sold", "city_sale", "delivered"], (e) => e.cents), done = [harvested > 0 ? `cosechó ${Math.round(harvested)} kg` : "", sold > 0 ? `vendió por ${money(sold)}` : ""].filter(Boolean);
+    return [...bad.slice(0, 2), ...(bad.length > 2 ? [`Hubo ${bad.length - 2} ${bad.length === 3 ? "error" : "errores"} más. Están en la libreta, en Personal`] : []), ...(done.length > 0 ? [`Tu equipo ${done.join(" y ")}`] : [])];
+  }
+
   /** Avisa ahora o, si el jugador duerme, al despertar. */
   #tell(text: string): void { if (this.#news) this.#news.set(text, 0); else this.#hud.queue(text); }
 
@@ -594,12 +625,22 @@ export class Game {
     if (this.#near(VALLEY_STOP, 2.3)) { this.#bus("city"); return; }
     if (this.#near(this.#buildings.counterPoint, 2.1)) { if (s.standOpen) this.#openPanel("shop"); else { this.#audio.refuse(); this.#hud.notify("Doña Meche abre a las 6:00"); } }
     else if (this.#near(this.#buildings.doorPoint, 1.7)) void this.#sleep();
+    else if (this.#near(this.#crew.boardPoint, 1.7)) this.#openPanel("board");
+    else if (this.#workerNear() !== null) { this.#setMode("panel"); this.#panels.showWorker(this.#workerNear() ?? "", true); }
     else if (this.#near(this.#farm.shedPoint, 1.9)) this.#useShed(s);
     else if (s.buyerHere && this.#near(this.#farm.buyerSpot, 2.3)) this.#openPanel("buyer");
     else {
       const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw);
       if (siteId !== null) { this.#setMode("panel"); this.#panels.showPond(siteId); }
     }
+  }
+
+  /** Con quién se puede hablar: alguien del equipo, cerca y enfrente. */
+  #workerNear(): string | null {
+    const { x, z } = this.player.position, id = this.#crew.nearest(x, z, 2.1), at = id === null ? null : this.#crew.position(id);
+    if (!at) return null;
+    const dx = at.x - x, dz = at.z - z, d = Math.hypot(dx, dz), yaw = this.player.facing;
+    return d < 0.8 || dx * Math.sin(yaw) + dz * Math.cos(yaw) > d * 0.55 ? id : null;
   }
 
   #useShed(s: GameSnapshot): void {
@@ -625,11 +666,12 @@ export class Game {
     this.sim.dispatch("time.setSpeed", { speed: 1 });
     const s = this.sim.snapshot();
     this.#sky.snap(s.weather);
-    const lines = [...this.#news].map(([key, count]) => (count > 0 ? this.#deathLine(key, count) : key));
+    const lines = [...this.#news].map(([key, count]) => (count > 0 ? this.#deathLine(key, count) : key)).slice(0, 4);
+    lines.push(...this.#crewSummary());
     this.#news = null;
-    this.#veil.replaceChildren(h("div", {}, `Día ${s.date.day + 1}`, ...lines.slice(0, 4).map((line) => h("p", {}, `${line}.`))));
+    this.#veil.replaceChildren(h("div", {}, `Día ${s.date.day + 1}`, ...lines.map((line) => h("p", {}, `${line}.`))));
     void this.#save();
-    await new Promise((r) => setTimeout(r, 1300 + lines.length * 1100));
+    await new Promise((r) => setTimeout(r, 1300 + Math.min(5, lines.length) * 1100));
     this.#respawn();
     this.#veil.classList.remove("on");
     this.#setMode("play");
@@ -656,6 +698,7 @@ export class Game {
     if (this.mode === "play" || this.mode === "catch") {
       if (this.mode === "play" && this.sim.snapshot().fishing.phase === "reeling") this.sim.dispatch("fishing.reel", { pulling: this.#primary });
       this.sim.advance(dt);
+      if (this.#wages !== 0) { this.#hud.moneyDelta(this.#wages); this.#hud.queue(`Pagaste la raya: ${money(-this.#wages)}`); this.#wages = 0; }
       this.#autosave += dt;
       if (this.#autosave > AUTOSAVE_SECONDS && !this.fishing.busy) void this.#save();
     }
@@ -753,6 +796,7 @@ export class Game {
     this.#glow.emissiveIntensity = lit * 1.7;
     this.#lamps.update(dt, position, lit);
     this.#dark = lit;
+    this.#crew.update(this.mode === "play" || this.mode === "catch" || this.mode === "title" ? dt : 0, s, position, camera.position);
     this.#fleet.update(this.mode === "play" ? dt : 0, camera.position, lit);
     const riding = this.#riding === null ? null : this.#fleet.drive(this.#riding);
     this.#people.update(dt, position, camera.position, Math.abs(riding?.speed ?? 0), (shop) => this.#shopOpen(s, shop), sky.night);
@@ -788,6 +832,9 @@ export class Game {
     if (hands && this.#near(this.#buildings.counterPoint, 2.1) && !s.standOpen) return [];
     if (this.#near(this.#buildings.counterPoint, 2.1)) return [{ key: "E", text: s.standOpen ? "Hablar con doña Meche" : "El puesto abre a las 6:00" }];
     if (this.#near(this.#buildings.doorPoint, 1.7)) return [{ key: "E", text: "Dormir hasta las 6:00" }];
+    if (this.#near(this.#crew.boardPoint, 1.7)) return [{ key: "E", text: s.crew.board.length > 0 ? "Ver quién busca trabajo" : "Tablón de avisos" }];
+    const mate = this.#workerNear(), worker = s.crew.workers.find((w) => w.id === mate);
+    if (worker) return [{ key: "E", text: worker.guided || worker.role === "manager" ? `Hablar con ${firstName(worker.name)}` : `Orientar a ${firstName(worker.name)}` }];
     if (this.#near(this.#farm.shedPoint, 1.9)) return [{ key: "E", text: hands?.kind === "feed" ? "Dejar el costal en la bodega" : `Bodega: ${Math.round(s.farm.storeKg)} kg de alimento` }];
     if (s.buyerHere && this.#near(this.#farm.buyerSpot, 2.3)) return [{ key: "E", text: "Hablar con don Chuy, que compra cosecha" }];
     const siteId = this.#farm.siteNear(this.player.position.x, this.player.position.z, this.rig.yaw), pond = s.farm.ponds.find((p) => p.siteId === siteId);

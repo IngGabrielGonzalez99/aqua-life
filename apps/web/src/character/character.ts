@@ -11,7 +11,9 @@ const { damp, lerp, smoothstep } = MathUtils;
 const ARM = [0.281, 0.25] as const, LEG = [0.42, 0.4] as const;
 const ANKLE = 0.09;
 
-export type Stance = "ride" | "free" | "aim" | "cast" | "wait" | "reel" | "show" | "counter" | "carry" | "toss";
+export type Stance = "ride" | "free" | "aim" | "cast" | "wait" | "reel" | "show" | "counter" | "carry" | "toss" | "sweep" | "probe" | "note";
+/** Cómo se sostiene una herramienta: mango largo a dos manos, tablilla o cubeta colgando. */
+export type Grip = "pole" | "board" | "pail";
 
 export interface MotionInput {
   readonly speed: number;
@@ -49,6 +51,11 @@ export class Character {
   readonly catchAnchor = new Group();
   /** Lo que lleva en brazos. */
   readonly carryAnchor = new Group();
+  readonly #toolAnchor = new Group();
+  #grip: Grip | null = null;
+  /** De 0 (la lleva) a 1 (la usa). */
+  #work = 0;
+  #stance: Stance = "free";
   #carry = 0;
   #toss = 0;
   #tossAt = 0;
@@ -68,7 +75,7 @@ export class Character {
     this.root.add(this.#body.mesh);
     this.rod = withRod ? new Rod() : null;
     if (this.rod) this.root.add(this.rod.group);
-    this.root.add(this.catchAnchor, this.carryAnchor);
+    this.root.add(this.catchAnchor, this.carryAnchor, this.#toolAnchor);
   }
 
   onFootfall(handler: (side: 0 | 1) => void): void { this.#footfall = handler; }
@@ -81,6 +88,12 @@ export class Character {
   }
 
   setCarry(object: Object3D | null): void { this.carryAnchor.clear(); if (object) this.carryAnchor.add(object); }
+
+  setTool(object: Object3D | null, grip: Grip = "pole"): void {
+    this.#toolAnchor.clear(); this.catchAnchor.clear();
+    this.#grip = object ? grip : null;
+    if (object) (grip === "pail" ? this.catchAnchor : this.#toolAnchor).add(object);
+  }
 
   /** Punto del mundo donde está la mano derecha. */
   handPosition(): Vector3 { return this.#body.bones.handR.getWorldPosition(new Vector3()); }
@@ -103,8 +116,8 @@ export class Character {
     const cycle = this.#phase * Math.PI * 2;
 
     const pulling = stance === "reel" && input.pulling;
-    this.#lean = damp(this.#lean, stance === "reel" ? (pulling ? -0.2 - 0.14 * effort : 0.02) : stance === "aim" ? -0.1 - 0.14 * effort : stance === "cast" ? 0.26 : stance === "carry" ? -0.09 + 0.05 * move : stance === "toss" ? 0.04 + 0.12 * effort : 0.07 * move + 0.13 * run, stance === "cast" ? 16 : 7, dt);
-    this.#twist = damp(this.#twist, stance === "aim" ? -0.35 - 0.3 * effort : stance === "cast" ? 0.28 : stance === "toss" ? 0.35 * Math.sin((effort - 0.35) * 3.2) : 0, stance === "cast" ? 18 : 8, dt);
+    this.#lean = damp(this.#lean, stance === "reel" ? (pulling ? -0.2 - 0.14 * effort : 0.02) : stance === "aim" ? -0.1 - 0.14 * effort : stance === "cast" ? 0.26 : stance === "carry" ? -0.09 + 0.05 * move : stance === "toss" ? 0.04 + 0.12 * effort : stance === "sweep" ? 0.2 : stance === "probe" ? 0.13 : stance === "note" ? 0.03 : 0.07 * move + 0.13 * run, stance === "cast" ? 16 : 7, dt);
+    this.#twist = damp(this.#twist, stance === "aim" ? -0.35 - 0.3 * effort : stance === "cast" ? 0.28 : stance === "toss" ? 0.35 * Math.sin((effort - 0.35) * 3.2) : stance === "sweep" ? 0.3 * Math.sin(t * 1.15) : 0, stance === "cast" ? 18 : 8, dt);
     this.#crouch = damp(this.#crouch, stance === "reel" ? 0.075 + 0.05 * effort : stance === "wait" ? 0.025 : 0, 6, dt);
     const bob = move * lerp(0.016, 0.042, run) * Math.cos(cycle * 2 + lerp(0.4, 1.4, run));
     bones.hips.position.y = 0.95 - 0.028 - this.#crouch - run * 0.045 + bob + breathe * 0.0025;
@@ -116,7 +129,7 @@ export class Character {
     this.#rotate(bones.chest, this.#lean * 0.45 + breathe * 0.008, swing * 0.07 + this.#twist * 0.6, 0);
     const glance = (1 - move) * (stance === "free" || stance === "counter" ? Math.sin(t * 0.31) * Math.sin(t * 0.83) * 0.35 : 0);
     this.#rotate(bones.neck, -this.#lean * 0.45, -this.#twist * 0.5 + glance * 0.4, 0);
-    this.#rotate(bones.head, -this.#lean * 0.5 + (stance === "show" ? 0.12 : 0) + (stance === "wait" ? 0.06 : 0), -this.#twist * 0.45 + glance * 0.6 + this.#show * 0.25, 0);
+    this.#rotate(bones.head, -this.#lean * 0.5 + (stance === "show" ? 0.12 : 0) + (stance === "wait" ? 0.06 : stance === "note" ? 0.3 + 0.1 * Math.sin(t * 0.5) : stance === "probe" ? 0.22 : stance === "sweep" ? 0.14 : 0), -this.#twist * 0.45 + glance * 0.6 + this.#show * 0.25, 0);
     this.root.updateMatrixWorld(true);
 
     // Piernas
@@ -144,14 +157,18 @@ export class Character {
     this.#show = damp(this.#show, stance === "show" ? 1 : 0, 7, dt);
     this.#counter = damp(this.#counter, stance === "counter" ? 1 : 0, 6, dt);
     this.#carry = damp(this.#carry, stance === "carry" ? 1 : 0, 10, dt);
+    this.#work = damp(this.#work, stance === "sweep" || stance === "probe" || stance === "note" ? 1 : 0, 6, dt);
+    this.#stance = stance;
     this.#toss = damp(this.#toss, stance === "toss" ? 1 : 0, 12, dt);
     this.#tossAt = effort;
     this.carryAnchor.position.set(0, bones.hips.position.y + 0.2 + Math.abs(swing) * 0.01, 0.31);
     const free = stance !== "carry" && stance !== "toss";
     if (this.rod) this.rod.group.visible = free;
     if (this.rod && free) this.#poseRod(dt, input, swing, run);
+    else if (this.#grip === "pole") this.#posePole(dt, swing);
     else this.#swingArm("R", dt, swing, run);
-    this.#poseLeft(swing, run);
+    if (this.#grip !== "pole" || this.#work < 0.05) this.#poseLeft(swing, run);
+    if (this.#grip === "board") this.#poseBoard(t);
     mesh.updateMatrixWorld(true);
   }
 
@@ -184,7 +201,7 @@ export class Character {
     const jerk = Math.sin(this.#time * 31) * 0.012 * effort;
     const pose = {
       ride: [-0.29, 0.86, 0.13, 1.1, -0.12], free: [-0.29, 0.86 + run * 0.12, 0.13 + swing * 0.09, 0.92 + swing * 0.06, -0.12], aim: [-0.2, 1.24 + 0.12 * effort, 0.02 - 0.12 * effort, 1.25 + 1.15 * effort, -0.18], cast: [-0.1, 1.22, 0.42, 0.22, 0.02],
-      wait: [-0.06, 0.98 + Math.sin(this.#time * 1.7) * 0.004, 0.26, 0.6, 0.03], carry: [-0.29, 0.86, 0.13, 1.1, -0.12], toss: [-0.29, 0.86, 0.13, 1.1, -0.12], reel: [-0.05, 1.0 + (pulling ? 0.1 : 0) + jerk, 0.26 - (pulling ? 0.06 : 0), (pulling ? 1.05 : 0.62) + jerk * 2, 0.02], show: [-0.3, 0.84, 0.16, 1.1, -0.2], counter: [-0.29, 0.86, 0.13, 1.1, -0.12],
+      wait: [-0.06, 0.98 + Math.sin(this.#time * 1.7) * 0.004, 0.26, 0.6, 0.03], carry: [-0.29, 0.86, 0.13, 1.1, -0.12], toss: [-0.29, 0.86, 0.13, 1.1, -0.12], sweep: [-0.29, 0.86, 0.13, 1.1, -0.12], probe: [-0.29, 0.86, 0.13, 1.1, -0.12], note: [-0.29, 0.86, 0.13, 1.1, -0.12], reel: [-0.05, 1.0 + (pulling ? 0.1 : 0) + jerk, 0.26 - (pulling ? 0.06 : 0), (pulling ? 1.05 : 0.62) + jerk * 2, 0.02], show: [-0.3, 0.84, 0.16, 1.1, -0.2], counter: [-0.29, 0.86, 0.13, 1.1, -0.12],
     }[stance];
     const speed = stance === "cast" ? 19 : stance === "reel" ? 9 : 7, [x = 0, y = 0, z = 0, pitch = 0, yaw = 0] = pose;
     this.#rodAt.set(damp(this.#rodAt.x, x, speed, dt), damp(this.#rodAt.y, y, speed, dt), damp(this.#rodAt.z, z, speed, dt));
@@ -205,11 +222,37 @@ export class Character {
     target.set(0, -0.012, -0.02);
     rod.group.localToWorld(target);
     this.#arm("R", target, tmp.set(-0.75, -0.55, -0.55));
-    this.#grip("R");
+    this.#wrap("R");
+  }
+
+  /** Red o sonda: al hombro mientras camina y con la punta en el agua al trabajar. */
+  #posePole(dt: number, swing: number): void {
+    const t = this.#time, w = this.#work, anchor = this.#toolAnchor, sweep = this.#stance !== "probe", dip = sweep ? 0.6 + 0.05 * Math.sin(t * 2.3) : 0.78 + 0.07 * Math.sin(t * 0.9), side = sweep ? 0.62 * Math.sin(t * 1.15) : 0.1 * Math.sin(t * 0.4);
+    anchor.position.set(damp(anchor.position.x, lerp(-0.29, -0.15, w), 9, dt), damp(anchor.position.y, lerp(0.92, sweep ? 0.98 : 1.06, w), 9, dt), damp(anchor.position.z, lerp(0.1 + swing * 0.07, 0.2, w), 9, dt));
+    anchor.quaternion.setFromEuler(e.set(lerp(-1.18, dip, w), lerp(-0.1, 0.12 + side, w), 0, "YXZ"));
+    this.root.updateMatrixWorld(true);
+    this.#arm("R", anchor.localToWorld(new Vector3()), new Vector3(-0.75, -0.55, -0.55));
+    this.#rotate(this.#body.bones.handR, -0.5, 0, 0);
+    if (w < 0.05) return;
+    const hang = this.root.localToWorld(new Vector3(0.27, 0.8, 0.04)).lerp(anchor.localToWorld(new Vector3(0, 0, 0.46)), w);
+    this.#arm("L", hang, new Vector3(0.8, -0.55, -0.4));
+    this.#rotate(this.#body.bones.handL, -0.45 * w, 0, 0);
+  }
+
+  /** Tablilla: bajo el brazo al caminar; al anotar, la otra mano escribe. */
+  #poseBoard(t: number): void {
+    const w = this.#work, anchor = this.#toolAnchor, writes = Math.max(0, Math.sin(t * 0.7) + 0.55);
+    anchor.position.copy(this.catchAnchor.position).add(tmp.set(-0.02, 0.02, 0.03)).lerp(new Vector3(0.05, 1.08, 0.36), w);
+    anchor.quaternion.setFromEuler(e.set(lerp(1.45, 0.62, w), lerp(0, Math.PI, w), lerp(1.45, 0, w), "YXZ"));
+    this.root.updateMatrixWorld(true);
+    if (w < 0.05) return;
+    this.#arm("L", this.root.localToWorld(this.catchAnchor.position.clone().lerp(new Vector3(0.17, 1.05, 0.33), w)), new Vector3(0.8, -0.55, -0.4));
+    const pen = new Vector3(-0.02 + 0.05 * Math.sin(t * 7) * Math.min(1, writes), 1.12 - 0.02 * Math.sin(t * 1.1), 0.36).lerp(new Vector3(-0.17, 1.06, 0.36), writes > 0.1 ? 0 : 1);
+    this.#arm("R", this.root.localToWorld(new Vector3(-0.27, 0.8, 0.04).lerp(pen, w)), new Vector3(-0.8, -0.55, -0.4));
   }
 
   /** La mano envuelve la empuñadura: la palma queda perpendicular a la caña. */
-  #grip(side: "L" | "R"): void {
+  #wrap(side: "L" | "R"): void {
     const hand = this.#body.bones[`hand${side}`];
     this.#rotate(hand, -0.5, 0, 0);
   }

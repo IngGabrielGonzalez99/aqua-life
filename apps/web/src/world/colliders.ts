@@ -93,7 +93,15 @@ export class Colliders {
     return !reachable(x, z) || floor < 0.05 || this.#inRiver(x, z, floor) || this.#pondLevel(x, z) !== null;
   }
 
-  /** Saca un círculo de los obstáculos que toca. `ignore` es el objeto móvil que se está moviendo. */
+  /** Un peatón cabe aquí de pie. Sirve para trazar caminos: no cuenta a la gente, que se mueve. */
+  isOpen(x: number, z: number, radius: number): boolean {
+    const platform = this.platformAt(x, z), floor = this.floorAt(x, z);
+    if (!reachable(x, z) || floor < 0.05 || this.#inRiver(x, z, floor) || (platform === undefined && this.#pondLevel(x, z) !== null)) return false;
+    const free = this.push(x, z, radius, "persona-");
+    return Math.hypot(free.x - x, free.z - z) < 0.02;
+  }
+
+  /** Saca un círculo de los obstáculos que toca. `ignore` es el objeto móvil que se está moviendo, o el principio de su nombre. */
   push(x: number, z: number, radius: number, ignore = ""): { x: number; z: number } {
     let nx = x, nz = z;
     for (const c of this.#circles.near(x, z)) {
@@ -109,7 +117,7 @@ export class Colliders {
       nz = b.z - fx * s + fz * c;
     };
     for (const b of this.#blocks.near(x, z)) solve(b);
-    for (const [id, b] of this.#moving) if (id !== ignore) solve(b);
+    for (const [id, b] of this.#moving) if (ignore === "" || !id.startsWith(ignore)) solve(b);
     return { x: nx, z: nz };
   }
 }

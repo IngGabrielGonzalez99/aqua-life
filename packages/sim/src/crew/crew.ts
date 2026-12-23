@@ -424,7 +424,7 @@ const candidateView = (c: Candidate): CandidateView => ({ id: c.id, name: c.name
 export function crewView(state: CrewState, day: number, now: number): CrewView {
   return {
     workers: state.workers.map((w): WorkerView => ({
-      ...candidateView(w), shift: w.shift, resting: w.resting, tasks: w.tasks, mood: w.mood, daysWorked: w.daysWorked, guided: w.guidedUntil > now, unpaidDays: w.unpaidDays, done: w.done, mistakes: w.mistakes, fairWage: fairWage(w),
+      ...candidateView(w), shift: w.shift, resting: w.resting, tasks: w.tasks, mood: w.mood, daysWorked: w.daysWorked, guided: w.guidedUntil > now, unpaidDays: w.unpaidDays, done: w.done, mistakes: w.mistakes, fairWage: fairWage(w), slipOdds: mistakeOdds(w, w.tasks[0] ?? roleOf(w.role).tasks[0] ?? "feed", now, 0),
       present: w.job?.task === "haul" || working(w, now + 1), late: !w.resting && inShift(w.shift, (now % MINUTES_PER_DAY) / 60) && now < w.lateUntil, job: w.job && jobView(w.job, now), payCents: Math.round(w.wage * rules.shifts[w.shift].pay) * 100,
     })),
     board: state.board.map(candidateView), boardInDays: Math.max(0, state.boardDay + rules.board.days - day), advertised: state.advertised, orders: state.orders, log: state.log, readings: state.readings,

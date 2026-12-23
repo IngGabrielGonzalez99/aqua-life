@@ -155,6 +155,8 @@ export class FarmScene {
   readonly #pelletMesh = new InstancedMesh(paint(new BoxGeometry(0.022, 0.014, 0.022), PAL.leather, 0.2), matteMaterial, PELLETS);
   readonly #pellets: Pellet[] = [];
   readonly #served = new Map<string, number>();
+  /** Alimento que un trabajador ya arrojó y las reglas aún no cuentan: segundos que sigue a la vista. */
+  readonly #promised = new Map<string, number>();
   readonly #dummy = new Object3D();
   #crateHome = this.#crateRoot;
 
@@ -225,13 +227,18 @@ export class FarmScene {
     }
     return best;
   }
+  /** Tarima desde la que se trabaja un estanque. */
+  deckOf(siteId: string): { readonly x: number; readonly z: number; readonly yaw: number } | null { return this.#pond(siteId)?.deckAt ?? null; }
+  /** Frente a las cajas de la cosecha: junto a la bodega o en el cuarto frío. */
+  get packingSpot(): { readonly x: number; readonly z: number; readonly yaw: number } { return this.#crateHome === this.#coldCrates ? { ...fromLocal(COLD_ROOM, 0.72, 2.05), yaw: COLD_ROOM.yaw + Math.PI } : { ...fromLocal(SHED, -2.95, 1.45), yaw: SHED.yaw + Math.PI }; }
   center(siteId: string): { x: number; z: number } | null { return this.#pond(siteId)?.site ?? null; }
   pour(siteId: string): void { this.#pond(siteId)?.pour(); }
 
   /** Un puñado de alimento sale de la mano y cae al agua. */
-  toss(siteId: string, hand: Vector3): void {
+  toss(siteId: string, hand: Vector3, promised = 0): void {
     const pond = this.#pond(siteId);
     if (!pond) return;
+    if (promised > 0) this.#promised.set(siteId, promised);
     const { site } = pond, dx = site.x - hand.x, dz = site.z - hand.z, far = Math.hypot(dx, dz), reach = Math.min(far, 2.7), tx = hand.x + (dx / far) * reach, tz = hand.z + (dz / far) * reach;
     for (let i = 0; i < 22; i++) {
       if (this.#pellets.length >= PELLETS) this.#pellets.shift();
@@ -246,9 +253,12 @@ export class FarmScene {
       const feedKg = view.phase === "ready" ? view.feedKg : 0, pond = this.#pond(view.siteId), served = Math.max(this.#served.get(view.siteId) ?? 0, feedKg);
       if (!pond) continue;
       this.#served.set(view.siteId, feedKg <= 0 ? 0 : served);
+      const promise = (this.#promised.get(view.siteId) ?? 0) - dt;
+      if (promise > 0) this.#promised.set(view.siteId, promise); else this.#promised.delete(view.siteId);
       const mine = this.#pellets.filter((p) => p.site.id === view.siteId), floating = mine.filter((p) => !p.flying), wanted = served > 0 ? Math.ceil((feedKg / served) * 34) : 0;
       // Al comerlo desaparece el grano; si lo sirvió el comedero o se cargó la partida, aparece junto a él
-      if (floating.length > wanted) { const gone = floating[Math.floor(Math.random() * floating.length)]; if (gone && (wanted === 0 || Math.random() < dt * 14)) this.#pellets.splice(this.#pellets.indexOf(gone), 1); }
+      if (floating.length > wanted && promise > 0) { /* aún no se la comen: el puñado acaba de caer */ }
+      else if (floating.length > wanted) { const gone = floating[Math.floor(Math.random() * floating.length)]; if (gone && (wanted === 0 || Math.random() < dt * 14)) this.#pellets.splice(this.#pellets.indexOf(gone), 1); }
       else if (mine.length < wanted && this.#pellets.length < PELLETS && Math.random() < dt * 40) this.#pellets.push({ at: pond.feederAt.clone().add(new Vector3((Math.random() - 0.5) * 1.4, 0, (Math.random() - 0.5) * 1.2)), velocity: new Vector3(), flying: false, site: pond.site });
       if (floating.length > 0) { const mean = new Vector3(); for (const p of floating) mean.add(p.at); food.set(view.siteId, mean.divideScalar(floating.length)); }
     }

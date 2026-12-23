@@ -18,6 +18,8 @@ export interface PanelKit {
   close(text: string): HTMLButtonElement;
   itemRow(id: string, s: GameSnapshot): HTMLElement;
   message(): string;
+  /** Escribe algo al pie de la hoja. */
+  say(text: string): void;
 }
 
 const speciesOf = (id: string): SpeciesDef | undefined => species.find((s) => s.id === id);

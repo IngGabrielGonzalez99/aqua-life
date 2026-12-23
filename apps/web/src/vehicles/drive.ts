@@ -49,6 +49,20 @@ export class Drive {
     this.#settle(1);
   }
 
+  /** Lo lleva otra persona por una ruta: aquí solo se copia el movimiento para que ruedas, dirección y suspensión lo acompañen. */
+  follow(x: number, z: number, yaw: number, dt: number, reverse: boolean): void {
+    const step = Math.hypot(x - this.x, z - this.z);
+    if (dt <= 0 || step > 25) { this.place(x, z, yaw); return; }
+    const before = this.speed, turn = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw)) / dt;
+    this.speed = damp(this.speed, (reverse ? -step : step) / dt, 10, dt);
+    this.steer = damp(this.steer, clamp((turn * this.#def.turnRadiusM) / Math.max(1.5, Math.abs(this.speed)) * Math.sign(this.speed || 1), -1, 1), 6, dt);
+    this.lean = damp(this.lean, this.#def.leans ? clamp(-Math.atan((turn * this.speed) / G), -0.6, 0.6) : 0, 6, dt);
+    this.dive = damp(this.dive, clamp(((this.speed - before) / dt) * 0.004, -0.05, 0.05), 5, dt);
+    this.braking = this.speed < before - 2 * dt;
+    this.x = x; this.z = z; this.yaw = yaw;
+    this.#settle(Math.min(dt, 0.1));
+  }
+
   get topSpeed(): number { return this.#top; }
   get kmh(): number { return Math.abs(this.speed) * 3.6; }
 

@@ -225,6 +225,8 @@ export interface WorkerView extends CandidateView {
   readonly shift: ShiftId; readonly resting: boolean; readonly tasks: readonly TaskId[]; readonly mood: number; readonly daysWorked: number; readonly guided: boolean; readonly unpaidDays: number; readonly done: number; readonly mistakes: number;
   /** Lo que ganaría en otro lado con lo que ya sabe. */
   readonly fairWage: number;
+  /** Probabilidad de fallar su tarea principal si no se le junta el trabajo. */
+  readonly slipOdds: number;
   readonly present: boolean; readonly late: boolean; readonly job: JobView | null; readonly payCents: number;
 }
 export interface CrewView { readonly workers: readonly WorkerView[]; readonly board: readonly CandidateView[]; readonly boardInDays: number; readonly advertised: boolean; readonly orders: OrdersView; readonly log: readonly CrewLogEntry[]; /** Minuto en que el personal midió cada estanque. */ readonly readings: Readonly<Record<string, number>> }
