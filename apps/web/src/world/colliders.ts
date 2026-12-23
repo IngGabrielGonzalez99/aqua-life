@@ -11,6 +11,8 @@ const STEP_UP = 0.62;
 /** Hasta dónde se puede vadear. */
 const MAX_WADE = 0.5;
 const MAX_SLOPE = 1.15;
+/** Con menos espacio que esto no se pasa por debajo de una tarima. */
+const HEADROOM = 1.9;
 /** Hasta aquí se camina en el valle; al este siguen el monte junto al camino y la ciudad. */
 const VALLEY = { x: 3, z: 0, rx: 46, rz: 46 }, ROADSIDE = 36, CELL = 12;
 const reachable = (x: number, z: number): boolean => ((x - VALLEY.x) / VALLEY.rx) ** 2 + ((z - VALLEY.z) / VALLEY.rz) ** 2 <= 1 || inCity(x, z) || roadAt(x, z).d < ROADSIDE || (z > 40 && spurAt(x, z).d < 26) || (inSierra(x, z) && basinShape(x, z) < 1.12);
@@ -43,6 +45,7 @@ export class Colliders {
   addBlock(block: Block): void { this.#blocks.add(block, block.x, block.z, Math.hypot(block.halfX, block.halfZ) + 2); }
   setMoving(id: string, block: Block | null): void { if (block) this.#moving.set(id, block); else this.#moving.delete(id); }
   #blocksNear(x: number, z: number): readonly Block[] { return this.#moving.size === 0 ? this.#blocks.near(x, z) : [...this.#blocks.near(x, z), ...this.#moving.values()]; }
+  get platforms(): readonly Platform[] { return this.#platforms; }
   addPlatform(platform: Platform): void { this.#platforms.push(platform); }
 
   setFlooded(siteId: string, flooded: boolean): void { if (flooded) this.#flooded.add(siteId); else this.#flooded.delete(siteId); }
@@ -71,6 +74,7 @@ export class Colliders {
     const canStand = (nx: number, nz: number): boolean => {
       if (!reachable(nx, nz)) return false;
       const floor = this.floorAt(nx, nz, y);
+      if (this.#under(nx, nz, y) && !this.#under(x, z, y)) return false;
       if (floor < -MAX_WADE || this.#inRiver(nx, nz, floor)) return false;
       if (this.platformAt(nx, nz) === undefined && this.#pondLevel(nx, nz) !== null) return false;
       const run = Math.hypot(nx - x, nz - z);
@@ -84,6 +88,12 @@ export class Colliders {
     }
     ({ x: nx, z: nz } = this.push(nx, nz, PLAYER_RADIUS));
     return canStand(nx, nz) ? { x: nx, z: nz } : { x, z };
+  }
+
+  /** Debajo de una tarima baja: desde ahí el cuerpo atravesaría las tablas. */
+  #under(x: number, z: number, y: number): boolean {
+    const platform = this.platformAt(x, z);
+    return platform !== undefined && y < platform.top - STEP_UP && platform.top - groundHeight(x, z) < HEADROOM;
   }
 
   /** El río, la laguna de la sierra y la cascada. */

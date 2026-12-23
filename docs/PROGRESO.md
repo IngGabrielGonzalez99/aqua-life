@@ -1,5 +1,12 @@
 # Progreso
 
+## Corrección: entrada a la casa (reportada por Gabriel el 2026-12-23)
+
+- **Falla:** el terreno baja hacia el lago y el único escalón quedaba flotando a 70 cm. No se podía subir y el jugador se metía debajo del porche.
+- **Arreglo:** escalera completa que llega al suelo que haya, faldón de tablas, barandal en los costados y cimiento hasta abajo. Ya no se puede pasar debajo de una tarima baja, en ningún lugar.
+- **Encontrado al revisar lo demás:** al muelle de la laguna de la sierra tampoco se podía subir a pie. Ahora arranca en tierra firme.
+- **Por qué no salió antes:** las pruebas ponían al jugador directamente en la puerta y en el muelle. `tools/playtest/steps.mjs` llega caminando a la casa, la cabaña y cada tarima.
+
 ## Partida de prueba con $10,000,000 (pedida por Gabriel el 2026-12-23)
 
 - **Qué es:** botón «Partida de prueba» en la portada. Empieza con $10,000,000, con el pescado vendido y las entregas que piden los niveles de la empresa, todos los clientes disponibles y las pistas de los cinco legendarios en la libreta. Comprar, contratar y construir le toca al jugador.

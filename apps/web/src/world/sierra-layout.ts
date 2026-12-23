@@ -73,7 +73,9 @@ export const SMOKEHOUSE: Spot = { x: 305.8, z: 318.2, yaw: 2.75 };
 export const FONDA: Spot = { x: 294.2, z: 286.5, yaw: Math.PI / 2 };
 export const SIERRA_STOP: Spot = { x: 317.4, z: 274.5, yaw: -Math.PI / 2 };
 export const SIERRA_YARD = { x: 310, z: 299 } as const;
-export const PIER = { x: 337.6, z: 291.4, yaw: Math.PI, length: 7, top: 45.62 } as const;
+/** Arranca en tierra firme, a un paso de altura del pasto. */
+export const PIER = { x: 334.2, z: 291.4, yaw: Math.PI, length: 10.4, top: 45.62 } as const;
+export const pierDistance = (x: number, z: number): number => Math.hypot(x - Math.min(PIER.x + PIER.length, Math.max(PIER.x - 1, x)), z - PIER.z);
 /** Por aquí entra y sale el personal. */
 export const SIERRA_GATE = { x: 312.6, z: 279 } as const;
 

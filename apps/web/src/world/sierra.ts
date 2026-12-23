@@ -14,7 +14,7 @@ import type { Lamps } from "./lamps.ts";
 import { PondWater } from "./pond-water.ts";
 import { boulder, broadleaf, bush, grass, grassMaterial, pine, put, signMatrix } from "./roadside.ts";
 import { alongSpur, roadAt, SPUR_HALF, SPUR_LENGTH, spurAt } from "./route.ts";
-import { BASIN, basinShape, CABIN, CANALS, FONDA, LAGOON, lagoonShape, PIER, RETAINING, SIERRA_COLD, SIERRA_SHED, SIERRA_STOP, SIERRA_YARD, sierraEdge, SMOKEHOUSE, STREAM, STREAM_HALF, streamAt, TERRACE_WALLS } from "./sierra-layout.ts";
+import { BASIN, basinShape, CABIN, CANALS, FONDA, LAGOON, lagoonShape, PIER, pierDistance, RETAINING, SIERRA_COLD, SIERRA_SHED, SIERRA_STOP, SIERRA_YARD, sierraEdge, SMOKEHOUSE, STREAM, STREAM_HALF, streamAt, TERRACE_WALLS } from "./sierra-layout.ts";
 import { alder, cabinModel, pierModel } from "./sierra-models.ts";
 import { signBoard } from "./signs.ts";
 import type { SignSpec } from "./signs.ts";
@@ -79,7 +79,7 @@ function woods(root: Group, nearby: Nearby, colliders: Colliders): void {
   const pick = <T,>(list: readonly T[]): T => list[Math.floor(rand(0, list.length))] as T, trunks: [number, number][] = [];
   const places = [[CABIN, 6.5], [SIERRA_SHED, 5], [SIERRA_COLD, 4.5], [SMOKEHOUSE, 5.2], [FONDA, 10.5], [SIERRA_STOP, 3.5], [SIERRA_YARD, 14.5]] as const;
   const clear = (x: number, z: number, margin: number): boolean => spurAt(x, z).d > SPUR_HALF + 1.4 + margin && lagoonShape(x, z) > 1.12 + margin * 0.04 && streamAt(x, z).d > STREAM_HALF + 0.5 + margin * 0.6
-    && places.every(([p, r]) => Math.hypot(x - p.x, z - p.z) > r + margin * 0.4) && !(x > 318 && x < 353.5 && z > 312 && z < 355) && Math.hypot(x - PIER.x, z - PIER.z) > 3;
+    && places.every(([p, r]) => Math.hypot(x - p.x, z - p.z) > r + margin * 0.4) && !(x > 318 && x < 353.5 && z > 312 && z < 355) && pierDistance(x, z) > 3;
   for (let i = 0; i < 5200; i++) {
     const x = rand(248, 388), z = rand(58, 384), edge = sierraEdge(x, z), roll = rand();
     if (edge > -5 || !clear(x, z, 1.5) || roadAt(x, z).d < 14) continue;
@@ -102,7 +102,7 @@ function woods(root: Group, nearby: Nearby, colliders: Colliders): void {
     if (side > 0 && streamAt(x, z).d > 2.6 && !trunks.some(([a, b]) => Math.hypot(a - x, b - z) < 3.4)) { const k = rand(0.8, 1.15); chunk(x, z).parts.push(put(pick(alders), x, groundHeight(x, z) - 0.1, z, k)); colliders.addCircle(x, z, 0.3, 1.6); trunks.push([x, z]); }
     else chunk(x, z).parts.push(put(pick(rocks), x, groundHeight(x, z) - 0.05, z, rand(0.18, 0.5)));
   }
-  for (let i = 0; i < 46; i++) { const a = rand(0, 6.28), k = rand(0.2, 0.75), x = LAGOON.x + Math.cos(a) * LAGOON.rx * 1.08, z = LAGOON.z + Math.sin(a) * LAGOON.rz * 1.08; if (Math.hypot(x - PIER.x, z - PIER.z) > 3 && streamAt(x, z).d > 2) { chunk(x, z).parts.push(put(pick(rocks), x, LAGOON.level - 0.05, z, k)); if (k > 0.4) colliders.addCircle(x, z, k); } }
+  for (let i = 0; i < 46; i++) { const a = rand(0, 6.28), k = rand(0.2, 0.75), x = LAGOON.x + Math.cos(a) * LAGOON.rx * 1.08, z = LAGOON.z + Math.sin(a) * LAGOON.rz * 1.08; if (pierDistance(x, z) > 3 && streamAt(x, z).d > 2) { chunk(x, z).parts.push(put(pick(rocks), x, LAGOON.level - 0.05, z, k)); if (k > 0.4) colliders.addCircle(x, z, k); } }
   // Paredón de la cascada
   for (const s of [-1, 1]) for (let i = 0; i < 9; i++) { const k = rand(0.9, 1.9), x = 357.3 + s * (1.7 + k * 0.8 + rand(0, 2.6)), z = 362.4 + rand(0, 3); chunk(x, z).parts.push(put(pick(rocks), x, groundHeight(x, z - 1.4) + rand(0.1, 2), z, k)); colliders.addCircle(x, z, k); }
   for (let i = 0; i < 9000; i++) { const x = rand(272, 372), z = rand(262, 362); if (basinShape(x, z) < 1 && clear(x, z, -0.6)) grass(x, z, chunk(x, z).blades); }

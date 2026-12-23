@@ -84,9 +84,14 @@ function rowboat(): Group {
 
 export const glassMaterial = (): MeshStandardMaterial => new MeshStandardMaterial({ color: "#8fa3a5", emissive: "#ff9d3d", emissiveIntensity: 0, roughness: 0.25 });
 
+/** Huella y alto máximo de los escalones del porche. */
+const TREAD = 0.3, RISER = 0.22;
+
 function house(scene: Root, colliders: Colliders, glow: MeshStandardMaterial): Vector3 {
-  const p: BufferGeometry[] = [], w = 6.2, d = 4.6, h = 2.7, front = d / 2;
-  p.push(box([w + 0.3, 0.6, d + 0.3], [0, 0, 0], PAL.rock));
+  const p: BufferGeometry[] = [], w = 6.2, d = 4.6, h = 2.7, front = d / 2, y = groundHeight(HOUSE.x, HOUSE.z) - 0.05;
+  // El terreno baja hacia el lago: cimiento, faldón y escalones llegan hasta el suelo que haya
+  const drop = (lx: number, lz: number): number => { const at = fromLocal(HOUSE, lx, lz); return groundHeight(at.x, at.z) - y; }, sunk = Math.min(...[-3.2, 0, 3.2].flatMap((x) => [-front, 0, front + 2].map((z) => drop(x, z)))) - 0.2;
+  p.push(box([w + 0.3, 0.3 - sunk, d + 0.3], [0, (0.3 + sunk) / 2, 0], PAL.rock));
   for (let i = 0; i < 12; i++) p.push(box([w, h / 12 - 0.014, d], [0, 0.3 + (i + 0.5) * (h / 12), 0], PAL.wall.clone().multiplyScalar(rand(0.9, 1.03))));
   for (const x of [-1, 1]) for (const z of [-1, 1]) p.push(box([0.2, h, 0.2], [(x * w) / 2, 0.3 + h / 2, z * front], PAL.wood));
   for (const side of [1, -1]) {
@@ -99,7 +104,20 @@ function house(scene: Root, colliders: Colliders, glow: MeshStandardMaterial): V
   for (const x of [-w / 2, w / 2]) p.push(paint(new BufferGeometry().setAttribute("position", new Float32BufferAttribute([x, h + 0.3, -front, x, h + 0.3, front, x, h + 1.9, 0, x, h + 0.3, front, x, h + 0.3, -front, x, h + 1.9, 0], 3)), PAL.woodPale));
   // Porche
   for (let i = 0; i < 13; i++) p.push(box([w / 13 - 0.015, 0.12, 1.95], [-w / 2 + (i + 0.5) * (w / 13), 0.31, front + 1], PAL.woodPale.clone().multiplyScalar(rand(0.85, 1.08))));
-  p.push(box([1.5, 0.16, 0.45], [-0.4, 0.12, front + 2.15], PAL.wood));
+  const deck = 0.37, edge = front + 2, stairs = { x: -0.2, half: 1.2 }, landing = Math.min(...[-1, 0, 1].map((s) => drop(stairs.x + s * stairs.half, edge + 0.9))), rises = Math.max(2, Math.ceil((deck - landing) / RISER)), rise = (deck - landing) / rises;
+  for (let i = 1; i < rises; i++) {
+    const top = deck - i * rise, z = edge + (i - 0.5) * TREAD;
+    p.push(box([stairs.half * 2 - 0.08, top - 0.05 - sunk, TREAD], [stairs.x, (top - 0.05 + sunk) / 2, z], PAL.trunk), box([stairs.half * 2, 0.06, TREAD + 0.05], [stairs.x, top - 0.03, z + 0.02], PAL.woodPale.clone().multiplyScalar(rand(0.88, 1.05))));
+    colliders.addPlatform({ ...fromLocal(HOUSE, stairs.x, z), yaw: HOUSE.yaw, halfX: stairs.half, halfZ: TREAD / 2 + 0.005, top: y + top });
+  }
+  // Faldón de tablas bajo el porche y barandal en los costados
+  const skirt = (x: number, z: number, along: "x" | "z"): void => { p.push(box(along === "x" ? [0.27, 0.25 - sunk, 0.05] : [0.05, 0.25 - sunk, 0.27], [x, (0.25 + sunk) / 2, z], PAL.wood.clone().multiplyScalar(rand(0.72, 0.9)))); };
+  for (let i = 0; i < 22; i++) skirt(-w / 2 + 0.14 + i * ((w - 0.28) / 21), edge - 0.08, "x");
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 7; i++) skirt(s * (w / 2 - 0.05), front + 0.2 + i * 0.27, "z");
+    for (const [height, size] of [[1.12, 0.07], [0.72, 0.06]] as const) p.push(box([size, size, 1.72], [s * 2.9, height, front + 0.94], PAL.wood));
+    colliders.addBlock({ ...fromLocal(HOUSE, s * 2.95, front + 1), yaw: HOUSE.yaw, halfX: 0.12, halfZ: 0.95 });
+  }
   for (const x of [-2.9, -1.4, 1, 2.9]) p.push(box([0.14, 2.3, 0.14], [x, 1.45, front + 1.8], PAL.wood));
   for (const [a, b] of [[-2.9, -1.4], [1, 2.9]] as const) p.push(box([b - a, 0.07, 0.08], [(a + b) / 2, 1.12, front + 1.8], PAL.wood), box([b - a, 0.06, 0.06], [(a + b) / 2, 0.72, front + 1.8], PAL.wood));
   for (let i = 0; i < 11; i++) p.push(box([(w + 0.5) / 11 - 0.01, 0.06, 2.35], [-(w + 0.5) / 2 + (i + 0.5) * ((w + 0.5) / 11), 2.86, front + 1.05], PAL.metal.clone().multiplyScalar(rand(0.82, 1.08)), [0.14, 0, 0]));
@@ -111,7 +129,7 @@ function house(scene: Root, colliders: Colliders, glow: MeshStandardMaterial): V
   p.push(box([1.4, 0.07, 0.4], [1.9, 0.8, front + 0.4], PAL.woodPale), box([0.08, 0.42, 0.36], [1.35, 0.58, front + 0.4], PAL.wood), box([0.08, 0.42, 0.36], [2.45, 0.58, front + 0.4], PAL.wood));
   for (let i = 0; i < 9; i++) p.push(cylinder(0.09, 0.09, 0.7, 7, [w / 2 + 0.42, 0.42 + Math.floor(i / 3) * 0.17, -0.9 + (i % 3) * 0.19 + Math.floor(i / 3) * 0.06], PAL.trunk.clone().lerp(PAL.woodPale, rand(0, 0.5)), [0, 0, Math.PI / 2]));
   p.push(cylinder(0.2, 0.14, 0.3, 9, [-2.6, 0.52, front + 1.4], PAL.roof), paint(jitter(new IcosahedronGeometry(0.26, 1), 0.05).translate(-2.6, 0.85, front + 1.4), PAL.leafA, 0.15));
-  const mesh = solid(p), y = groundHeight(HOUSE.x, HOUSE.z) - 0.05;
+  const mesh = solid(p);
   mesh.position.set(HOUSE.x, y, HOUSE.z);
   mesh.rotation.y = HOUSE.yaw;
   const pane = (sx: number, sy: number, sz: number, x: number, yy: number, z: number): void => {
@@ -129,9 +147,8 @@ function house(scene: Root, colliders: Colliders, glow: MeshStandardMaterial): V
   mesh.add(lampMesh, bulb);
   scene.add(mesh);
   colliders.addBlock({ ...HOUSE, halfX: w / 2 + 0.12, halfZ: d / 2 + 0.05, viewHeight: 6.6 });
-  colliders.addPlatform({ ...fromLocal(HOUSE, 0, front + 1), yaw: HOUSE.yaw, halfX: w / 2, halfZ: 1, top: y + 0.37 });
-  colliders.addPlatform({ ...fromLocal(HOUSE, -0.4, front + 2.2), yaw: HOUSE.yaw, halfX: 0.75, halfZ: 0.24, top: y + 0.2 });
-  for (const [a, b] of [[-2.9, -1.4], [1, 2.9]] as const) colliders.addBlock({ ...fromLocal(HOUSE, (a + b) / 2, front + 1.8), yaw: HOUSE.yaw, halfX: (b - a) / 2, halfZ: 0.06 });
+  colliders.addPlatform({ ...fromLocal(HOUSE, 0, front + 1), yaw: HOUSE.yaw, halfX: w / 2, halfZ: 1, top: y + deck });
+  for (const [a, b] of [[-2.9, -1.4], [1, 2.9]] as const) colliders.addBlock({ ...fromLocal(HOUSE, (a + b) / 2, front + 1.8), yaw: HOUSE.yaw, halfX: (b - a) / 2 - 0.08, halfZ: 0.06 });
   colliders.addBlock({ ...fromLocal(HOUSE, 1.9, front + 0.4), yaw: HOUSE.yaw, halfX: 0.7, halfZ: 0.2 });
   mesh.updateMatrixWorld();
   return mesh.localToWorld(lamp);
