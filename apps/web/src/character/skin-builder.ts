@@ -1,4 +1,5 @@
-import { BufferAttribute, BufferGeometry, Color, Vector3 } from "three";
+import type { Color} from "three";
+import { BufferAttribute, BufferGeometry, Vector3 } from "three";
 import { createRng } from "@aqua/sim";
 
 /** Azar propio: vestir a alguien no debe mover un solo árbol del valle. */

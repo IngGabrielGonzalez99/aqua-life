@@ -14,8 +14,8 @@ const soft = (v: number, k: number): number => sign(v) * abs(v) ** k;
 
 /** Mochila de lona con tapa, bolsas y cobija enrollada. Las correas se cortan sobre quien la lleva. En el espacio del pecho; también es la imagen de la tienda. */
 export function backpackModel(large: boolean, wearer: Outfit | null = null): Mesh {
-  const b = new SkinBuilder(), s = large ? 1.18 : 1, canvas = large ? PAL.teal : new Color("#74613f"), shape = wearer?.shape ?? PLAIN, off = (wearer ? bulkOf(wearer) : 0.01) + 0.012;
-  const back = -0.137 - Math.max(0, off - 0.021) - Math.max(0, shape.build - 1) * 0.12, rig = one("chest"), cloth: Look = { color: canvas, rig, coat: "cloth", smooth: 0.45, vary: 0.02 }, hide: Look = { color: LEATHER, rig, coat: "leather", smooth: 0.4, vary: 0.02 }, brass: Look = { color: BRASS, rig, coat: "metal", smooth: 0.4, vary: 0 };
+  const b = new SkinBuilder(), s = large ? 1.18 : 1, canvas = large ? PAL.teal : new Color("#74613f"), shape = wearer?.shape ?? PLAIN, off = (wearer ? bulkOf(wearer) : 0.01) + 0.0155;
+  const back = -0.137 - Math.max(0, off - 0.0245) - Math.max(0, shape.build - 1) * 0.12, rig = one("chest"), cloth: Look = { color: canvas, rig, coat: "cloth", smooth: 0.45, vary: 0.02 }, hide: Look = { color: LEATHER, rig, coat: "leather", smooth: 0.4, vary: 0.02 }, brass: Look = { color: BRASS, rig, coat: "metal", smooth: 0.4, vary: 0 };
   /** Bulto de lona: anillos casi rectangulares. Cada fila es altura, medio ancho y medio fondo; `x`, `z` y las medidas crecen con la mochila. */
   const bundle = (x: number, z: number, rows: readonly (readonly [number, number, number])[], look: Look, square = 0.5): void => {
     const ring = ([y, w, d]: readonly [number, number, number]): Point[] => Array.from({ length: 18 }, (_, i) => { const g = (i / 18) * PI * 2; return [(x + soft(sin(g), square) * w) * s, CHEST + y * s, back + (z + soft(cos(g), square) * d) * s]; });

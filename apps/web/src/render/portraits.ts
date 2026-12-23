@@ -30,7 +30,7 @@ export class Photographer {
   }
 
   shoot(outfit: Outfit, { crop, yaw, detail = "fine" }: Shot): string {
-    const { width, height } = this.#canvas, context = this.#canvas.getContext("2d"), [half, middle] = CROPS[crop], renderer = this.#renderer, body = new Character(outfit, { detail }), before = renderer.getRenderTarget();
+    const { width, height } = this.#canvas, context = this.#canvas.getContext("2d"), [half, middle] = CROPS[crop], renderer = this.#renderer, body = new Character(outfit, { detail, still: true }), before = renderer.getRenderTarget();
     if (context === null) return "";
     body.root.rotation.y = yaw;
     this.#scene.add(body.root);

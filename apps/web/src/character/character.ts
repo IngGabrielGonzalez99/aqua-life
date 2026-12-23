@@ -65,17 +65,22 @@ export class Character {
   #speed = 0; #surge = 0; #facing = 0; #sway = 0; #gaze = 0; #nod = 0;
   /** Lo que falta para terminar de guardar la caña en la espalda. */
   #stowing = 0; #wasOut = true;
-  #run = 0; #move = 0; #lean = 0; #twist = 0; #crouch = 0;
+  #weight = 0; #run = 0; #move = 0; #lean = 0; #twist = 0; #crouch = 0;
   readonly #rodAt = new Vector3(-0.27, 0.9, 0.12);
   #rodPitch = 1.05; #rodYaw = 0; #two = 0; #show = 0; #counter = 0;
   readonly #bend = new Vector3();
+
+  /** A qué distancia del centro cuelgan las manos: la gente ancha las lleva más abiertas. */
+  get #hang(): number { const { build, curve } = this.#body.outfit.shape; return 0.252 + (build - 1) * 0.14 + curve * 0.008; }
 
   readonly #detail: Detail;
   #large: boolean | null = null;
   /** Parpadeo y mirada: cuánto falta para el siguiente y hacia dónde ven los ojos. */
   #blinkIn = 1 + Math.random() * 3; #glanceIn = 1; readonly #eyes = { x: 0, y: 0, toX: 0, toY: 0 };
 
-  constructor(outfit: Outfit, { detail = "plain", rod = false }: { readonly detail?: Detail; readonly rod?: boolean } = {}) {
+  constructor(outfit: Outfit, { detail = "plain", rod = false, still = false }: { readonly detail?: Detail; readonly rod?: boolean; readonly still?: boolean } = {}) {
+    // Quieto: todas las fotos salen en la misma postura
+    if (still) this.#time = 1;
     this.#detail = detail;
     this.#body = createBody(outfit, detail);
     this.root.add(this.#body.mesh);
@@ -93,7 +98,7 @@ export class Character {
   }
 
   /** Ojos abiertos y al frente: para las fotos. */
-  lookAhead(): void { const { lids, eyeL, eyeR } = this.#body.bones; for (const bone of [lids, eyeL, eyeR]) bone.rotation.set(0, 0, 0); this.root.updateMatrixWorld(true); }
+  lookAhead(): void { const { neck, head, lids, eyeL, eyeR } = this.#body.bones; for (const bone of [neck, head, lids, eyeL, eyeR]) bone.rotation.set(0, 0, 0); this.root.updateMatrixWorld(true); }
 
   dispose(): void { this.#body.mesh.geometry.dispose(); this.#body.mesh.skeleton.dispose(); this.#backpack?.geometry.dispose(); }
 
@@ -147,12 +152,15 @@ export class Character {
     this.#crouch = damp(this.#crouch, stance === "reel" ? 0.075 + 0.05 * effort : stance === "wait" ? 0.025 : 0, 6, dt);
     const bob = move * lerp(0.016, 0.042, run) * Math.cos(cycle * 2 + lerp(0.4, 1.4, run));
     bones.hips.position.y = 0.95 - 0.028 - this.#crouch - run * 0.045 + bob + breathe * 0.0025;
-    bones.hips.position.x = -move * 0.016 * Math.sin(cycle + 0.4) + (1 - move) * 0.012 * Math.sin(t * 0.45);
+    // De pie, el peso descansa en una pierna y de rato en rato pasa a la otra
+    this.#weight = damp(this.#weight, stance === "free" || stance === "counter" ? (Math.sin(t * 0.37) > 0 ? 1 : -1) * (1 - move) : 0, 2.2, dt);
+    const weight = this.#weight;
+    bones.hips.position.x = -move * 0.016 * Math.sin(cycle + 0.4) + weight * 0.026;
     bones.hips.position.z = -this.#lean * 0.12;
     const swing = Math.cos(cycle) * move;
-    this.#rotate(bones.hips, this.#lean * 0.25 + this.#surge * 0.4, -swing * lerp(0.08, 0.14, run), Math.sin(cycle) * move * 0.03 + this.#sway * 0.5);
-    this.#rotate(bones.spine, this.#lean * 0.4 + this.#surge * 0.6, swing * lerp(0.08, 0.16, run) + this.#twist * 0.4, this.#sway * 0.5);
-    this.#rotate(bones.chest, this.#lean * 0.45 + breathe * 0.008, swing * 0.07 + this.#twist * 0.6, 0);
+    this.#rotate(bones.hips, this.#lean * 0.25 + this.#surge * 0.4, -swing * lerp(0.08, 0.14, run), Math.sin(cycle) * move * 0.03 + this.#sway * 0.5 + weight * 0.045);
+    this.#rotate(bones.spine, this.#lean * 0.4 + this.#surge * 0.6, swing * lerp(0.08, 0.16, run) + this.#twist * 0.4, this.#sway * 0.5 - weight * 0.04);
+    this.#rotate(bones.chest, this.#lean * 0.45 + breathe * 0.008, swing * 0.07 + this.#twist * 0.6, -weight * 0.03);
     const glance = (1 - move) * (stance === "free" || stance === "counter" ? Math.sin(t * 0.31) * Math.sin(t * 0.83) * 0.35 : 0);
     // Sigue con la cabeza a quien se acerca y asiente una vez al reconocerlo
     let gaze = 0, near = false;
@@ -309,7 +317,7 @@ export class Character {
 
   #poseLeft(swing: number, run: number): void {
     const { bones } = this.#body;
-    const rest = tmp.set(0.27, 0.8 + run * 0.22, 0.04 - swing * lerp(0.2, 0.3, run) + run * 0.12);
+    const rest = tmp.set(this.#hang, 0.8 + run * 0.22, 0.04 - swing * lerp(0.2, 0.3, run) + run * 0.12);
     const hang = this.root.localToWorld(rest.clone());
     if (this.rod && this.#two > 0.01) {
       const onCrank = this.rod.group.localToWorld(new Vector3(0.075, -0.105 + 0.08 * Math.cos(this.#reel), 0.27 + 0.08 * Math.sin(this.#reel)));
@@ -318,18 +326,18 @@ export class Character {
     if (this.#show > 0.01) hang.lerp(this.root.localToWorld(new Vector3(0.48, 1.3, 0.3)), this.#show);
     if (this.#counter > 0.01) hang.lerp(this.root.localToWorld(new Vector3(0.3, 1.0, 0.38)), this.#counter);
     if (this.#carry > 0.01) hang.lerp(this.root.localToWorld(new Vector3(0.24, this.carryAnchor.position.y - 0.02, 0.4)), this.#carry);
-    this.#arm("L", hang, new Vector3(0.8, -0.55, -0.5));
+    this.#arm("L", hang, new Vector3(lerp(0.3, 0.8, Math.max(this.#two, this.#show, this.#counter, this.#carry)), -0.55, -0.6));
     this.#rotate(bones.handL, -0.4 * Math.max(this.#two, this.#show), 0, 0);
     this.root.worldToLocal(this.catchAnchor.position.copy(hang));
   }
 
   #swingArm(side: "L" | "R", _dt: number, swing: number, run: number): void {
     const s = side === "L" ? 1 : -1;
-    const at = this.root.localToWorld(new Vector3(s * 0.27, 0.8 + run * 0.22, 0.04 + swing * 0.25).lerp(new Vector3(s * 0.3, 1.0, 0.38), this.#counter)
+    const at = this.root.localToWorld(new Vector3(s * this.#hang, 0.8 + run * 0.22, 0.04 + swing * 0.25).lerp(new Vector3(s * 0.3, 1.0, 0.38), this.#counter)
       .lerp(new Vector3(s * 0.24, this.carryAnchor.position.y - 0.02, 0.4), this.#carry)
       // La mano baja a la cubeta, sube y suelta el puñado al frente
       .lerp(new Vector3(-0.3 + 0.24 * this.#tossAt, 0.86 + 0.52 * Math.sin(this.#tossAt * 2.2), 0.16 + 0.44 * this.#tossAt), this.#toss));
-    this.#arm(side, at, new Vector3(s * 0.8, -0.5, -0.5));
+    this.#arm(side, at, new Vector3(s * lerp(0.3, 0.8, Math.max(this.#counter, this.#carry, this.#toss)), -0.5, -0.6));
   }
 
   #arm(side: "L" | "R", at: Vector3, elbow: Vector3): void {

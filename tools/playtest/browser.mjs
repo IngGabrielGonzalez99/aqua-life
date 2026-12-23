@@ -3,10 +3,12 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import { fileURLToPath } from "node:url";
 
-export async function openGame({ width = 1280, height = 720, port = 4391 } = {}) {
+export async function openGame({ width = 1280, height = 720, port = 4391, creator = false } = {}) {
   const server = await preview({ root: fileURLToPath(new URL("../../apps/web", import.meta.url)), preview: { port }, logLevel: "error" });
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   const page = await browser.newPage({ viewport: { width, height } });
+  // Las pruebas de otras cosas aceptan el personaje que ya viene elegido, con el mismo botón que usaría cualquiera
+  if (!creator) await page.addInitScript(() => { new window.MutationObserver(() => { document.querySelector('.fitting [data-focus="wear"]')?.click(); }).observe(document, { childList: true, subtree: true }); });
   const problems = [];
   page.on("pageerror", (e) => problems.push(e.message));
   page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !/GPU stall|swiftshader/i.test(m.text())) problems.push(m.text()); });

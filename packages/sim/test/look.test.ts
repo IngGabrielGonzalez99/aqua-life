@@ -54,7 +54,8 @@ describe("aspecto del jugador", () => {
   });
 
   it("las partidas anteriores abren con el personaje de siempre, y un aspecto dañado no las bloquea", () => {
-    const save = createSimulation({ seed: 7 }).save(), { look: _look, ...old } = save.state as unknown as Record<string, unknown>;
+    const save = createSimulation({ seed: 7 }).save(), old = { ...(save.state as unknown as Record<string, unknown>) };
+    delete old["look"];
     expect(createSimulation({ save: { version: 8, state: old } as unknown as SaveFile }).snapshot().look).toEqual(newLook());
     const broken = { ...newLook(), hat: "corona", topColor: 4 };
     expect(createSimulation({ save: { ...save, state: { ...(save.state as object), look: broken } } as unknown as SaveFile }).snapshot().look).toEqual(newLook());

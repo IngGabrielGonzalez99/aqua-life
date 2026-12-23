@@ -36,9 +36,6 @@ export function paintBackdrop(): CanvasTexture {
     const shade = g.createRadialGradient(W / 2, H * 0.5, H * 0.22, W / 2, H * 0.5, H * 0.74);
     shade.addColorStop(0, "#0000"); shade.addColorStop(1, "#1d1a13b8");
     g.globalAlpha = 1; g.fillStyle = shade; g.fillRect(0, 0, W, H);
-    g.globalAlpha = 0.05; g.fillStyle = "#1a160f";
-    for (let i = 0; i < H; i += 3) g.fillRect(0, i, W, 1);
-    for (let i = 0; i < W; i += 3) g.fillRect(i, 0, 1, H);
   }
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;

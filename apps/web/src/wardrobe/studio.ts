@@ -11,7 +11,7 @@ import { paintBackdrop } from "./backdrop.ts";
 
 const { damp } = MathUtils, FOV = 26;
 /** Qué se mira en cada pestaña: altura, medio alto de lo que se ve y giro de la persona. */
-export const VIEWS = { whole: [0.93, 1.06, 0.24], face: [1.655, 0.235, 0.3], hair: [1.665, 0.27, 0.62], hat: [1.7, 0.31, 0.42], torso: [1.24, 0.5, 0.28], legs: [0.56, 0.68, 0.34], feet: [0.2, 0.34, 0.55] } as const;
+export const VIEWS = { whole: [0.9, 1.12, 0.24], face: [1.655, 0.235, 0.3], hair: [1.665, 0.27, 0.62], hat: [1.7, 0.31, 0.42], torso: [1.24, 0.5, 0.28], legs: [0.56, 0.68, 0.34], feet: [0.2, 0.34, 0.55] } as const;
 export type View = keyof typeof VIEWS;
 
 /** Estudio de fotógrafo de pueblo: telón pintado, duela, tapete y luz de ventana. Aquí se elige cómo se ve el jugador. */
@@ -19,7 +19,7 @@ export class Studio {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(FOV, 1, 0.1, 40);
   readonly #sitter: Character;
-  readonly #sun = new DirectionalLight("#ffe7c4", 3.1);
+  readonly #sun = new DirectionalLight("#ffe7c4", 2.75);
   #view: View = "whole";
   /** Giro que añade quien arrastra; al cambiar de vista vuelve al de la toma. */
   #turn = 0; #zoom = 1;
@@ -33,11 +33,14 @@ export class Studio {
     this.scene.background = new Color("#3a342a");
     this.scene.add(this.#sitter.root, furnish());
     const sun = this.#sun, rim = new DirectionalLight("#bcd6e6", 1.5);
-    sun.position.set(-2.2, 3.7, 3.6); sun.target.position.set(0, 0.9, 0);
-    sun.castShadow = true; sun.shadow.mapSize.setScalar(2048); sun.shadow.normalBias = 0.012; sun.shadow.bias = -0.0004;
+    sun.position.set(-2.5, 2.75, 4.4); sun.target.position.set(0, 0.9, 0);
+    sun.castShadow = true; sun.shadow.intensity = 0.62; sun.shadow.mapSize.setScalar(2048); sun.shadow.normalBias = 0.012; sun.shadow.bias = -0.0004;
     Object.assign(sun.shadow.camera, { left: -2.3, right: 2.3, top: 2.2, bottom: -1.7, near: 0.5, far: 9 });
     rim.position.set(2.6, 2.6, -1.1);
-    this.scene.add(sun, sun.target, rim, new HemisphereLight("#d9dfd8", "#7a6243", 1.25));
+    // Reflector blanco del lado de la cámara: aclara la sombra del sombrero sin borrar el volumen
+    const fill = new DirectionalLight("#e8e6da", 0.9);
+    fill.position.set(1.4, 0.9, 5);
+    this.scene.add(sun, sun.target, rim, fill, new HemisphereLight("#d9dfd8", "#7a6243", 1.05));
   }
 
   wear(look: Look): void { this.#sitter.dress(outfitOf(look)); }
@@ -49,7 +52,7 @@ export class Studio {
   frame(cover: number, below: boolean): void { this.#cover = cover; this.#below = below; }
 
   update(dt: number, width: number, height: number): void {
-    const [y, half, yaw] = VIEWS[this.#view], now = this.#now, { camera } = this, tan = Math.tan(MathUtils.degToRad(FOV / 2));
+    const [y, half, yaw] = VIEWS[this.#view], now = this.#now, { camera } = this, seen = now.yaw - yaw * (this.#view === "hair" ? 0.25 : 0.85), tan = Math.tan(MathUtils.degToRad(FOV / 2));
     now.y = damp(now.y, y, 7, dt); now.half = damp(now.half, half * this.#zoom, 7, dt); now.yaw = damp(now.yaw, yaw + this.#turn, 9, dt);
     this.#sitter.root.rotation.y = now.yaw;
     // La persona queda centrada en lo que el panel deja libre
@@ -58,7 +61,7 @@ export class Studio {
     camera.setViewOffset(width, height, this.#below ? 0 : (-this.#cover / 2) * width, this.#below ? (this.#cover / 2) * height : 0, width, height);
     camera.position.set(0, now.y + Math.min(0.12, distance * 0.02), distance);
     camera.lookAt(0, now.y, 0);
-    this.#sitter.update(dt, { speed: 0, stance: "free", effort: 0, pulling: false, lineDirection: null, floorAt: () => 0, watch: this.#eye.copy(camera.position).setY(0) });
+    this.#sitter.update(dt, { speed: 0, stance: "free", effort: 0, pulling: false, lineDirection: null, floorAt: () => 0, watch: this.#eye.set(Math.sin(seen) * 3, 0, Math.cos(seen) * 3) });
     settleContacts(camera.position);
   }
 }

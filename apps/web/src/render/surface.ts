@@ -130,7 +130,7 @@ const fragmentColor = /* glsl */ `#include <color_fragment>
       else if (code > 13.5 && code < 14.5) { float turn = atan(vSpot.x, vSpot.z); vec4 t = texture2D(uGrain, vec2(turn * .56, v * .55)), lock = texture2D(uGrain, vec2(turn * .16, v * .3)); shift = (t.r - .5) * .5 * SEEN(.008) + (lock.r - .5) * .4; sRough = .5 + .2 * lock.r; sGloss = .2; }
       else if (code > 12.5 && code < 13.5) { vec4 t = texture2D(uGrain, flatUv * 3.4); shift = (soft.b - .5) * .4 + (t.r - .5) * .16; sHeight = t.a; sBump = .07; sRough = .5 + .25 * soft.b; sGloss = .22; }
       else if (code > 11.5 && code < 12.5) { vec4 t = texture2D(uGrain, vec2(u * 6., v * 1.4)); shift = sin((u + v) * 1500.) * .1 * SEEN(.0042) + (t.r - .5) * .3 * SEEN(.007) + (soft.b - .5) * .34; sRough = .9; }
-      else if (code > 10.5 && code < 11.5) { float rib = abs(fract(u / .0105) - .5) * 2., loop = abs(fract(v / .009 + rib * .55) - .5) * 2.; sHeight = (1. - rib * rib) * .85 + loop * .12; shift = (sHeight - .6) * .26 * SEEN(.0105) + (soft.b - .5) * .14; sBump = .1 * SEEN(.0105); sRough = .95; }
+      else if (code > 10.5 && code < 11.5) { float rib = abs(fract(u / .0105) - .5) * 2., loop = abs(fract(v / .009 + rib * .55) - .5) * 2.; sHeight = (1. - rib * rib) * .85 + loop * .12 * SEEN(.006); shift = (sHeight - .6) * .26 * SEEN(.0078) + (soft.b - .5) * .14; sBump = .1 * SEEN(.0066); sRough = .95; }
       else if (code > 9.5 && code < 10.5) {
         // Cuadros de leñador: franjas anchas oscuras que se cruzan y un hilo claro
         vec2 cell = vec2(fract(u / .058 + .5), fract(v / .066)), wide = smoothstep(.27, .24, abs(cell - .5)), thread = smoothstep(.035, .02, abs(abs(cell - .5) - .37)) * SEEN(.01);

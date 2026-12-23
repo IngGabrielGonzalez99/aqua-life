@@ -312,18 +312,18 @@ button.slot[aria-pressed="true"] { background: #f8efd6; border-color: var(--clay
 .sitter:hover:not(:disabled) { background: #fffdf6; }
 .sitter img { width: 100%; height: auto; aspect-ratio: 104 / 100; object-fit: cover; object-position: 50% 20%; background: linear-gradient(#b9c8bf, #dccfa6); }
 .sitter span { padding: .45rem .2rem 0; } .sitter strong { display: block; font: 800 1.25rem/1.1 "Alegreya", serif; } .sitter small { font: 500 .98rem/1.2 "Alegreya Sans", sans-serif; color: var(--ink-soft); }
-.sitter[aria-pressed="true"], .photo[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--clay), 0 3px 8px #0005; }
+.sitter[aria-pressed="true"], .photo[aria-pressed="true"], .sitter[aria-pressed="true"]:hover:not(:disabled), .photo[aria-pressed="true"]:hover:not(:disabled) { background: #fffaf0; color: var(--ink); box-shadow: 0 0 0 3px var(--clay), 0 3px 8px #0005; }
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.3rem, 1fr)); gap: .65rem; }
 .photo { display: grid; gap: .2rem; padding: .3rem .3rem .35rem; border: 0; border-radius: 2px; background: #fbf3dd; box-shadow: 0 1px 4px #0003; align-content: start; }
 .photo img { width: 100%; height: auto; aspect-ratio: 104 / 112; object-fit: cover; background: linear-gradient(#c6d0c4, #ddd1ab); } .photo small { font: 700 .95rem/1.12 "Alegreya Sans", sans-serif; }
 img[data-photo] { opacity: .001; }
 .swatches { display: flex; flex-wrap: wrap; gap: .6rem; }
 .swatch { width: 2.7rem; height: 2.7rem; padding: 0; border: 2px solid #fffaf0; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #fff5, #fff0 46%), radial-gradient(circle at 50% 50%, #0000 52%, #0003), var(--c); box-shadow: 0 1px 4px #0006; }
-.swatch:hover:not(:disabled) { background: radial-gradient(circle at 34% 28%, #fff8, #fff0 50%), radial-gradient(circle at 50% 50%, #0000 52%, #0003), var(--c); }
+.swatch[aria-pressed="true"], .swatch:hover:not(:disabled) { border-color: #fffaf0; background: radial-gradient(circle at 34% 28%, #fff8, #fff0 50%), radial-gradient(circle at 50% 50%, #0000 52%, #0003), var(--c); }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--clay), 0 1px 4px #0006; }
 .fitting .choice { display: flex; gap: .4rem; flex-wrap: wrap; } .fitting .choice button { flex: 1; padding: .4rem .6rem .45rem; white-space: nowrap; } .fitting .choice button[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: #f4ecd4; }
-.turns { position: absolute; left: calc(min(38rem, 47vw) + 1.4rem); right: 0; bottom: 1.6rem; display: flex; justify-content: center; gap: 1rem; pointer-events: none; }
-.turns button { width: 3.1rem; height: 3.1rem; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 0; background: var(--paper); box-shadow: 0 3px 9px #0008; }
+.turns { position: absolute; left: calc(min(38rem, 47vw) + 1.4rem); right: 0; bottom: 1.6rem; display: flex; justify-content: center; gap: min(17rem, 24vw); pointer-events: none; }
+.turns button { pointer-events: auto; width: 3.1rem; height: 3.1rem; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 0; background: var(--paper); box-shadow: 0 3px 9px #0008; }
 .turns button:hover:not(:disabled) { background: #f8efd6; }
 .flash { position: absolute; inset: 0; background: #fffaf0; pointer-events: none; animation: flash .75s ease-out forwards; } @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
 .self { display: grid; grid-template-columns: 4.6rem 1fr; gap: .8rem; align-items: center; margin-bottom: .8rem; } .self button { padding: .35rem .7rem .4rem; font-size: 1rem; }
