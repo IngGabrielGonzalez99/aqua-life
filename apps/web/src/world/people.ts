@@ -61,7 +61,7 @@ export class People {
   }
 
   update(dt: number, player: Vector3, camera: Vector3, vehicleSpeed: number, open: (shop: ShopId) => boolean, night: number): void {
-    const inTown = player.x > 575, inHills = player.z > 240, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y), base = { effort: 0, pulling: false, lineDirection: null, floorAt } as const;
+    const inTown = player.x > 575, inHills = player.z > 240, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y), base = { effort: 0, pulling: false, lineDirection: null, floorAt, watch: player } as const;
     for (const k of this.#keepers) {
       const { root } = k.body, away = Math.hypot(camera.x - root.position.x, camera.z - root.position.z);
       root.visible = (k.id === "fonda" ? inHills : inTown) && away < 70 && open(k.id);

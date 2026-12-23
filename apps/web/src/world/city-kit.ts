@@ -1,5 +1,6 @@
 import { BoxGeometry, BufferGeometry, CylinderGeometry, Color, Float32BufferAttribute, IcosahedronGeometry, Matrix4, Mesh, Vector3 } from "three";
 import type { Group, MeshStandardMaterial } from "three";
+import { made } from "../render/finish.ts";
 import { box, cylinder, jitter, merge, paint, rand, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
@@ -20,7 +21,7 @@ const PAINT = {
   terracotta: [hex("#c4704a"), hex("#6d3524")], yellow: [hex("#e0bd68"), hex("#3f6a68")], lilac: [hex("#b3a0b4"), hex("#5d4866")], cream: [hex("#dcc9a0"), hex("#5f7a4c")],
 } as const;
 type PaintName = keyof typeof PAINT;
-export const IRON = hex("#34363a"), CANTERA = hex("#c9b08c"), DARK = hex("#3a2f28"), TILE_ROOF = hex("#a8583a"), RUBBER = hex("#242321");
+export const IRON = made(hex("#34363a"), "metal"), CANTERA = made(hex("#c9b08c"), "stone"), DARK = hex("#3a2f28"), TILE_ROOF = hex("#a8583a"), RUBBER = hex("#242321");
 
 /** Bloque liso, sin las irregularidades de la madera. */
 export const slab = (size: Vec3, at: Vec3, color: Color, vary = 0.035, rot: Vec3 = [0, 0, 0]): BufferGeometry => paint(new BoxGeometry(...size).rotateX(rot[0]).rotateY(rot[1]).rotateZ(rot[2]).translate(...at), color, vary);

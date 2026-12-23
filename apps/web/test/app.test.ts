@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createSimulation } from "@aqua/sim";
+import { createRng, createSimulation } from "@aqua/sim";
 import type { SaveFile } from "@aqua/sim";
 import { DEFAULTS, parseSettings } from "../src/app/settings.ts";
 import { BrowserStorage } from "../src/app/storage.ts";
+import { motif, note, songFor, SONGS } from "../src/audio/music.ts";
+import { finishOf } from "../src/render/finish.ts";
+import { PAL } from "../src/render/palette.ts";
 import { currentGoal } from "../src/ui/goals.ts";
 import { Colliders } from "../src/world/colliders.ts";
 import { groundHeight, HOUSE, LAKE, pondLevel, setDug, SHED, SITES, siteShape, STAND, TRUCK } from "../src/world/heightfield.ts";
@@ -34,6 +37,70 @@ describe("guardado en el navegador", () => {
     const store = new FakeStore();
     store.setItem("aqua-life/partida/a", "[1]");
     await expect(new BrowserStorage(store).read("a")).rejects.toThrow("ilegible");
+  });
+});
+
+describe("respaldo de la partida", () => {
+  const minutes = (sim: ReturnType<typeof createSimulation>, n: number): SaveFile => { for (let i = 0; i < n; i++) sim.advance(1); return sim.save(); };
+
+  it("conserva la anterior y sirve cuando la última se daña", async () => {
+    const store = new FakeStore(), storage = new BrowserStorage(store), sim = createSimulation({ seed: 3 }), first = minutes(sim, 5);
+    await storage.write("a", first);
+    expect(await storage.readBackup("a")).toBeNull();
+    await storage.write("a", minutes(sim, 5));
+    // Dentro de los siguientes minutos el respaldo no se mueve: si no, los dos quedarían dañados a la vez
+    await storage.write("a", minutes(sim, 5));
+    store.setItem("aqua-life/partida/a", '{"version":7,"sta');
+    await expect(storage.read("a")).rejects.toThrow();
+    expect(await storage.readBackup("a")).toEqual(JSON.parse(JSON.stringify(first)));
+    expect(await storage.list()).toEqual(["a"]);
+  });
+
+  it("no aparta una partida ilegible y la borra junto con la partida", async () => {
+    const store = new FakeStore(), storage = new BrowserStorage(store), save = createSimulation({ seed: 3 }).save();
+    store.setItem("aqua-life/partida/a", "{");
+    await storage.write("a", save);
+    expect(await storage.readBackup("a")).toBeNull();
+    await new BrowserStorage(store).write("a", save);
+    await storage.remove("a");
+    expect(store.length).toBe(0);
+  });
+
+  it("sin espacio, el respaldo cede su lugar a la partida de ahora", async () => {
+    class Tight extends FakeStore { override setItem(k: string, v: string): void { if (k.includes("partida") && this.getItem("aqua-life/respaldo/a") !== null) throw new Error("lleno"); super.setItem(k, v); } }
+    const store = new Tight(), storage = new BrowserStorage(store), sim = createSimulation({ seed: 3 });
+    await storage.write("a", sim.save());
+    const last = minutes(sim, 5);
+    await storage.write("a", last);
+    expect(await storage.read("a")).toEqual(JSON.parse(JSON.stringify(last)));
+  });
+});
+
+describe("música", () => {
+  it("cada lugar, hora y clima tiene su pieza", () => {
+    const at = (place: "valley" | "city" | "sierra", hour: number, rain = 0): string => songFor({ place, hour, rain });
+    expect([at("valley", 6), at("valley", 12), at("valley", 18), at("valley", 23), at("city", 12), at("sierra", 12), at("valley", 12, 0.7)]).toEqual(["dawn", "day", "dusk", "night", "town", "sierra", "rain"]);
+  });
+
+  it("ninguna melodía se sale de la escala, del compás ni del registro", () => {
+    for (const song of Object.values(SONGS)) for (let seed = 1; seed <= 40; seed++) {
+      const rng = createRng(seed);
+      for (const part of [song.verse, song.bridge]) for (const n of motif(song, part.slice(0, 2), () => rng.range(0, 1))) {
+        const midi = note(song, n.degree);
+        expect(song.scale).toContain((((midi - song.root) % 12) + 12) % 12);
+        expect(n.step).toBeLessThan(song.steps * 2);
+        expect(midi - song.root).toBeGreaterThanOrEqual(7);
+        expect(midi - song.root).toBeLessThanOrEqual(24);
+      }
+      expect(Math.max(...song.picking, ...song.bass)).toBeLessThan(song.steps);
+    }
+  });
+});
+
+describe("acabados", () => {
+  it("la madera se reconoce por su color aunque el tono sea derivado, y lo declarado manda", () => {
+    expect(finishOf(PAL.trunk.clone().lerp(PAL.wood, 0.4))).toBe("wood");
+    expect([finishOf(PAL.metal), finishOf(PAL.rock), finishOf(PAL.pine), finishOf(PAL.shirt), finishOf(PAL.cream)]).toEqual(["metal", "stone", "leaf", "matte", "matte"]);
   });
 });
 

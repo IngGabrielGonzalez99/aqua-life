@@ -7,10 +7,20 @@
     <title>Aqua Life</title>
     <meta name="claude:search" content="Aqua Life, un juego 3D de pesca en tercera persona junto a un lago de montaña. Se camina, se lanza la línea, se pelea con el pez cuidando la tensión, se vende la captura en un puesto y se compran cañas, mochila y carnada. Arte semirrealista de pocos polígonos, con día, noche y clima. Simulador de pesca, fishing game." />
     <link rel="icon" href="data:," />
+    <style>
+      /* Va aquí para verse antes de que cargue el juego. La boya solo usa transform: sigue moviéndose mientras se arma el valle. */
+      #loading { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; gap: 1.4rem; background: #16302e; color: #f3e7c8; font: 500 1.15rem "Alegreya Sans", Georgia, serif; }
+      #loading i { width: 1.5rem; height: 1.5rem; border-radius: 50%; background: linear-gradient(#d8452c 50%, #fbf2da 50%); animation: bob 1.7s ease-in-out infinite alternate; }
+      #loading b { width: 9rem; height: 2px; margin-top: -1.9rem; background: #f3e7c866; }
+      #loading p { margin: 0; }
+      @keyframes bob { from { transform: translateY(-.35rem) rotate(-9deg); } to { transform: translateY(.3rem) rotate(8deg); } }
+      @media (prefers-reduced-motion: reduce) { #loading i { animation: none; } }
+    </style>
   </head>
   <body>
     <canvas id="view" aria-label="Mundo del juego"></canvas>
     <div id="ui"></div>
+    <div id="loading" role="status"><i></i><b></b><p>Preparando el valle</p></div>
     <noscript>Aqua Life necesita JavaScript para funcionar.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

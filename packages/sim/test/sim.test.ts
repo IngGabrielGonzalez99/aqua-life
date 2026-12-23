@@ -52,6 +52,12 @@ describe("crecimiento", () => {
   it("sin oxígeno el lote se pierde", () => {
     expect(raise(20, 1, { ...goodWater, o2: 1 }).count).toBeLessThan(100);
   });
+
+  it("bajo el mínimo se asfixian: mucho peor que el estrés y peor cuanto menos oxígeno hay", () => {
+    const lot: Cohort = { count: 1000, avgG: 200, stress: 0 }, left = (o2: number): number => stepCohort(lot, { ...goodWater, o2 }, idealRationKg(lot, goodWater, farm), farm).cohort.count, { critical } = farm.o2;
+    expect(left(critical * 0.5)).toBeLessThan(left(critical) - 300);
+    expect(left(0)).toBeLessThan(left(critical * 0.5));
+  });
 });
 
 describe("agua", () => {

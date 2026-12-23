@@ -1,5 +1,6 @@
 import { BoxGeometry, BufferGeometry, ConeGeometry, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, MathUtils, Mesh, SphereGeometry } from "three";
 import type { Color, Group, Object3D, Vector3, MeshStandardMaterial } from "three";
+import { made } from "../render/finish.ts";
 import { beam, box, cylinder, jitter, paint, rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import { fromLocal } from "./buildings.ts";
@@ -15,7 +16,7 @@ import { FONDA } from "./sierra-layout.ts";
 import type { SignSpec } from "./signs.ts";
 
 export type { Place } from "./city-kit.ts";
-const DARK = hex("#3a2f28"), CANTERA = hex("#c9b08c"), RUBBER = hex("#242321");
+const DARK = hex("#3a2f28"), CANTERA = made(hex("#c9b08c"), "stone"), RUBBER = hex("#242321");
 
 /** `office` es la caja popular, `fonda` está en la sierra y `capital` es la salida a la carretera. */
 export type ShopId = "feed" | "gear" | "fish" | "fuel" | "dealer" | "market" | "portal" | "central" | "office" | "fonda" | "capital";

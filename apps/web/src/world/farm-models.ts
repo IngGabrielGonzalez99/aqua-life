@@ -2,6 +2,7 @@ import type { BufferGeometry} from "three";
 import type { ProductForm } from "@aqua/content";
 import { Color, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Shape, SphereGeometry, TorusGeometry, Vector3 } from "three";
 import { fishGeometry } from "../fishing/fish-model.ts";
+import { made } from "../render/finish.ts";
 import { beam, box, cylinder, jitter, merge, paint, rand, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
@@ -148,7 +149,7 @@ export const extrude = (s: Shape, width: number, bevel = 0.05): BufferGeometry =
 
 /** Camioneta vieja del acopiador. El costado se recorta de una silueta para que tenga salpicaderas y cofre de verdad. */
 export function truckModel(): Group {
-  const paintwork = PAL.roof.clone().lerp(PAL.canvasCloth, 0.5), half = 0.86;
+  const paintwork = made(PAL.roof.clone().lerp(PAL.canvasCloth, 0.5), "gloss"), half = 0.86;
   const front = 1.42, rear = -1.4, p: BufferGeometry[] = [];
   // Cofre y cabina baja
   p.push(paint(extrude(profile([[0.0, 0.42], [0.0, 1.02], [0.72, 1.04], [0.95, 1.02], [2.1, 0.93], [2.22, 0.8], [2.22, 0.42]], [front]), half * 2), paintwork, 0.05));

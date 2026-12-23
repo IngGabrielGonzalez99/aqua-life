@@ -1,6 +1,7 @@
 import type { Color} from "three";
 import { Bone, BufferAttribute, BufferGeometry, MeshStandardMaterial, Skeleton, SkinnedMesh } from "three";
 import { rand } from "../render/geometry.ts";
+import { finish } from "../render/surface.ts";
 import { PAL } from "../render/palette.ts";
 
 export const BONES = {
@@ -157,7 +158,7 @@ function buildGeometry(o: Outfit): BufferGeometry {
   return b.build();
 }
 
-const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, flatShading: true });
+const material = finish(new MeshStandardMaterial({ vertexColors: true, flatShading: true }), "cloth");
 
 export interface Body { readonly mesh: SkinnedMesh; readonly bones: Readonly<Record<BoneName, Bone>> }
 

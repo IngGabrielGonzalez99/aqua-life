@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, DoubleSide, MathUtils, Mesh, Me
 import type { Object3D , Group} from "three";
 import { rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
+import { finish } from "../render/surface.ts";
 import type { WaterLight } from "../render/water.ts";
 import { fbm, groundHeight } from "./heightfield.ts";
 import { SPUR_HALF, spurAt } from "./route.ts";
@@ -26,8 +27,8 @@ export class Facets {
     return g;
   }
 }
-export const groundMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
-export const pavementMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: DoubleSide });
+export const groundMaterial = finish(new MeshStandardMaterial({ vertexColors: true }), "ground");
+export const pavementMaterial = finish(new MeshStandardMaterial({ vertexColors: true, side: DoubleSide }), "pavement");
 
 function shade(x: number, y: number, z: number, normalY: number, c: Color): Color {
   const road = roadAt(x, z), river = riverDistance(x, z);

@@ -13,7 +13,7 @@ export async function openGame({ width = 1280, height = 720, port = 4391 } = {})
   const crashed = new Promise((_, reject) => page.once("pageerror", (e) => reject(e)));
   crashed.catch(() => undefined);
   await page.goto(`http://localhost:${port}/?prueba`);
-  await Promise.race([crashed, page.waitForFunction(() => window.aqua?.stage && document.querySelector(".cover button"), null, { timeout: 90_000 }).catch(() => { throw new Error(problems.join("\n") || "El juego no arrancó"); })]);
+  await Promise.race([crashed, page.waitForFunction(() => { if (document.querySelector(".cover [role=alert]") && !window.aqua?.stage) throw new Error("no arrancó"); return window.aqua?.stage && document.querySelector(".cover button"); }, null, { timeout: 90_000 }).catch(() => { throw new Error(problems.join("\n") || "El juego no arrancó"); })]);
   await page.evaluate(() => document.fonts.ready);
   return {
     page, problems,

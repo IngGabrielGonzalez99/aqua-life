@@ -1,5 +1,6 @@
 import { BoxGeometry, Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial, Object3D, TorusGeometry, Vector3 } from "three";
 import type { BufferGeometry } from "three";
+import { made } from "../render/finish.ts";
 import { beam, box, cylinder, paint, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
@@ -8,7 +9,7 @@ import { carWheel } from "./models.ts";
 import type { VehicleModel, Wheel } from "./models.ts";
 
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z), hex = (c: string): Color => new Color(c);
-const STEEL = hex("#9aa4a6"), BLACK = hex("#2b2b2d"), CHROME = hex("#c9ced0"), AMBER = hex("#e08a2c");
+const STEEL = made(hex("#9aa4a6"), "metal"), BLACK = hex("#2b2b2d"), CHROME = made(hex("#c9ced0"), "metal"), AMBER = hex("#e08a2c");
 const slab = (size: Vec3, at: Vec3, color: Color, rot: Vec3 = [0, 0, 0]): BufferGeometry => paint(new BoxGeometry(...size).rotateX(rot[0]).rotateY(rot[1]).rotateZ(rot[2]).translate(...at), color, 0.04);
 const point = (parent: Object3D, x: number, y: number, z: number): Object3D => { const o = new Object3D(); o.position.set(x, y, z); parent.add(o); return o; };
 
@@ -16,7 +17,7 @@ export type TruckId = "truck" | "reefer" | "livehaul";
 export const isTruck = (id: string): id is TruckId => id === "truck" || id === "reefer" || id === "livehaul";
 /** Piso de la caja y largo útil, en metros desde el eje trasero de la carrocería. */
 export const BED = { y: 1.12, from: -3.5, to: 0.95, half: 1.08 } as const;
-const LOOK: Readonly<Record<TruckId, { readonly cab: Color; readonly band: Color }>> = { truck: { cab: hex("#b4532f"), band: hex("#e3d2a6") }, reefer: { cab: hex("#e6e2d6"), band: hex("#2f6f86") }, livehaul: { cab: hex("#2f6d5c"), band: hex("#e3d7bb") } };
+const LOOK: Readonly<Record<TruckId, { readonly cab: Color; readonly band: Color }>> = { truck: { cab: made(hex("#b4532f"), "gloss"), band: hex("#e3d2a6") }, reefer: { cab: made(hex("#e6e2d6"), "gloss"), band: hex("#2f6f86") }, livehaul: { cab: made(hex("#2f6d5c"), "gloss"), band: hex("#e3d7bb") } };
 
 /** Redilas de madera con sus fierros: abiertas por arriba para ver la carga. */
 function stakeBed(p: BufferGeometry[]): void {
@@ -32,7 +33,7 @@ function stakeBed(p: BufferGeometry[]): void {
 
 /** Caja aislada con equipo de frío, puertas dobles y franja de color. */
 function coldBox(p: BufferGeometry[], band: Color): void {
-  const { y, from, to, half } = BED, mid = (from + to) / 2, long = to - from, h = 2.02, white = hex("#e9e7df"), wide = half + 0.07;
+  const { y, from, to, half } = BED, mid = (from + to) / 2, long = to - from, h = 2.02, white = made(hex("#e9e7df"), "gloss"), wide = half + 0.07;
   for (let i = 0; i < 5; i++) for (const s of [-1, 1]) p.push(slab([long / 5 - 0.012, h, 0.07], [from + (i + 0.5) * (long / 5), y + h / 2, s * wide], white));
   p.push(slab([long, 0.09, wide * 2 + 0.07], [mid, y + h, 0], white.clone().multiplyScalar(0.96)), slab([0.08, h, wide * 2], [to, y + h / 2, 0], white), slab([long, 0.1, wide * 2], [mid, y - 0.02, 0], STEEL));
   for (const s of [-1, 1]) {

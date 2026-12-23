@@ -16,6 +16,7 @@ import { Droplets } from "../render/droplets.ts";
 import { PAL } from "../render/palette.ts";
 import { Sky } from "../render/sky.ts";
 import { Stage } from "../render/stage.ts";
+import { settleContacts, surface } from "../render/surface.ts";
 import { portraitStudio } from "../render/portraits.ts";
 import { renderThumbnails } from "../render/thumbnails.ts";
 import { Water } from "../render/water.ts";
@@ -40,6 +41,7 @@ import { SierraWorld } from "../world/sierra.ts";
 import { inSierra, LAGOON, lagoonShape, SIERRA_STOP, streamAt } from "../world/sierra-layout.ts";
 import { BUYER_SPOT, createBuyerTruck, FarmScene, SIERRA_FARM, VALLEY_FARM } from "../world/farm-view.ts";
 import { groundHeight, lakeShape } from "../world/heightfield.ts";
+import { surfaceAt } from "../world/surfaces.ts";
 import { Lamps } from "../world/lamps.ts";
 import { Life } from "../world/life.ts";
 import { People } from "../world/people.ts";
@@ -55,6 +57,7 @@ import { loadSettings, saveSettings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { BrowserStorage } from "./storage.ts";
 
+const UNREADABLE = "No se pudo leer la partida guardada. Se conserva hasta que empieces una nueva.";
 const SLOT = "principal", AUTOSAVE_SECONDS = 20;
 const SPAWN = { x: 16.6, z: -5.6, facing: -0.98 };
 const LOST: Readonly<Record<string, string>> = { too_early: "Muy pronto: espera a que se hunda la boya", too_late: "Se llevó la carnada", line_snapped: "Se rompió la línea. Suelta cuando la aguja llegue al rojo", escaped: "Se escapó. No dejes floja la línea" };
@@ -226,17 +229,28 @@ export class Game {
   /** Busca una partida y muestra la portada. */
   async start(): Promise<void> {
     let problem = "";
-    try {
-      this.#saved = await this.#storage.read(SLOT);
-      if (this.#saved) { this.sim = createSimulation({ save: this.#saved }); this.#subscribe(); }
-    } catch (error) {
+    try { await this.#open(() => this.#storage.read(SLOT)); } catch (error) {
       console.warn("Partida guardada ilegible", error);
-      this.#saved = null;
-      problem = "No se pudo leer la partida guardada. Se conserva hasta que empieces una nueva.";
+      try {
+        await this.#open(() => this.#storage.readBackup(SLOT));
+        problem = this.#saved ? "La última partida guardada estaba dañada. Recuperamos la de unos minutos antes." : UNREADABLE;
+      } catch (worse) { console.warn("Respaldo ilegible", worse); problem = UNREADABLE; }
     }
     this.#sky.snap(this.sim.snapshot().weather);
     this.#drawCover(false, problem);
   }
+
+  async #open(read: () => Promise<SaveFile | null>): Promise<void> {
+    this.#saved = null;
+    const save = await read();
+    if (!save) return;
+    this.sim = createSimulation({ save });
+    this.#saved = save;
+    this.#subscribe();
+  }
+
+  /** Guarda lo que se pueda cuando algo falla sin remedio. */
+  rescue(): void { if (this.mode !== "title") void this.#save(); }
 
   // ---------- Portada, partidas y guardado ----------
 
@@ -255,7 +269,7 @@ export class Game {
   }
 
   #begin(fresh: boolean): void {
-    if (fresh) { this.sim = createSimulation({ seed: crypto.getRandomValues(new Uint32Array(1))[0] ?? 1 }); this.#subscribe(); this.#sky.snap(this.sim.snapshot().weather); }
+    if (fresh) { void this.#storage.remove(SLOT); this.sim = createSimulation({ seed: crypto.getRandomValues(new Uint32Array(1))[0] ?? 1 }); this.#subscribe(); this.#sky.snap(this.sim.snapshot().weather); }
     this.#restore();
     this.#cover.replaceChildren();
     this.#hud.root.hidden = false;
@@ -379,7 +393,7 @@ export class Game {
 
   #wire(): void {
     const audio = this.#audio;
-    this.#hero.onFootfall(() => { audio.footstep(this.player.surface(), this.#input.running); });
+    this.#hero.onFootfall((side) => { this.#footstep(side); });
     for (const id of REGION_IDS) this.#farms[id].onSplash = (x, z, power) => { const dx = x - this.player.position.x, dz = z - this.player.position.z; audio.distantSplash(Math.hypot(dx, dz) + 26 * (1 - Math.min(1, power * 3)), clamp(-Math.sin(Math.atan2(dx, dz) - this.rig.yaw), -0.9, 0.9)); };
     this.#life.onJump = (at) => { const d = at.clone().sub(this.player.position), side = Math.sin(Math.atan2(d.x, d.z) - this.rig.yaw); audio.distantSplash(d.length(), clamp(-side, -0.9, 0.9)); };
     this.fishing.onSplashdown = (distanceM, depthM) => {
@@ -408,6 +422,15 @@ export class Game {
     this.#applySettings(quality !== this.#settings.quality);
   }
 
+  /** Ajusta la imagen al equipo. En automático baja también el nivel de detalle y lo recuerda para la próxima vez. */
+  govern(seconds: number): void {
+    const s = this.#settings, lower = this.stage.govern(seconds, s.quality === "auto" && this.mode !== "title");
+    if (lower === null) return;
+    this.#settings = { ...s, autoQuality: lower };
+    saveSettings(this.#settings);
+    this.#applySettings();
+  }
+
   /** Muestra el ritmo real de cuadros y la resolución que se está dibujando. */
   measure(seconds: number): void {
     this.#frames++;
@@ -420,13 +443,22 @@ export class Game {
 
   #applySettings(withQuality = true): void {
     const s = this.#settings;
-    if (withQuality) this.stage.setQuality(s.quality, this.#sky, this.#water, this.#vegetation);
+    if (withQuality) this.stage.setQuality(s.quality === "auto" ? s.autoQuality : s.quality, this.#sky, this.#water, this.#vegetation);
     this.rig.sensitivity = s.sensitivity;
     this.#audio.setVolumes(s);
     document.documentElement.style.setProperty("--ui", String(s.textSize));
   }
 
   // ---------- Acciones ----------
+
+  /** El paso suena según el suelo y deja huella: salpica en la orilla y levanta polvo al correr en tierra seca. */
+  #footstep(side: 0 | 1): void {
+    const surface = this.player.surface(), { position, facing } = this.player, { running } = this.#input;
+    this.#audio.footstep(surface, running);
+    const s = side === 0 ? 0.09 : -0.09, x = position.x + Math.cos(facing) * s, z = position.z - Math.sin(facing) * s;
+    if (surface === "water" && lakeShape(x, z) < 1.1) { this.#drops.splash(x, z, running ? 0.32 : 0.12); this.#water.ripple(x, z, running ? 0.9 : 0.5); }
+    else if (running && (surface === "sand" || surfaceAt(x, z) === "dirt") && surface !== "wood" && surface !== "stone" && this.#sky.rain < 0.1) this.#fleet.dust.puff(new Vector3(x, position.y + 0.05, z), 0.1, "#b59a78", 0.25, 0.7);
+  }
 
   #setMode(mode: Mode): void { this.mode = mode; this.#input.setPlaying(mode === "play"); if (mode !== "play") this.#primary = false; }
 
@@ -825,7 +857,9 @@ export class Game {
   #syncGear(s: GameSnapshot): void {
     if (s.gear.rodId !== this.#rodId) { this.#rodId = s.gear.rodId; this.#hero.rod?.setModel(s.gear.rodId); }
     if (s.gear.backpackId !== this.#backpackId) { this.#backpackId = s.gear.backpackId; this.#hero.setBackpack(s.gear.backpackId !== null); }
-    this.#hero.rodOut = s.gear.inHand === s.gear.rodId;
+    const rodOut = s.gear.inHand === s.gear.rodId;
+    if (rodOut !== this.#hero.rodOut && this.mode !== "title") this.#audio.stow(rodOut);
+    this.#hero.rodOut = rodOut;
     const kit = s.gear.inHand === "test_kit";
     if (kit !== this.#kitOut) { this.#kitOut = kit; this.#hero.setTool(kit ? kitCaseModel() : null, "pail"); }
     this.#syncHands(s);
@@ -863,9 +897,9 @@ export class Game {
     const onLine = fishing.stance(s.fishing), stance = this.#toss ? "toss" : hands ? "carry" : onLine.stance, effort = this.#toss ? (this.#toss.time / TOSS_SECONDS) % 1 : onLine.effort, floorAt = (x: number, z: number, y: number): number => this.#colliders.floorAt(x, z, y);
     this.#hero.update(dt, { speed: player.speed, stance, effort, pulling, lineDirection: fishing.lineDirection(), floorAt, ride });
     this.#merchant.root.visible = s.standOpen;
-    if (s.standOpen) this.#merchant.update(dt, { speed: 0, stance: "counter", effort: 0, pulling: false, lineDirection: null, floorAt });
+    if (s.standOpen) this.#merchant.update(dt, { speed: 0, stance: "counter", effort: 0, pulling: false, lineDirection: null, floorAt, watch: player.position });
     this.#buyer.root.visible = s.buyerHere;
-    if (s.buyerHere) this.#buyer.update(dt, { speed: 0, stance: "free", effort: 0, pulling: false, lineDirection: null, floorAt });
+    if (s.buyerHere) this.#buyer.update(dt, { speed: 0, stance: "free", effort: 0, pulling: false, lineDirection: null, floorAt, watch: player.position });
     this.#audio.reel(dt, playing && s.fishing.phase === "reeling", pulling, s.fishing.phase === "reeling" ? s.fishing.tension : 0);
 
     if (this.mode === "title") {
@@ -894,8 +928,10 @@ export class Game {
   #updateWorld(dt: number, s: GameSnapshot): void {
     const time = this.#time, sky = this.#sky, { camera } = this.stage, hour = s.date.hour + s.date.minute / 60, { position } = this.player;
     sky.update(dt, time, hour, s.weather, this.mode === "title" ? new Vector3(8, 0, -2) : position, camera.position);
-    this.#vegetation.wind.value = time;
-    this.#vegetation.windStrength.value = sky.wind * 1.6;
+    surface.uWind.value = time;
+    surface.uWindStrength.value = sky.wind * 1.6;
+    this.#vegetation.update(camera.position);
+    settleContacts(camera.position);
     this.#water.update(time, sky, sky.wind, sky.rain);
     const sierra = camera.position.x > 200 && camera.position.z > 150;
     this.#sierraRoot.visible = Math.hypot(camera.position.x - REGIONS.highlands.center.x, camera.position.z - REGIONS.highlands.center.z) < FARM_IN_SIGHT;
@@ -927,7 +963,7 @@ export class Game {
       if (this.#thunder < 0) { this.#thunder = 9 + Math.random() * 16; sky.flash(); this.#audio.thunder(0.5 + Math.random() * 2); }
     }
     const nearWater = inSierra(position.x, position.z) ? Math.max(1 - smoothstep(lagoonShape(position.x, position.z), 0.95, 1.7), 0.8 * (1 - smoothstep(streamAt(position.x, position.z).d, 1, 14))) : 1 - smoothstep(lakeShape(position.x, position.z), 0.95, 1.7);
-    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, motor: this.#farm.hum(farmIn(s, this.#region), position), market: this.#shopOpen(s, "market") ? 1 - smoothstep(Math.hypot(position.x - this.#east.spots.stall.x, position.z - this.#east.spots.stall.z), 6, 30) : 0, city: s.travel.cityOpen ? smoothstep(position.x, 590, 650) : smoothstep(position.x, 590, 650) * 0.35 });
+    this.#audio.update(dt, { night: sky.night, rain: sky.rain, wind: sky.wind, nearWater, hour, place: zone === "city" ? "city" : inSierra(position.x, position.z) ? "sierra" : "valley", motor: this.#farm.hum(farmIn(s, this.#region), position), market: this.#shopOpen(s, "market") ? 1 - smoothstep(Math.hypot(position.x - this.#east.spots.stall.x, position.z - this.#east.spots.stall.z), 6, 30) : 0, city: s.travel.cityOpen ? smoothstep(position.x, 590, 650) : smoothstep(position.x, 590, 650) * 0.35 });
   }
 
   #hints(s: GameSnapshot): Hint[] {
@@ -984,7 +1020,8 @@ export class Game {
     return [4, reach].some((d) => shape(x + Math.sin(this.rig.yaw) * d, z + Math.cos(this.rig.yaw) * d) < 0.95);
   }
 
-  render(): void { this.stage.render(this.#water); }
+  async warm(): Promise<void> { await this.stage.warm(); }
+  render(): void { this.stage.render(this.#water, this.#sky.night); }
 
   /** Cifras del último cuadro, para medir el presupuesto. */
   stats(): { triangles: number; calls: number; visibleTriangles: number } {

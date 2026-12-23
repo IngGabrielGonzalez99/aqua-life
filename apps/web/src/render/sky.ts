@@ -1,22 +1,23 @@
 import { BackSide, Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from "three";
 import type { Scene } from "three";
 import type { Weather } from "@aqua/sim";
+import { surface } from "./surface.ts";
 
 const { lerp, smoothstep, damp } = MathUtils;
 
 interface Mood { readonly sun: string; readonly power: number; readonly skyLow: string; readonly skyMid: string; readonly skyHigh: string; readonly ambient: string; readonly ground: string; readonly fill: number; readonly fog: string }
 /** Claves de luz a lo largo del día. Se interpola entre las dos más cercanas. */
 const MOODS: readonly (readonly [hour: number, mood: Mood])[] = [
-  [0, { sun: "#7f9bd0", power: 1.5, skyLow: "#22385a", skyMid: "#162641", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#2c3648", fill: 1.9, fog: "#1c2f4a" }],
-  [4.8, { sun: "#7f9bd0", power: 1.2, skyLow: "#2a3550", skyMid: "#18263f", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#2f3850", fill: 1.8, fog: "#1f2c42" }],
-  [6, { sun: "#ff9f63", power: 2.3, skyLow: "#f0a878", skyMid: "#a99aa6", skyHigh: "#4d6d92", ambient: "#a3b0c4", ground: "#6a5847", fill: 1.45, fog: "#c9a48e" }],
-  [7.6, { sun: "#ffd19a", power: 3.7, skyLow: "#e9cfa6", skyMid: "#a5bccb", skyHigh: "#4f81ad", ambient: "#a9c3d6", ground: "#6d5a3a", fill: 1.45, fog: "#cfc3ac" }],
-  [12, { sun: "#fff0d6", power: 3.9, skyLow: "#cfdcdc", skyMid: "#86b3cf", skyHigh: "#3a78b0", ambient: "#b4d0e4", ground: "#73684a", fill: 1.08, fog: "#bccbcd" }],
-  [16.3, { sun: "#ffdba6", power: 4.2, skyLow: "#e6cfa4", skyMid: "#9dbac6", skyHigh: "#447aa6", ambient: "#a9c3d6", ground: "#6d5a3a", fill: 1.25, fog: "#d2c4a6" }],
-  [18.2, { sun: "#ff9e52", power: 3.3, skyLow: "#f5b368", skyMid: "#c39c8b", skyHigh: "#486690", ambient: "#9aa4bc", ground: "#6a4c34", fill: 1.05, fog: "#dcab78" }],
-  [19.3, { sun: "#e8695a", power: 0.9, skyLow: "#c9725a", skyMid: "#6d5a7c", skyHigh: "#23345a", ambient: "#6b7598", ground: "#3d3440", fill: 1.35, fog: "#80606a" }],
-  [20.4, { sun: "#7f9bd0", power: 1.2, skyLow: "#26385a", skyMid: "#16243e", skyHigh: "#0a1226", ambient: "#5b78ab", ground: "#2f3850", fill: 1.7, fog: "#1d2a42" }],
-  [24, { sun: "#7f9bd0", power: 1.5, skyLow: "#22385a", skyMid: "#162641", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#2c3648", fill: 1.9, fog: "#1c2f4a" }],
+  [0, { sun: "#7f9bd0", power: 1.7, skyLow: "#22385a", skyMid: "#162641", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#33405a", fill: 2.5, fog: "#1c2f4a" }],
+  [4.8, { sun: "#7f9bd0", power: 1.2, skyLow: "#2a3550", skyMid: "#18263f", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#36425e", fill: 2.35, fog: "#1f2c42" }],
+  [6, { sun: "#ff9f63", power: 2.3, skyLow: "#f0a878", skyMid: "#a99aa6", skyHigh: "#4d6d92", ambient: "#a3b0c4", ground: "#8a7260", fill: 1.95, fog: "#c9a48e" }],
+  [7.6, { sun: "#ffd19a", power: 3.7, skyLow: "#e9cfa6", skyMid: "#a5bccb", skyHigh: "#4f81ad", ambient: "#a9c3d6", ground: "#8a7450", fill: 1.75, fog: "#cfc3ac" }],
+  [12, { sun: "#fff0d6", power: 3.9, skyLow: "#cfdcdc", skyMid: "#86b3cf", skyHigh: "#3a78b0", ambient: "#b4d0e4", ground: "#857a5a", fill: 1.3, fog: "#bccbcd" }],
+  [16.3, { sun: "#ffdba6", power: 4.2, skyLow: "#e6cfa4", skyMid: "#9dbac6", skyHigh: "#447aa6", ambient: "#a9c3d6", ground: "#8a7450", fill: 1.55, fog: "#d2c4a6" }],
+  [18.2, { sun: "#ffa765", power: 3, skyLow: "#f5b368", skyMid: "#c39c8b", skyHigh: "#486690", ambient: "#93a6cc", ground: "#8a6f5c", fill: 1.7, fog: "#dcab78" }],
+  [19.3, { sun: "#ff9a72", power: 1.4, skyLow: "#c9725a", skyMid: "#6d5a7c", skyHigh: "#23345a", ambient: "#7f8fbe", ground: "#5a4c5c", fill: 2.2, fog: "#8f7078" }],
+  [20.4, { sun: "#7f9bd0", power: 1.2, skyLow: "#26385a", skyMid: "#16243e", skyHigh: "#0a1226", ambient: "#5b78ab", ground: "#36425e", fill: 2.35, fog: "#1d2a42" }],
+  [24, { sun: "#7f9bd0", power: 1.7, skyLow: "#22385a", skyMid: "#162641", skyHigh: "#0b1428", ambient: "#5b78ab", ground: "#33405a", fill: 2.5, fog: "#1c2f4a" }],
 ];
 const COLOR_KEYS = ["sun", "skyLow", "skyMid", "skyHigh", "ambient", "ground", "fog"] as const;
 type MoodColors = Record<(typeof COLOR_KEYS)[number], Color>;
@@ -59,6 +60,8 @@ export class Sky {
   readonly sunColor = new Color();
   readonly ambient = new Color();
   readonly sun = new DirectionalLight();
+  /** Luz que rebota del lado contrario al sol: da volumen a lo que queda en sombra. No proyecta sombra. */
+  readonly #bounce = new DirectionalLight();
   /** 0 de día, 1 de noche cerrada. */
   night = 0;
   rain = 0;
@@ -85,7 +88,7 @@ export class Sky {
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 190 });
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.045;
-    scene.add(this.#dome, this.#hemi, sun, sun.target);
+    scene.add(this.#dome, this.#hemi, sun, sun.target, this.#bounce, this.#bounce.target);
   }
 
   flash(): void { this.#flash = 1; }
@@ -93,6 +96,7 @@ export class Sky {
   /** Salta al clima actual sin transición, al cargar o despertar. */
   snap(weather: Weather): void {
     const look = LOOKS[weather];
+    surface.uWet.value = look.rain > 0 ? 1 : 0;
     this.#cover = look.cover; this.#dim = look.dim; this.#density = look.fog; this.rain = look.rain; this.wind = look.wind;
   }
 
@@ -128,13 +132,23 @@ export class Sky {
     this.#hemi.groundColor.copy(this.#colors.ground);
     this.#hemi.intensity = lerp(a.fill, b.fill, t) * (1 + 0.25 * greyness) + this.#flash * 3;
     this.ambient.copy(this.#colors.ambient).multiplyScalar(this.#hemi.intensity * 0.55);
+    this.#bounce.color.copy(this.#colors.ambient).lerp(this.#colors.sun, 0.35);
+    this.#bounce.intensity = this.#hemi.intensity * 0.42;
     this.fog.color.copy(this.#colors.fog);
-    this.fog.density = this.#density;
+    // Al amanecer queda bruma baja sobre el valle
+    this.fog.density = this.#density * (1 + 0.55 * smoothstep(hour, 4.8, 6) * (1 - smoothstep(hour, 6.8, 8.6)));
+    surface.uSkyLow.value.copy(this.#colors.skyLow);
+    surface.uSkyHigh.value.copy(this.#colors.skyHigh);
+    surface.uEarth.value.copy(this.#colors.ground);
+    // El suelo se moja en segundos y se seca despacio
+    surface.uWet.value = damp(surface.uWet.value, smoothstep(this.rain, 0.1, 0.6), this.rain > 0.1 ? 0.25 : 0.04, dt);
 
     // La sombra sigue al jugador en pasos de un texel para que los bordes no tiemblen
     const texel = 60 / this.sun.shadow.mapSize.x * 8, x = Math.round(focus.x / texel) * texel, z = Math.round(focus.z / texel) * texel;
     this.sun.target.position.set(x, Math.round(Math.max(0, focus.y - 2) / 2) * 2, z);
     this.sun.position.copy(this.sunDirection).multiplyScalar(90).add(this.sun.target.position);
+    this.#bounce.target.position.copy(this.sun.target.position);
+    this.#bounce.position.set(-this.sunDirection.x, 0.45, -this.sunDirection.z).normalize().multiplyScalar(90).add(this.sun.target.position);
     this.#dome.position.copy(cameraPosition);
     const u = this.#dome.material.uniforms;
     if (u["uCover"]) u["uCover"].value = this.#cover;

@@ -12,6 +12,7 @@ import { surfaceAt } from "../world/surfaces.ts";
 import { DETAIL_LAYER } from "../world/vegetation.ts";
 import { Drive } from "./drive.ts";
 import type { DriveInput, Engine } from "./drive.ts";
+import { touchGround } from "../render/surface.ts";
 import { Dust } from "./dust.ts";
 import { cargoKey, cargoMesh, vehicleModel } from "./models.ts";
 import type { VehicleModel } from "./models.ts";
@@ -30,7 +31,7 @@ export class Fleet {
   readonly #scene: Object3D;
   readonly #colliders: Colliders;
   readonly #display: Readonly<Record<string, Place>>;
-  readonly #dust: Dust;
+  readonly dust: Dust;
   readonly #beam = new SpotLight("#ffe6b4", 0, 60, 0.46, 0.7, 1.25);
   #puffClock = 0;
   #shudder = 0;
@@ -39,7 +40,7 @@ export class Fleet {
 
   constructor(scene: Object3D, colliders: Colliders, display: Readonly<Record<string, Place>>) {
     this.#scene = scene; this.#colliders = colliders; this.#display = display;
-    this.#dust = new Dust(scene);
+    this.dust = new Dust(scene);
     scene.add(this.#beam, this.#beam.target);
   }
 
@@ -133,7 +134,7 @@ export class Fleet {
     const { lengthM, widthM } = u.def.handling, { drive } = u;
     this.#colliders.setMoving(id, { x, z, yaw, halfX: widthM / 2, halfZ: lengthM / 2 });
     this.#pose(u, dt);
-    if (Math.abs(drive.speed) > 4 && u.model.root.visible && Math.random() < dt * 9) this.#dust.puff(u.model.root.localToWorld(new Vector3((Math.random() - 0.5) * widthM * 0.8, 0.12, -u.model.wheelbase / 2)), (id === "bicycle" ? 0.13 : 0.24) * Math.min(1.4, Math.abs(drive.speed) / 9), "#b59a78", 0.26);
+    if (Math.abs(drive.speed) > 4 && u.model.root.visible && Math.random() < dt * 9) this.dust.puff(u.model.root.localToWorld(new Vector3((Math.random() - 0.5) * widthM * 0.8, 0.12, -u.model.wheelbase / 2)), (id === "bicycle" ? 0.13 : 0.24) * Math.min(1.4, Math.abs(drive.speed) / 9), "#b59a78", 0.26);
   }
 
   /** Salió rumbo a la capital: desaparece hasta que vuelva a seguir su ruta. */
@@ -154,8 +155,8 @@ export class Fleet {
     this.#puffClock -= dt;
     if (this.#puffClock > 0) return;
     const back = model.root.localToWorld(new Vector3((Math.random() - 0.5) * u.def.handling.widthM * 0.8, 0.12, -model.wheelbase / 2));
-    if (drive.surface !== "paved" && v > 3) { this.#puffClock = 0.55 / v; this.#dust.puff(back, (u.id === "bicycle" ? 0.13 : 0.3) * Math.min(1.5, v / 7), drive.surface === "dirt" ? "#b59a78" : "#8f8a62", 0.35); }
-    else if (u.def.kmPerLiter !== null && engine === "running" && (input.throttle > 0 || view.condition < 0.35)) { this.#puffClock = view.condition < 0.35 ? 0.09 : 0.22; this.#dust.puff(model.root.localToWorld(model.exhaust.clone()), view.condition < 0.35 ? 0.2 : 0.08, view.condition < 0.35 ? "#4d4b48" : "#a9a9a6", 0.5); }
+    if (drive.surface !== "paved" && v > 3) { this.#puffClock = 0.55 / v; this.dust.puff(back, (u.id === "bicycle" ? 0.13 : 0.3) * Math.min(1.5, v / 7), drive.surface === "dirt" ? "#b59a78" : "#8f8a62", 0.35); }
+    else if (u.def.kmPerLiter !== null && engine === "running" && (input.throttle > 0 || view.condition < 0.35)) { this.#puffClock = view.condition < 0.35 ? 0.09 : 0.22; this.dust.puff(model.root.localToWorld(model.exhaust.clone()), view.condition < 0.35 ? 0.2 : 0.08, view.condition < 0.35 ? "#4d4b48" : "#a9a9a6", 0.5); }
     else this.#puffClock = 0.05;
   }
 
@@ -192,12 +193,13 @@ export class Fleet {
       const driven = u.id === this.#driving, on = (driven || (u.out && Math.abs(u.drive.speed) > 0.3)) && u.def.speedKmh > 0 ? Math.max(0.12, dark) : 0.04;
       u.model.root.visible = !u.away && Math.hypot(camera.x - u.drive.x, camera.z - u.drive.z) < 220;
       if (driven) this.#pose(u, dt);
+      if (u.model.root.visible) touchGround(u.model.root.position, u.def.handling.widthM * 0.85);
       u.model.lamp.emissiveIntensity = on * 2.6;
       u.model.tail.emissiveIntensity = driven && u.drive.braking ? 2.4 : on * 0.9;
     }
     const u = this.#driving === null ? undefined : this.#units.get(this.#driving);
     this.#beam.intensity = MathUtils.damp(this.#beam.intensity, u ? dark * (u.id === "bicycle" ? 110 : u.id === "motorcycle" ? 320 : 480) : 0, 8, dt);
     if (u) { this.#beam.position.copy(u.model.root.localToWorld(u.model.headlight.clone())); this.#beam.target.position.copy(u.model.root.localToWorld(new Vector3(0, -0.2, 16))); }
-    this.#dust.update(dt);
+    this.dust.update(dt);
   }
 }

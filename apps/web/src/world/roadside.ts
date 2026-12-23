@@ -1,6 +1,7 @@
-import { ConeGeometry, IcosahedronGeometry, InstancedMesh, MathUtils, Matrix4, Object3D, Quaternion, Vector3 } from "three";
+import { ConeGeometry, IcosahedronGeometry, InstancedMesh, MathUtils, Matrix4, MeshStandardMaterial, Object3D, Quaternion, Vector3 } from "three";
 import type { BufferGeometry, Color, Group, Mesh } from "three";
 import { beam, box, cylinder, jitter, matteMaterial, merge, paint, rand, solid } from "../render/geometry.ts";
+import { finish } from "../render/surface.ts";
 import { PAL } from "../render/palette.ts";
 import type { Colliders } from "./colliders.ts";
 import { coveredByFine, Facets, GRAVEL, STONE } from "./east-terrain.ts";
@@ -76,9 +77,7 @@ function forest(root: Group, nearby: Nearby, colliders: Colliders): void {
     });
   }
 }
-export const grassMaterial = matteMaterial.clone();
-grassMaterial.side = 2;
-grassMaterial.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;"); };
+export const grassMaterial = finish(new MeshStandardMaterial({ vertexColors: true, side: 2 }), "grass", (shader) => { shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;"); });
 
 /** Postes de luz con sus cables, uno cada cuarenta metros. */
 function powerLine(): BufferGeometry[] {

@@ -1,7 +1,7 @@
-import { BufferAttribute, Color, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3 } from "three";
+import { BufferAttribute, Color, Mesh, PlaneGeometry, Vector3 } from "three";
 import type { BufferGeometry, Object3D } from "three";
 import type { Site } from "./heightfield.ts";
-import { coveredByFine } from "./east-terrain.ts";
+import { coveredByFine, groundMaterial } from "./east-terrain.ts";
 import { rand } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import { dugShare, fbm, groundHeight, lakeShape, nearestSite, pathDistance, PLANT, STAND, TRUCK_ROW, YARD } from "./heightfield.ts";
@@ -79,7 +79,7 @@ export function createTerrain(scene: Object3D): Terrain {
   }
   const tint = Float32Array.from({ length: seg * seg * 2 }, () => rand(0.93, 1.07));
   let face = 0;
-  const mesh = new Mesh(facet(near, (x, y, z, ny, c) => { shadeNear(x, y, z, ny, c); c.multiplyScalar(tint[face++] ?? 1); }), new MeshStandardMaterial({ vertexColors: true, roughness: 0.96 }));
+  const mesh = new Mesh(facet(near, (x, y, z, ny, c) => { shadeNear(x, y, z, ny, c); c.multiplyScalar(tint[face++] ?? 1); }), groundMaterial);
   mesh.receiveShadow = true;
   scene.add(mesh);
 
@@ -94,7 +94,7 @@ export function createTerrain(scene: Object3D): Terrain {
   }
   const far = new Mesh(facet(ring, (_x, y, _z, ny, c) => {
     c.copy(PAL.pine).lerp(PAL.grassB, rand(0, 0.5)).lerp(PAL.rock, smoothstep(0.9 - ny, 0, 0.12) * smoothstep(y, 14, 34)).multiplyScalar(rand(0.92, 1.08));
-  }), new MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  }), groundMaterial);
   far.updateMatrixWorld();
   scene.add(far);
   return { far, reshape: (site) => { reshape(mesh, site, tint); } };

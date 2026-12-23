@@ -2,25 +2,35 @@ import type { BufferGeometry} from "three";
 import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { createRng } from "@aqua/sim";
+import { FINISH, finishOf } from "./finish.ts";
+import type { Finish } from "./finish.ts";
+import { finish } from "./surface.ts";
 
 /** Azar propio del decorado: el valle es idéntico en todas las partidas y no toca el azar de las reglas. */
 const rng = createRng(11);
 export const rand = (min = 0, max = 1): number => rng.range(min, max);
 export type Vec3 = readonly [number, number, number];
 
-/** Da color por cara, con una leve variación que rompe la repetición. */
-export function paint(source: BufferGeometry, color: Color, vary = 0.08): BufferGeometry {
+/** Sentido de la veta: el lado más largo de la pieza. */
+function grainAxis(geometry: BufferGeometry): number {
+  geometry.computeBoundingBox();
+  const size = geometry.boundingBox?.getSize(new Vector3()) ?? new Vector3(1, 0, 0);
+  return size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+}
+
+/** Da color por cara, con una leve variación que rompe la repetición. El acabado sale del color y viaja en el alfa. */
+export function paint(source: BufferGeometry, color: Color, vary = 0.08, kind: Finish = finishOf(color)): BufferGeometry {
   const geometry = source.index ? source.toNonIndexed() : source;
   geometry.deleteAttribute("uv");
   geometry.computeVertexNormals();
   const count = geometry.getAttribute("position").count;
-  const colors = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 4), code = (FINISH[kind] + (kind === "wood" ? grainAxis(geometry) : 0)) / 8;
   const c = new Color();
   for (let i = 0; i < count; i += 3) {
     c.copy(color).multiplyScalar(1 + rand(-vary, vary));
-    for (let k = 0; k < 3; k++) c.toArray(colors, (i + k) * 3);
+    for (let k = 0; k < 3; k++) { c.toArray(colors, (i + k) * 4); colors[(i + k) * 4 + 3] = code; }
   }
-  return geometry.setAttribute("color", new BufferAttribute(colors, 3));
+  return geometry.setAttribute("color", new BufferAttribute(colors, 4));
 }
 
 export function jitter(source: BufferGeometry, amount: number): BufferGeometry {
@@ -49,13 +59,23 @@ export function beam(a: Vector3, b: Vector3, ra: number, rb: number, color: Colo
   return paint(new CylinderGeometry(rb, ra, v.length(), sides).translate(0, v.length() / 2, 0).applyQuaternion(q).translate(a.x, a.y, a.z), color);
 }
 
+/** Las piezas que traen su propio color, como los peces, no dicen de qué están hechas: se toman como mate. */
+function withFinish(geometry: BufferGeometry): BufferGeometry {
+  const color = geometry.getAttribute("color");
+  if (color.itemSize === 4) return geometry;
+  const out = new Float32Array(color.count * 4);
+  for (let i = 0; i < color.count; i++) out.set([color.getX(i), color.getY(i), color.getZ(i), 1], i * 4);
+  return geometry.clone().setAttribute("color", new BufferAttribute(out, 4));
+}
+
 export function merge(parts: BufferGeometry[]): BufferGeometry {
-  const merged = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+  const flat = parts.map((p) => (p.index ? p.toNonIndexed() : p)), mixed = flat.some((p) => p.hasAttribute("color") && p.getAttribute("color").itemSize === 4);
+  const merged = mergeGeometries(mixed ? flat.map(withFinish) : flat);
   if (merged === null) throw new Error("Piezas con atributos incompatibles");
   return merged;
 }
 
-export const matteMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+export const matteMaterial = finish(new MeshStandardMaterial({ vertexColors: true }), "pieces");
 
 export function solid(parts: BufferGeometry[], material: MeshStandardMaterial = matteMaterial): Mesh {
   const mesh = new Mesh(merge(parts), material);

@@ -4,12 +4,15 @@ import { box, cylinder, solid } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
 import { createBody } from "./body.ts";
 import type { Body, Outfit } from "./body.ts";
+import { touchGround } from "../render/surface.ts";
 import { solveTwoBone } from "./ik.ts";
 import { Rod } from "./rod.ts";
 
 const { damp, lerp, smoothstep } = MathUtils;
 const ARM = [0.281, 0.25] as const, LEG = [0.42, 0.4] as const;
 const ANKLE = 0.09;
+/** Junto al hombro derecho, por detrás. */
+const BACK = new Vector3(-0.24, 1.42, -0.12), STOW_SECONDS = 0.32;
 
 export type Stance = "ride" | "free" | "aim" | "cast" | "wait" | "reel" | "show" | "counter" | "carry" | "toss" | "sweep" | "probe" | "note";
 /** Cómo se sostiene una herramienta: mango largo a dos manos, tablilla o cubeta colgando. */
@@ -26,6 +29,8 @@ export interface MotionInput {
   readonly floorAt: (x: number, z: number, y: number) => number;
   /** Montado: manda sobre todo lo demás. */
   readonly ride?: RidePose | null;
+  /** A quién voltea a ver cuando está cerca. */
+  readonly watch?: Vector3 | null;
 }
 /** Dónde va sentado y de qué se agarra. `hips` es local a la raíz; manos y pies, puntos del mundo. */
 export interface RidePose { readonly hips: Vector3; readonly lean: number; readonly turn: number; readonly hands: readonly [Vector3, Vector3]; readonly feet: readonly [Vector3, Vector3] }
@@ -67,6 +72,9 @@ export class Character {
   #reel = 0;
   #footfall: ((side: 0 | 1) => void) | null = null;
   // Valores amortiguados: cada cambio de postura pasa por aquí y nunca salta
+  #speed = 0; #surge = 0; #facing = 0; #sway = 0; #gaze = 0; #nod = 0;
+  /** Lo que falta para terminar de guardar la caña en la espalda. */
+  #stowing = 0; #wasOut = true;
   #run = 0; #move = 0; #lean = 0; #twist = 0; #crouch = 0;
   readonly #rodAt = new Vector3(-0.27, 0.9, 0.12);
   #rodPitch = 1.05; #rodYaw = 0; #two = 0; #show = 0; #counter = 0;
@@ -105,11 +113,17 @@ export class Character {
   update(dt: number, input: MotionInput): void {
     if (input.ride) { this.#rideOn(dt, input.ride); return; }
     const { bones, mesh } = this.#body, { stance, speed, effort } = input;
+    touchGround(this.root.position, 0.34);
     this.#time += dt;
     const t = this.#time, breathe = Math.sin(t * 1.7);
     this.#move = damp(this.#move, smoothstep(speed, 0.1, 1.2), 12, dt);
     this.#run = damp(this.#run, smoothstep(speed, 2.4, 4.4), 8, dt);
     const move = this.#move, run = this.#run;
+
+    // El peso va por delante al arrancar, se queda atrás al frenar y se ladea al dar vuelta
+    const yaw = this.root.rotation.y, turned = Math.atan2(Math.sin(yaw - this.#facing), Math.cos(yaw - this.#facing));
+    if (dt > 0) { this.#surge = damp(this.#surge, MathUtils.clamp((speed - this.#speed) / dt / 26, -0.16, 0.16), 7, dt); this.#sway = damp(this.#sway, MathUtils.clamp(-turned / dt / 30, -0.15, 0.15) * move, 7, dt); }
+    this.#speed = speed; this.#facing = yaw;
 
     // Ciclo de pasos: lo que avanza el pie apoyado es exactamente lo que avanza el cuerpo
     const stride = lerp(1.3, 2.35, run), duty = lerp(0.6, 0.4, run), before = this.#phase;
@@ -126,12 +140,18 @@ export class Character {
     bones.hips.position.x = -move * 0.016 * Math.sin(cycle + 0.4) + (1 - move) * 0.012 * Math.sin(t * 0.45);
     bones.hips.position.z = -this.#lean * 0.12;
     const swing = Math.cos(cycle) * move;
-    this.#rotate(bones.hips, this.#lean * 0.25, -swing * lerp(0.08, 0.14, run), Math.sin(cycle) * move * 0.03);
-    this.#rotate(bones.spine, this.#lean * 0.4, swing * lerp(0.08, 0.16, run) + this.#twist * 0.4, 0);
+    this.#rotate(bones.hips, this.#lean * 0.25 + this.#surge * 0.4, -swing * lerp(0.08, 0.14, run), Math.sin(cycle) * move * 0.03 + this.#sway * 0.5);
+    this.#rotate(bones.spine, this.#lean * 0.4 + this.#surge * 0.6, swing * lerp(0.08, 0.16, run) + this.#twist * 0.4, this.#sway * 0.5);
     this.#rotate(bones.chest, this.#lean * 0.45 + breathe * 0.008, swing * 0.07 + this.#twist * 0.6, 0);
     const glance = (1 - move) * (stance === "free" || stance === "counter" ? Math.sin(t * 0.31) * Math.sin(t * 0.83) * 0.35 : 0);
-    this.#rotate(bones.neck, -this.#lean * 0.45, -this.#twist * 0.5 + glance * 0.4, 0);
-    this.#rotate(bones.head, -this.#lean * 0.5 + (stance === "show" ? 0.12 : 0) + (stance === "wait" ? 0.06 : stance === "note" ? 0.3 + 0.1 * Math.sin(t * 0.5) : stance === "probe" ? 0.22 : stance === "sweep" ? 0.14 : 0), -this.#twist * 0.45 + glance * 0.6 + this.#show * 0.25, 0);
+    // Sigue con la cabeza a quien se acerca y asiente una vez al reconocerlo
+    let gaze = 0, near = false;
+    if (input.watch) { const dx = input.watch.x - this.root.position.x, dz = input.watch.z - this.root.position.z, a = Math.atan2(dx, dz) - yaw, side = Math.atan2(Math.sin(a), Math.cos(a)); near = Math.hypot(dx, dz) < 5.5 && Math.abs(side) < 1.9; if (near) gaze = MathUtils.clamp(side, -1.05, 1.05); }
+    this.#gaze = damp(this.#gaze, gaze, 4.5, dt);
+    this.#nod = near ? Math.min(3, this.#nod + dt) : Math.max(0, this.#nod - dt * 0.4);
+    const nod = near && this.#nod < 1.1 ? Math.sin(Math.min(1, this.#nod / 1.1) * Math.PI) * 0.2 : 0, idle = near ? 0 : glance;
+    this.#rotate(bones.neck, -this.#lean * 0.45 - this.#surge * 0.5 + nod * 0.5, -this.#twist * 0.5 + idle * 0.4 + this.#gaze * 0.4, -this.#sway * 0.4);
+    this.#rotate(bones.head, -this.#lean * 0.5 - this.#surge * 0.5 + nod + (stance === "show" ? 0.12 : 0) + (stance === "wait" ? 0.06 : stance === "note" ? 0.3 + 0.1 * Math.sin(t * 0.5) : stance === "probe" ? 0.22 : stance === "sweep" ? 0.14 : 0), -this.#twist * 0.45 + idle * 0.6 + this.#gaze * 0.6 + this.#show * 0.25, 0);
     this.root.updateMatrixWorld(true);
 
     // Piernas
@@ -164,7 +184,14 @@ export class Character {
     this.#toss = damp(this.#toss, stance === "toss" ? 1 : 0, 12, dt);
     this.#tossAt = effort;
     this.carryAnchor.position.set(0, bones.hips.position.y + 0.2 + Math.abs(swing) * 0.01, 0.31);
-    const free = this.rodOut && stance !== "carry" && stance !== "toss";
+    // Sacar la caña empieza en la espalda; al guardarla vuelve ahí antes de desaparecer
+    if (this.rodOut !== this.#wasOut) {
+      this.#wasOut = this.rodOut;
+      if (this.rodOut) { this.#rodAt.copy(BACK); this.#rodPitch = 2.5; this.#rodYaw = -0.5; }
+      this.#stowing = this.rodOut ? 0 : STOW_SECONDS;
+    }
+    this.#stowing = Math.max(0, this.#stowing - dt);
+    const free = (this.rodOut || this.#stowing > 0) && stance !== "carry" && stance !== "toss";
     if (this.rod) this.rod.group.visible = free;
     if (this.rod && free) this.#poseRod(dt, input, swing, run);
     else if (this.#grip === "pole") this.#posePole(dt, swing);
@@ -201,11 +228,11 @@ export class Character {
     const rod = this.rod;
     if (rod === null) return;
     const jerk = Math.sin(this.#time * 31) * 0.012 * effort;
-    const pose = {
+    const pose = this.#stowing > 0 ? [BACK.x, BACK.y, BACK.z, 2.5, -0.5] : {
       ride: [-0.29, 0.86, 0.13, 1.1, -0.12], free: [-0.29, 0.86 + run * 0.12, 0.13 + swing * 0.09, 0.92 + swing * 0.06, -0.12], aim: [-0.2, 1.24 + 0.12 * effort, 0.02 - 0.12 * effort, 1.25 + 1.15 * effort, -0.18], cast: [-0.1, 1.22, 0.42, 0.22, 0.02],
       wait: [-0.06, 0.98 + Math.sin(this.#time * 1.7) * 0.004, 0.26, 0.6, 0.03], carry: [-0.29, 0.86, 0.13, 1.1, -0.12], toss: [-0.29, 0.86, 0.13, 1.1, -0.12], sweep: [-0.29, 0.86, 0.13, 1.1, -0.12], probe: [-0.29, 0.86, 0.13, 1.1, -0.12], note: [-0.29, 0.86, 0.13, 1.1, -0.12], reel: [-0.05, 1.0 + (pulling ? 0.1 : 0) + jerk, 0.26 - (pulling ? 0.06 : 0), (pulling ? 1.05 : 0.62) + jerk * 2, 0.02], show: [-0.3, 0.84, 0.16, 1.1, -0.2], counter: [-0.29, 0.86, 0.13, 1.1, -0.12],
     }[stance];
-    const speed = stance === "cast" ? 19 : stance === "reel" ? 9 : 7, [x = 0, y = 0, z = 0, pitch = 0, yaw = 0] = pose;
+    const speed = this.#stowing > 0 ? 13 : stance === "cast" ? 19 : stance === "reel" ? 9 : 7, [x = 0, y = 0, z = 0, pitch = 0, yaw = 0] = pose;
     this.#rodAt.set(damp(this.#rodAt.x, x, speed, dt), damp(this.#rodAt.y, y, speed, dt), damp(this.#rodAt.z, z, speed, dt));
     this.#rodPitch = damp(this.#rodPitch, pitch, speed, dt);
     this.#rodYaw = damp(this.#rodYaw, yaw, speed, dt);

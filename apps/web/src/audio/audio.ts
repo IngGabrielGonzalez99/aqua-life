@@ -1,10 +1,9 @@
 import type { Surface } from "../player/player.ts";
+import { echoOf, Instruments } from "./instruments.ts";
+import { Music } from "./music.ts";
 
-export interface Ambience { readonly night: number; readonly rain: number; readonly wind: number; readonly nearWater: number; readonly hour: number; /** Aireadores cercanos, de 0 a 1. */ readonly motor?: number; /** Ajetreo de la ciudad, de 0 a 1. */ readonly city?: number; /** Cercanía del mercado abierto, de 0 a 1. */ readonly market?: number }
+export interface Ambience { readonly night: number; readonly rain: number; readonly wind: number; readonly nearWater: number; readonly hour: number; readonly place: "valley" | "city" | "sierra"; /** Aireadores cercanos, de 0 a 1. */ readonly motor?: number; /** Ajetreo de la ciudad, de 0 a 1. */ readonly city?: number; /** Cercanía del mercado abierto, de 0 a 1. */ readonly market?: number }
 export interface Volumes { readonly master: number; readonly effects: number; readonly ambient: number; readonly music: number }
-
-const PENTATONIC = [146.83, 164.81, 196, 220, 246.94, 293.66, 329.63, 392, 440, 493.88];
-const CHORDS = [[0, 2, 5], [3, 5, 8], [1, 4, 6], [2, 4, 7]] as const;
 
 /** Todo el sonido se sintetiza: no hay archivos que descargar ni licencias que cuidar. */
 export class GameAudio {
@@ -16,7 +15,12 @@ export class GameAudio {
   #noise: AudioBuffer | null = null;
   readonly #beds = new Map<string, { gain: GainNode; filter: BiquadFilterNode }>();
   #creak: { gain: GainNode; oscillator: OscillatorNode; filter: BiquadFilterNode } | null = null;
-  readonly #plucks = new Map<number, AudioBuffer>();
+  #instruments: Instruments | null = null;
+  #songs: Music | null = null;
+  /** Cuánto regresa el lugar: poco en el campo, más en las arcadas del pueblo y en la sierra. */
+  #room: GainNode | null = null;
+  /** Tensión de la pelea en curso, o null. */
+  #fight: number | null = null;
   #volumes: Volumes = { master: 0.8, effects: 1, ambient: 0.8, music: 0.5 };
   #nextBird = 1;
   #nextBell = 4;
@@ -24,8 +28,6 @@ export class GameAudio {
   #engine: { oscillators: OscillatorNode[]; filter: BiquadFilterNode; gain: GainNode; pulse: OscillatorNode } | null = null;
   #rpm = 0;
   #chain = 0;
-  #nextNote = 3;
-  #bar = 0;
   #reelClock = 0;
   #muted = false;
 
@@ -42,10 +44,18 @@ export class GameAudio {
     this.#master.connect(limiter);
     this.#effects = bus(); this.#ambient = bus(); this.#music = bus();
     this.setVolumes(this.#volumes);
+    const echo = c.createConvolver(), hall = c.createConvolver(), wet = c.createGain();
+    this.#room = c.createGain();
+    this.#room.gain.value = 0.06;
+    echo.buffer = echoOf(c, 1.5); hall.buffer = echoOf(c, 2.8); wet.gain.value = 0.34;
+    this.#effects.connect(this.#room); this.#ambient.connect(this.#room); this.#room.connect(echo).connect(this.#master);
+    this.#music.connect(wet).connect(hall).connect(this.#master);
 
     const noise = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.#noise = noise;
+    this.#instruments = new Instruments(c, noise);
+    this.#songs = new Music(c, this.#instruments, this.#music);
     for (const [name, type, frequency, q, lfo, depth] of [["water", "bandpass", 480, 0.7, 0.23, 0.35], ["deep", "lowpass", 210, 0.4, 0.11, 0.3], ["wind", "bandpass", 340, 0.8, 0.13, 0.4], ["leaves", "highpass", 3100, 0.3, 0.19, 0.5], ["rain", "highpass", 1300, 0.2, 0.05, 0.08], ["roof", "bandpass", 900, 0.4, 0.31, 0.12], ["motor", "bandpass", 820, 0.5, 5.2, 0.45], ["crowd", "bandpass", 540, 1.1, 0.37, 0.5], ["tyres", "bandpass", 620, 0.5, 0.9, 0.15], ["rush", "highpass", 1500, 0.3, 0.4, 0.2]] as const) {
       const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain(), swell = c.createGain(), osc = c.createOscillator(), amount = c.createGain();
       source.buffer = noise; source.loop = true; source.playbackRate.value = 0.85 + Math.random() * 0.3;
@@ -85,7 +95,7 @@ export class GameAudio {
   setVolumes(volumes: Volumes): void {
     this.#volumes = volumes;
     const set = (node: GainNode | null, value: number): void => { if (node && this.#context) node.gain.setTargetAtTime(value, this.#context.currentTime, 0.05); };
-    set(this.#master, volumes.master); set(this.#effects, volumes.effects); set(this.#ambient, volumes.ambient); set(this.#music, volumes.music * 0.7);
+    set(this.#master, volumes.master); set(this.#effects, volumes.effects); set(this.#ambient, volumes.ambient); set(this.#music, volumes.music * 1.2);
   }
 
   setMuted(muted: boolean): void { this.#muted = muted; if (this.#context) void (muted ? this.#context.suspend() : this.#context.resume()); }
@@ -134,12 +144,14 @@ export class GameAudio {
   hook(): void { this.#burst({ type: "bandpass", from: 1800, to: 600, q: 2, seconds: 0.14, level: 0.32 }); this.#tone(90, 60, 0.14, 0.3, { type: "triangle" }); }
   snap(): void { this.#burst({ type: "highpass", from: 2600, to: 1200, seconds: 0.09, level: 0.5 }); this.#tone(880, 210, 0.22, 0.22, { type: "triangle" }); }
   escape(): void { this.#tone(330, 220, 0.3, 0.12, { type: "triangle" }); this.splash(0.4); }
-  caught(special: boolean): void { (special ? [293.66, 369.99, 440, 587.33] : [293.66, 440, 587.33]).forEach((f, i) => { this.#pluck(f, 0.5, i * 0.11, this.#effects); }); this.splash(0.6); }
+  caught(special: boolean): void { (special ? [293.66, 369.99, 440, 587.33] : [293.66, 440, 587.33]).forEach((f, i) => { if (this.#context && this.#effects) this.#instruments?.pluck(f, 0.5, this.#context.currentTime + i * 0.11, this.#effects); }); this.splash(0.6); }
   /** Puñado de grano que cae al agua. */
   pellets(): void { for (let i = 0; i < 9; i++) { const f = 1100 + Math.random() * 1500; this.#tone(f, f * 1.5, 0.035, 0.035 + Math.random() * 0.03, { delay: 0.5 + Math.random() * 0.28 }); } this.#burst({ type: "highpass", from: 3000, to: 1800, seconds: 0.25, level: 0.05, attack: 0.05 }); }
   thud(): void { this.#tone(95, 52, 0.18, 0.34); this.#burst({ type: "lowpass", from: 700, to: 200, seconds: 0.2, level: 0.26 }); }
   pour(): void { this.#burst({ type: "bandpass", from: 700, to: 1100, q: 0.6, seconds: 4.2, level: 0.16, attack: 0.5 }); this.#burst({ type: "lowpass", from: 420, to: 520, seconds: 4.2, level: 0.14, attack: 0.5 }); }
   dig(): void { for (let i = 0; i < 3; i++) { this.#burst({ type: "bandpass", from: 1500, to: 480, seconds: 0.2, level: 0.22, attack: 0.03, delay: i * 0.55 }); this.#tone(82, 58, 0.14, 0.2, { delay: i * 0.55 + 0.3 }); } }
+  /** Tela y madera: la caña sale de la espalda o vuelve a ella. */
+  stow(out: boolean): void { this.#burst({ type: "bandpass", from: out ? 700 : 1700, to: out ? 1900 : 600, q: 0.9, seconds: 0.2, level: 0.11, attack: 0.05 }); this.#tone(out ? 340 : 230, out ? 300 : 190, 0.05, 0.06, { type: "triangle", delay: out ? 0.02 : 0.2 }); }
   coins(): void { for (let i = 0; i < 5; i++) { const f = 2300 + Math.random() * 1500; this.#tone(f, f * 0.99, 0.16, 0.07, { delay: i * 0.055 + Math.random() * 0.02 }); this.#tone(f * 1.52, f * 1.5, 0.1, 0.035, { delay: i * 0.055 }); } }
   paper(): void { this.#burst({ type: "bandpass", from: 2600, to: 4200, q: 0.7, seconds: 0.16, level: 0.07, attack: 0.04 }); }
   tap(): void { this.#tone(420, 260, 0.045, 0.08, { type: "triangle" }); }
@@ -200,32 +212,11 @@ export class GameAudio {
     e.gain.gain.setTargetAtTime((0.07 + this.#rpm * 0.07 + d.throttle * 0.035) * (moto ? 0.85 : 1.15), now, 0.08);
   }
 
-  #pluck(frequency: number, level: number, delay: number, bus: GainNode | null): void {
-    const c = this.#context;
-    if (!c || !bus) return;
-    let buffer = this.#plucks.get(frequency);
-    if (!buffer) {
-      // Karplus-Strong: una cuerda pulsada a partir de ruido que se va suavizando
-      const n = Math.round(c.sampleRate / frequency), length = Math.floor(c.sampleRate * 2.6);
-      buffer = c.createBuffer(1, length, c.sampleRate);
-      const d = buffer.getChannelData(0);
-      let last = 0;
-      for (let i = 0; i < n; i++) { last = last * 0.55 + (Math.random() * 2 - 1) * 0.45; d[i] = last; }
-      for (let i = n; i < length; i++) d[i] = ((d[i - n] ?? 0) * 0.5 + (d[i - n + 1] ?? 0) * 0.5) * 0.9965;
-      for (let i = 0; i < length; i++) d[i] = (d[i] ?? 0) * Math.min(1, (length - i) / 6000);
-      this.#plucks.set(frequency, buffer);
-    }
-    const source = c.createBufferSource(), gain = c.createGain();
-    source.buffer = buffer;
-    gain.gain.value = level;
-    source.connect(gain).connect(bus);
-    source.start(c.currentTime + delay);
-  }
-
   /** Tensión y carrete mientras se pelea con el pez. */
   reel(dt: number, active: boolean, pulling: boolean, tension: number): void {
     const c = this.#context;
     if (!c || !this.#creak) return;
+    this.#fight = active ? tension : null;
     const strain = active ? Math.max(0, tension - 0.5) * 2 : 0;
     this.#creak.gain.gain.setTargetAtTime(strain ** 2 * 0.22, c.currentTime, 0.06);
     this.#creak.oscillator.frequency.setTargetAtTime(48 + tension * 46, c.currentTime, 0.08);
@@ -257,8 +248,8 @@ export class GameAudio {
       if (a.night < 0.5 && a.rain < 0.4) this.#bird();
       else if (a.night > 0.5 && a.nearWater > 0.3) this.#frog();
     }
-    this.#nextNote -= dt;
-    if (this.#nextNote < 0 && this.#volumes.music > 0) this.#phrase();
+    this.#room?.gain.setTargetAtTime(a.place === "sierra" ? 0.3 : 0.06 + 0.2 * Math.max(a.city ?? 0, a.market ?? 0), c.currentTime, 1);
+    if (this.#volumes.music > 0) this.#songs?.update({ place: a.place, hour: a.hour, rain: a.rain }, this.#fight);
   }
 
   #nextCall = 1;
@@ -294,14 +285,5 @@ export class GameAudio {
   #frog(): void {
     const pan = Math.random() * 1.4 - 0.7;
     for (let i = 0; i < 2 + Math.floor(Math.random() * 3); i++) for (let p = 0; p < 5; p++) this.#tone(210, 165, 0.028, 0.06, { type: "sawtooth", delay: i * 0.42 + p * 0.031, pan, bus: this.#ambient });
-  }
-
-  /** Guitarra suelta: un acorde arpegiado, a veces una melodía corta, y mucho silencio. */
-  #phrase(): void {
-    const chord = CHORDS[this.#bar % CHORDS.length] ?? CHORDS[0], beat = 0.44;
-    chord.forEach((n, i) => { this.#pluck((PENTATONIC[n] ?? 220) / (i === 0 ? 2 : 1), 0.4 - i * 0.05, i * beat, this.#music); });
-    if (Math.random() < 0.6) for (let i = 0; i < 3; i++) this.#pluck(PENTATONIC[4 + Math.floor(Math.random() * 6)] ?? 293.66, 0.26, (3 + i * (Math.random() < 0.4 ? 0.5 : 1)) * beat, this.#music);
-    this.#bar++;
-    this.#nextNote = this.#bar % 8 === 0 ? 18 + Math.random() * 20 : 3.4 + Math.random() * 1.3;
   }
 }

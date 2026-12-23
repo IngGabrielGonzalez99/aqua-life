@@ -2,6 +2,7 @@ import { Box3, BoxGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry,
 import type { BufferGeometry } from "three";
 import type { ProductForm } from "@aqua/content";
 import type { VehicleView } from "@aqua/sim";
+import { made } from "../render/finish.ts";
 import { beam, box, cylinder, paint, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
 import { PAL } from "../render/palette.ts";
@@ -9,7 +10,7 @@ import { BED, heavyModel, isTruck } from "./trucks.ts";
 import { aeratorModel, crateGeometry, extrude, feederModel, profile, sackGeometry } from "../world/farm-models.ts";
 
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z), hex = (c: string): Color => new Color(c);
-const RUBBER = hex("#1f1e1d"), STEEL = hex("#9aa4a6"), BLACK = hex("#2b2b2d"), CHROME = hex("#c9ced0");
+const RUBBER = hex("#1f1e1d"), STEEL = made(hex("#9aa4a6"), "metal"), BLACK = hex("#2b2b2d"), CHROME = made(hex("#c9ced0"), "metal");
 const slab = (size: Vec3, at: Vec3, color: Color, rot: Vec3 = [0, 0, 0]): BufferGeometry => paint(new BoxGeometry(...size).rotateX(rot[0]).rotateY(rot[1]).rotateZ(rot[2]).translate(...at), color, 0.04);
 /** Elipsoide facetado para tanques y asientos. */
 const pod = (size: Vec3, at: Vec3, color: Color, detail = 2): BufferGeometry => paint(new IcosahedronGeometry(1, detail).scale(...size).translate(...at), color, 0.05);
@@ -53,7 +54,7 @@ export function carWheel(radius: number): Mesh {
 }
 
 export function bicycleModel(): VehicleModel {
-  const root = new Group(), body = new Group(), paintwork = hex("#2f7a6b"), r = 0.335, half = 0.53, p: BufferGeometry[] = [];
+  const root = new Group(), body = new Group(), paintwork = made(hex("#2f7a6b"), "gloss"), r = 0.335, half = 0.53, p: BufferGeometry[] = [];
   const head = V(0, 0.83, 0.36), crown = V(0, 0.62, 0.42), seatTop = V(0, 0.8, -0.2), bottom = V(0, 0.29, -0.05), axle = V(0, r, -half);
   const tube = (a: Vector3, b: Vector3, k = 0.017, c = paintwork): void => { p.push(beam(a, b, k, k, c, 7)); };
   tube(head, seatTop, 0.016); tube(crown, bottom, 0.02); tube(seatTop, bottom, 0.017); tube(head, crown, 0.021);
@@ -96,7 +97,7 @@ export function bicycleModel(): VehicleModel {
 }
 
 export function motorcycleModel(): VehicleModel {
-  const root = new Group(), body = new Group(), red = hex("#a8322a"), r = 0.31, half = 0.64, p: BufferGeometry[] = [];
+  const root = new Group(), body = new Group(), red = made(hex("#a8322a"), "gloss"), r = 0.31, half = 0.64, p: BufferGeometry[] = [];
   const tube = (a: Vector3, b: Vector3, k = 0.02, c = BLACK): void => { p.push(beam(a, b, k, k, c, 7)); };
   const head = V(0, 0.86, 0.42);
   // Bastidor y motor
@@ -139,7 +140,7 @@ export function motorcycleModel(): VehicleModel {
 }
 
 export function pickupModel(): VehicleModel {
-  const root = new Group(), body = new Group(), blue = hex("#3f6f7c"), cream = hex("#e3d7bb"), half = 0.9, front = 1.5, rear = -1.42, r = 0.38, p: BufferGeometry[] = [];
+  const root = new Group(), body = new Group(), blue = made(hex("#3f6f7c"), "gloss"), cream = made(hex("#e3d7bb"), "gloss"), half = 0.9, front = 1.5, rear = -1.42, r = 0.38, p: BufferGeometry[] = [];
   const turn = (g: BufferGeometry): BufferGeometry => g.rotateY(-Math.PI / 2), arch = 0.47, sill = 0.44;
   // Se arma a lo largo de X y al final se gira para mirar a +Z
   p.push(paint(extrude(profile([[-0.42, 0.44], [-0.42, 1.08], [0.98, 1.1], [1.1, 1.1], [2.22, 1.02], [2.32, 0.9], [2.34, 0.44]], [front], arch, sill), half * 2), blue, 0.04));

@@ -28,6 +28,9 @@ const BASE_DAILY_MORTALITY = 0.0025;
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
+/** Parte del lote que muere en un día sin nada de oxígeno. */
+const SUFFOCATION = 0.9;
+
 /** 1 dentro del rango óptimo y descenso lineal hasta 0 en los límites de supervivencia. */
 export function temperatureFactor(tempC: number, profile: FarmProfile): number {
   const [low, high] = profile.tempC.optimal;
@@ -78,7 +81,9 @@ export function stepCohort(cohort: Cohort, water: WaterState, feedKg: number, pr
 
   const pressure = clamp01(0.5 * (1 - ration) + 0.5 * (1 - tempF) + 0.9 * (1 - o2F) + 0.7 * water.pollution + 0.4 * sickness);
   const stress = clamp01(cohort.stress + (1 - 0.65 ** days) * (pressure - cohort.stress));
-  const mortality = days * (BASE_DAILY_MORTALITY + 0.35 * stress ** 3 * (1.4 - profile.diseaseResistance) + 0.15 * sickness);
+  // Bajo el mínimo de la especie ya no es estrés: se asfixian, y más mientras menos oxígeno queda
+  const choking = clamp01((profile.o2.critical - water.o2) / profile.o2.critical);
+  const mortality = days * (BASE_DAILY_MORTALITY + 0.35 * stress ** 3 * (1.4 - profile.diseaseResistance) + 0.15 * sickness + SUFFOCATION * choking);
   // El ruido decide el redondeo, así un lote pequeño también pierde peces enteros con la frecuencia correcta.
   const deaths = Math.min(cohort.count, Math.floor(cohort.count * mortality + noise));
 
