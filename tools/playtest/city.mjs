@@ -43,7 +43,7 @@ const drive = (points, stop = true, limit = 400) => page.evaluate(([path, brake,
   return { seconds: Math.round(seconds), top: Math.round(top * 3.6), x: +aqua.player.position.x.toFixed(1), z: +aqua.player.position.z.toFixed(1), left: Math.round(Math.hypot(path.at(-1)[0] - aqua.player.position.x, path.at(-1)[1] - aqua.player.position.z)), held: [...held] };
 }, [points, stop, limit]);
 const arrived = (trip, where) => { console.log(where, JSON.stringify(trip)); assert.ok(trip.left < 4, `No llegó: ${where}`); };
-const CRATES = "[{ id: 'crate-9', speciesId: 'tilapia', kg: 110, avgG: 520, freshness: 1, sick: false }]", PICKUP = "s.moneyCents = 500000; s.travel.owned.pickup = { fuelL: 4, condition: 0.8, km: 120, at: null, base: "valley", cargo: { sacks: 0, gear: {}, crates: [], fry: null } }";
+const CRATES = "[{ id: 'crate-9', speciesId: 'tilapia', kg: 110, avgG: 520, freshness: 1, sick: false }]", PICKUP = "s.moneyCents = 500000; s.travel.owned.pickup = { fuelL: 4, condition: 0.8, km: 120, at: null, base: 'valley', cargo: { sacks: 0, gear: {}, crates: [], fry: null } }";
 /** Prepara la partida guardada y la continúa. */
 const edit = async (change) => {
   await page.evaluate((text) => { const save = window.structuredClone(window.aqua.sim.save()); new Function("s", text)(save.state); window.localStorage.setItem("aqua-life/partida/principal", JSON.stringify(save)); window.aqua.sim = null; }, change);

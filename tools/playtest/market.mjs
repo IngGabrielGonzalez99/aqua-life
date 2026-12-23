@@ -32,7 +32,7 @@ const SPOTS = { fish: [692, -21.6, 0], market: [712.2, -17.4, 0], portal: [708, 
 const visit = async (shop, text) => { const [x, z, yaw] = SPOTS[shop]; await place(x, z, yaw); await step(0.6); await page.waitForFunction((t) => document.querySelector(".prompt")?.textContent.includes(t), text, { timeout: 3000 }).catch(() => { throw new Error(`Sin aviso en ${shop}`); }); };
 const parkAt = (x, z) => `s.travel.owned.pickup.at = { x: ${x}, z: ${z}, yaw: 1.57 };`;
 const LOAD = "[{ id: 'a1', speciesId: 'tilapia', kg: 190, avgG: 510, freshness: 0.95, sick: false }, { id: 'a2', speciesId: 'carp', kg: 90, avgG: 1220, freshness: 0.9, sick: false }, { id: 'a3', speciesId: 'catfish', kg: 25, avgG: 420, freshness: 0.9, sick: false }]";
-const PICKUP = `s.moneyCents = 900000; s.ledger.soldKg = 90; s.log = { tilapia: { count: 3, bestKg: 0.6 } }; s.travel.visitedCity = true; s.travel.owned.pickup = { fuelL: 40, condition: 0.9, km: 60, at: null, base: "valley", cargo: { sacks: 0, gear: {}, crates: ${LOAD}, fry: null } };`;
+const PICKUP = `s.moneyCents = 900000; s.ledger.soldKg = 90; s.log = { tilapia: { count: 3, bestKg: 0.6 } }; s.travel.visitedCity = true; s.travel.owned.pickup = { fuelL: 40, condition: 0.9, km: 60, at: null, base: 'valley', cargo: { sacks: 0, gear: {}, crates: ${LOAD}, fry: null } };`;
 const deal = "{ id: 'p90', clientId: 'perla', speciesId: 'tilapia', kg: 45, every: 5, deliveries: 3, minG: 440, minFresh: 0.5, centsPerKg: 5600";
 const earned = async (act) => { const before = (await snapshot()).moneyCents; await act(); await step(0.1); return ((await snapshot()).moneyCents - before) / 100; };
 
