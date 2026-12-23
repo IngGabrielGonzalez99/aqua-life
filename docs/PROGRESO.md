@@ -1,13 +1,34 @@
 # Progreso
 
-## Mejora: inventario y barra rápida (pedida por Gabriel el 2026-12-22, pendiente de validar)
+## Fase 7: pulido profesional (entregada el 2026-12-23, pendiente de validar)
+
+1. **Desarrollado**
+   - **Luz y materiales:** madera con veta, metal y pintura que reflejan el cielo, piedra con poros, suelo con grano fino, sombra de contacto bajo personas y vehículos, luz de rebote en lo que queda en sombra, bruma que se enciende hacia el sol, resplandor en lámparas y destellos, y piso que se moja y se seca con la lluvia.
+   - **Animación:** la caña sale de la espalda y vuelve a ella, el cuerpo se inclina al arrancar, frenar y girar, los comerciantes siguen al jugador con la mirada y asienten, los árboles se mecen, y los pasos levantan polvo o salpican.
+   - **Sonido:** siete piezas musicales según lugar, hora y clima, con guitarra, flauta, marimba y sonaja; tambores durante la pelea con un pez; eco distinto en campo, pueblo y sierra.
+   - **Rendimiento y carga:** pasto y árboles repartidos por zonas, pantalla de carga, preparación de materiales antes de empezar y calidad automática que baja sola hasta que el juego va fluido.
+   - **Guardado:** respaldo cada cuatro minutos y recuperación automática si la última partida se daña. Si la tarjeta gráfica se reinicia o algo falla, el juego guarda y ofrece volver a cargar.
+   - **Controles:** mando de consola y teclas configurables, los dos prometidos en el documento de diseño.
+   - **Economía:** un lote por debajo de su oxígeno mínimo ahora se asfixia. Se avisa en pantalla.
+2. **Operativo:** todo lo anterior. Las partidas de todas las fases se abren.
+3. **Pruebas:** 182 automáticas, 22 recorridos en Chrome (el nuevo juega con un mando simulado), ocho partidas de un jugador al azar que aprieta de todo (`tools/playtest/monkey.mjs`) y medición de la música (`tools/playtest/music.mjs`). Simulación económica antes y después: sin cambios apreciables para quien cuida su granja.
+4. **Errores encontrados y corregidos:** las sombras de la mañana y el atardecer quedaban casi negras; las notas agudas de la guitarra desafinaban; la notificación de asfixia no existía; un error al dibujar dejaba la pantalla congelada sin aviso; el primer trazo de los charcos parecía nieve.
+5. **Pendiente:**
+   - Medir cuadros por segundo en la computadora de Gabriel (Esc, Opciones, Cuadros por segundo). Aquí no hay tarjeta gráfica.
+   - Oír la música: se midió volumen, saturación, escala y silencios, no gusto.
+   - Probar con un mando de verdad.
+   - En el patio de la sierra, con otros camiones estacionados, la vuelta se da en tres tiempos.
+6. **Criterio de aceptación:** «Sin errores graves y dentro del presupuesto de rendimiento». Sin errores en ninguna prueba. Dentro del presupuesto: como máximo 355,000 triángulos visibles (límite 600,000) y 182 llamadas de dibujo (límite 200). Falta confirmar los 60 cuadros por segundo en su equipo.
+7. **Siguiente:** ajustes de esa prueba y, con su visto bueno, Fase 8: guía y pruebas de migración a Unity o Unreal.
+
+## Mejora: inventario y barra rápida (pedida por Gabriel el 2026-12-22; la dio por buena al autorizar la Fase 7)
 
 - **Desarrollado:** barra de cinco espacios (teclas 1 a 5), caña que se guarda y se saca, manos libres, estuche del agua en la mano, cañas que se conservan y mochila en casillas con arrastrar, clic o teclas.
 - **Controles:** I abre la mochila, Tab la libreta y T cambia la velocidad del tiempo.
 - **Pruebas:** `packages/sim/test/inventory.test.ts` y `tools/playtest/inventory.mjs`.
 - **Sigue:** cooperativo para dos, con un jugador de anfitrión. Lo personal ya está separado en el guardado; falta repartir pesca, manos y vehículo por jugador, y la conexión.
 
-## Fase 6: expansión y profundidad (entregada el 2026-12-22, pendiente de validar)
+## Fase 6: expansión y profundidad (entregada el 2026-12-22; Gabriel autorizó seguir esa noche)
 
 1. **Desarrollado:** una segunda granja en la sierra con cuatro canales de agua corriente, arroyo repartido con compuertas, laguna, cabaña, bodega y personal propio; tres especies nuevas (trucha de cría, matalote y trucha dorada); tres camiones (carga, refrigerado y peces vivos); viaje a la capital; filete, ahumado y pez vivo, cada uno con su mercado; sala de fileteado, ahumadero, cuarto frío de la sierra y un estanque grande en el llano; Caja Popular con cuatro niveles de empresa, préstamos, impuestos, concesión de agua y Sello Agua Limpia; Fonda El Encinal; autobús de tres paradas; pestaña Empresa, comparación de vehículos y mapa de la sierra.
 2. **Operativo:** todo lo anterior se compra, se construye, se ve en el mundo y se administra desde la interfaz. Las partidas de las Fases 1 a 5 se abren.

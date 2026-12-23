@@ -1,3 +1,4 @@
+import { device, keyShown, withKeys } from "../player/keys.ts";
 import type { FishingState, GameSnapshot, VehicleView } from "@aqua/sim";
 import { BAR_SLOTS } from "@aqua/sim";
 import { slotFace } from "./bag-panel.ts";
@@ -89,9 +90,9 @@ export class Hud {
     this.#text(this.#pack, "pack", `${usedKg.toFixed(1)} / ${capacityKg} kg`);
     this.#set("packFill", share.toFixed(2), (v) => { this.#packFill.style.transform = `scaleX(${v})`; this.#packBar.classList.toggle("full", share > 0.9); });
     this.#text(this.#goalTitle, "goalTitle", goal.title);
-    this.#text(this.#goalText, "goalText", goal.text);
+    this.#text(this.#goalText, "goalText", withKeys(goal.text));
     this.#set("goalFill", goal.progress === null ? "" : goal.progress.toFixed(2), (v) => { this.#goalBar.hidden = v === ""; this.#goalFill.style.transform = `scaleX(${v || 0})`; });
-    this.#set("hints", JSON.stringify(hints), () => { this.#prompt.replaceChildren(...hints.map((hint) => h("span", {}, hint.key === null ? null : h("kbd", {}, hint.key), hint.text))); });
+    this.#set("hints", JSON.stringify([hints, device]), () => { this.#prompt.replaceChildren(...hints.map((hint) => h("span", {}, hint.key === null ? null : h("kbd", {}, keyShown(hint.key)), hint.text))); });
     this.#charge.hidden = charge === null;
     if (charge !== null) this.#charge.style.setProperty("--k", charge.toFixed(3));
     this.#updateGauge(s.fishing);

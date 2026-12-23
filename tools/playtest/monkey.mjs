@@ -43,7 +43,7 @@ const report = await page.evaluate(async (seedIn) => {
     if (actions % 150 === 0) {
       saves.push({ save: JSON.stringify(aqua.sim.save()), seen: JSON.stringify(aqua.sim.snapshot()) });
     }
-    if (actions % 40 === 0) await new Promise((done) => { setTimeout(done, 0); });
+    if (actions % 40 === 0) await new Promise((done) => { window.setTimeout(done, 0); });
   }
   return { actions, clicks, saves, day: aqua.sim.snapshot().date.day, panels: [...seen], faults };
 }, seed);

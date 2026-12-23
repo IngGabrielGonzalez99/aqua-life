@@ -9,6 +9,8 @@ import { FishingView } from "../fishing/fishing-view.ts";
 import type { FishingWater } from "../fishing/fishing-view.ts";
 import { CameraRig } from "../player/camera-rig.ts";
 import type { Framing } from "../player/camera-rig.ts";
+import { device } from "../player/keys.ts";
+import { PadFocus } from "../ui/pad-focus.ts";
 import { Input } from "../player/input.ts";
 import type { Action } from "../player/input.ts";
 import { Player } from "../player/player.ts";
@@ -91,6 +93,7 @@ export class Game {
   sim: Simulation = createSimulation({ seed: 1 });
   mode: Mode = "title";
   readonly #input: Input;
+  readonly #padFocus: PadFocus;
   readonly #audio = new GameAudio();
   readonly #sky: Sky;
   readonly #water: Water;
@@ -203,6 +206,7 @@ export class Game {
     this.rig = new CameraRig(camera, this.#colliders);
     this.fishing = new FishingView(scene, this.#hero, (x, z) => (inSierra(x, z) ? this.#lagoon : this.#lake), this.#drops, this.#colliders);
     this.#input = new Input(canvas);
+    this.#padFocus = new PadFocus(ui);
     this.#thumbnails = renderThumbnails(renderer);
     this.#host = {
       sim: () => this.sim, thumbnails: this.#thumbnails, settings: () => this.#settings, persistent: this.#storage.persistent,
@@ -410,6 +414,7 @@ export class Game {
     };
     this.#input.onPrimary = (down) => { this.#onPrimary(down); };
     this.#input.onAction = (action) => { this.#onAction(action); };
+    this.#input.onCycle = (step) => { this.#cycleSlot(step); };
     this.#input.onLockLost = () => { if (this.mode === "play") this.#openPanel("menu"); };
     document.addEventListener("visibilitychange", () => { audio.setMuted(document.hidden); if (document.hidden && this.mode !== "title") void this.#save(); });
     window.addEventListener("pagehide", () => { if (this.mode !== "title") void this.#save(); });
@@ -444,6 +449,7 @@ export class Game {
   #applySettings(withQuality = true): void {
     const s = this.#settings;
     if (withQuality) this.stage.setQuality(s.quality === "auto" ? s.autoQuality : s.quality, this.#sky, this.#water, this.#vegetation);
+    device.keys = s.keys;
     this.rig.sensitivity = s.sensitivity;
     this.#audio.setVolumes(s);
     document.documentElement.style.setProperty("--ui", String(s.textSize));
@@ -706,6 +712,25 @@ export class Game {
     }
   }
 
+  /** El mando mueve al personaje, o el foco si hay portada, tarjeta o panel. */
+  #listenPad(dt: number): void {
+    const before = this.mode, { pad } = this.#input;
+    this.#input.driving = this.#riding !== null;
+    this.#input.poll();
+    // El botón que abrió un panel no debe apretar además lo que haya dentro
+    if (!pad.connected || before === "play" || this.mode !== before) return;
+    if (before === "catch") { if (pad.pressed("a")) this.#resolveCatch(true); else if (pad.pressed("b")) this.#resolveCatch(false); return; }
+    if (this.#padFocus.update(dt, pad) || pad.pressed("menu")) this.#onAction("menu");
+  }
+
+  /** LB y RB: el espacio de al lado, sin pasar por la carnada, que va al anzuelo y no a la mano. */
+  #cycleSlot(step: 1 | -1): void {
+    const s = this.sim.snapshot(), { bar, held } = s.gear, isBait = (id: string | null | undefined): boolean => items.find((i) => i.id === id)?.kind === "bait";
+    let slot = held ?? (step > 0 ? -1 : 0);
+    do slot = (slot + step + bar.length) % bar.length; while (isBait(bar[slot]));
+    this.#takeSlot(s, slot);
+  }
+
   /** Tecla de la barra: toma lo de ese espacio, o lo guarda si ya estaba en la mano. La carnada va directo al anzuelo. */
   #takeSlot(s: GameSnapshot, slot: number): void {
     if (this.#riding !== null || this.#toss) return;
@@ -833,6 +858,7 @@ export class Game {
   /** Avanza y prepara un cuadro. `dt` en segundos reales. */
   update(dt: number): void {
     this.#time += dt;
+    this.#listenPad(dt);
     this.#calmAfterCatch = Math.max(0, this.#calmAfterCatch - dt);
     if (this.mode === "play" || this.mode === "catch") {
       if (this.mode === "play" && this.sim.snapshot().fishing.phase === "reeling") this.sim.dispatch("fishing.reel", { pulling: this.#primary });

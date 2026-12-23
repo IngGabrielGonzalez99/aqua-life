@@ -1,14 +1,29 @@
+import { device } from "./keys.ts";
+import { Pad } from "./gamepad.ts";
+import type { PadButton } from "./gamepad.ts";
+
 export type Action = "interact" | "notebook" | "menu" | "cancel" | "bag" | "speed" | `slot${1 | 2 | 3 | 4 | 5}` | "release" | "feed" | "cargo" | "horn";
-const ACTIONS: Readonly<Record<string, Action>> = { KeyE: "interact", KeyI: "bag", Tab: "notebook", Escape: "menu", KeyQ: "cancel", KeyR: "release", KeyF: "feed", KeyC: "cargo", KeyH: "horn", KeyT: "speed", Digit1: "slot1", Digit2: "slot2", Digit3: "slot3", Digit4: "slot4", Digit5: "slot5" };
+const FIXED: Readonly<Record<string, Action>> = { Escape: "menu", Digit1: "slot1", Digit2: "slot2", Digit3: "slot3", Digit4: "slot4", Digit5: "slot5" };
+const REMAPPED = ["interact", "bag", "notebook", "cancel", "release", "feed", "cargo", "horn", "speed"] as const satisfies readonly Action[];
+/** Botones del mando mientras se camina o se maneja. */
+const PAD_ACTIONS = [["a", "interact"], ["b", "cancel"], ["x", "feed"], ["y", "bag"], ["view", "notebook"], ["menu", "menu"], ["up", "speed"], ["down", "cargo"], ["left", "horn"]] as const satisfies readonly (readonly [PadButton, Action])[];
+const PAD_TURN = 1150, PAD_TILT = 620;
 /** Franja del borde que sigue girando la cámara cuando no se puede capturar el ratón. */
 const EDGE = 0.05;
 
-/** Teclado y ratón. Captura el ratón si el navegador lo permite; si no, gira con el movimiento y con los bordes. */
+/** Teclado, ratón y mando. Captura el ratón si el navegador lo permite; si no, gira con el movimiento y con los bordes. */
 export class Input {
   onAction: (action: Action) => void = () => undefined;
   onPrimary: (down: boolean) => void = () => undefined;
   /** El navegador soltó el ratón sin que el juego lo pidiera: el jugador pulsó Esc. */
   onLockLost: () => void = () => undefined;
+  readonly pad = new Pad();
+  /** LB y RB recorren la barra; el juego sabe en qué espacio va. */
+  onCycle: (step: 1 | -1) => void = () => undefined;
+  /** Al manejar, los gatillos aceleran y frenan en vez de lanzar la línea. */
+  driving = false;
+  #padPrimary = false;
+  #padRun = false;
   readonly #keys = new Set<string>();
   readonly #canvas: HTMLCanvasElement;
   #playing = false;
@@ -23,10 +38,12 @@ export class Input {
     this.#canvas = canvas;
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const action = ACTIONS[e.code];
+      device.pad = false;
+      const action = FIXED[e.code] ?? REMAPPED.find((a) => device.keys[a] === e.code);
       // Al soltar el ratón con Esc algunos navegadores también envían la tecla: contaría dos veces
       if (action === "menu" && performance.now() - this.#lockLostAt < 300) return;
       if (action !== undefined && !e.repeat) {
+        // Con un panel abierto, Tab recorre sus controles
         if (e.code === "Tab" && !this.#playing) return;
         if (e.code === "Tab") e.preventDefault();
         this.onAction(action);
@@ -40,6 +57,7 @@ export class Input {
     window.addEventListener("blur", () => { this.#release(); });
     canvas.addEventListener("pointerdown", (e) => {
       if (!this.#playing || e.button !== 0) return;
+      device.pad = false;
       if (document.pointerLockElement !== canvas) this.#capture();
       this.#setPrimary(true);
     });
@@ -79,19 +97,34 @@ export class Input {
     else { this.#release(); if (document.pointerLockElement !== null) document.exitPointerLock(); }
   }
 
-  get handbrake(): boolean { return this.#primary; }
-  get running(): boolean { return this.#keys.has("ShiftLeft") || this.#keys.has("ShiftRight"); }
+  /** Lee el mando. Se llama una vez por cuadro, antes de usar lo demás. */
+  poll(): void {
+    if (typeof navigator.getGamepads !== "function") return;
+    const { pad } = this;
+    if (pad.poll(navigator.getGamepads())) device.pad = true;
+    if (!pad.connected && !this.#padPrimary) return;
+    const pull = this.#playing && !this.driving && pad.held("rt");
+    if (pull !== this.#padPrimary) { this.#padPrimary = pull; this.#setPrimary(pull); }
+    if (!this.#playing) return;
+    if (pad.pressed("l3")) this.#padRun = !this.#padRun;
+    if (pad.move.x === 0 && pad.move.y === 0) this.#padRun = false;
+    for (const [button, action] of PAD_ACTIONS) if (pad.pressed(button) && !(this.driving && button === "b")) this.onAction(action);
+    if (pad.pressed("rb")) this.onCycle(1); else if (pad.pressed("lb")) this.onCycle(-1);
+  }
+
+  get handbrake(): boolean { return this.#primary || (this.driving && this.pad.held("b")); }
+  get running(): boolean { return this.#keys.has(device.keys.run) || (device.keys.run === "ShiftLeft" && this.#keys.has("ShiftRight")) || this.#padRun; }
 
   /** Adelante y derecha, de -1 a 1. */
   move(): { forward: number; right: number } {
-    const on = (code: string): number => (this.#keys.has(code) ? 1 : 0);
-    return { forward: on("KeyW") - on("KeyS"), right: on("KeyD") - on("KeyA") };
+    const on = (code: string): number => (this.#keys.has(code) ? 1 : 0), { keys } = device, { pad } = this, clamp = (v: number): number => Math.max(-1, Math.min(1, v));
+    return { forward: clamp(on(keys.forward) - on(keys.back) + (this.driving ? pad.throttle - pad.brake : -pad.move.y)), right: clamp(on(keys.right) - on(keys.left) + pad.move.x) };
   }
 
   /** Giro acumulado desde la última lectura, en píxeles. */
   takeLook(dt: number): { x: number; y: number; wheel: number } {
     const arrows = (a: string, b: string): number => (this.#keys.has(b) ? 1 : 0) - (this.#keys.has(a) ? 1 : 0);
-    const look = { x: this.#lookX + (this.#edge + arrows("ArrowLeft", "ArrowRight")) * 700 * dt, y: this.#lookY + arrows("ArrowUp", "ArrowDown") * 450 * dt, wheel: this.#wheel };
+    const look = { x: this.#lookX + (this.#edge + arrows("ArrowLeft", "ArrowRight")) * 700 * dt + this.pad.look.x * PAD_TURN * dt, y: this.#lookY + arrows("ArrowUp", "ArrowDown") * 450 * dt + this.pad.look.y * PAD_TILT * dt, wheel: this.#wheel };
     this.#lookX = this.#lookY = this.#wheel = 0;
     return look;
   }

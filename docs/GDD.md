@@ -23,7 +23,7 @@ El jugador debe sentir que **cada peso que tiene lo ganó y cada estanque que ve
 | Ambientación | Valle rural ficticio de inspiración latinoamericana, con lago, pueblo y ciudad a 9 km |
 | Cámara | Tercera persona a pie y al volante; vista elevada para planear la granja |
 | Público | Jugadores de simuladores de granja y gestión que buscan sistemas creíbles |
-| Plataforma | Navegador de escritorio con teclado y ratón; mando a partir de la Fase 7 |
+| Plataforma | Navegador de escritorio con teclado y ratón, o con mando |
 | Duración objetivo | Unas 35 a 50 horas hasta abrir la segunda región |
 | Moneda | Peso ficticio ($) |
 
@@ -113,6 +113,7 @@ Un lote pasa por alevín, juvenil, engorde y talla comercial. Cada etapa tiene s
 - **Crecimiento.** Depende del peso actual, la ración, la temperatura, el oxígeno y la limpieza. Nunca salta de etapa.
 - **Falta de alimento.** Con menos de un cuarto de la ración ideal, los peces adelgazan. El estrés se acumula y dispara la mortalidad.
 - **Exceso de alimento.** El sobrante no engorda. Se pudre, ensucia el agua y baja el oxígeno.
+- **Asfixia.** Por debajo del oxígeno mínimo de la especie empieza a morir el mismo día, más rápido mientras menos oxígeno queda.
 - **Densidad.** Más peces consumen más oxígeno. El calor empeora el problema porque el agua caliente retiene menos.
 - **Enfermedades.** Aparecen con estrés prolongado y se contagian dentro del estanque. Se tratan, se aíslan o se cosecha antes.
 

@@ -151,6 +151,9 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 1.1
 input[type="range"]::-moz-range-thumb { width: 1.1rem; height: 1.35rem; background: var(--clay); border: 1.5px solid var(--clay-deep); border-radius: 3px; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1.2rem; align-items: center; }
 .keys kbd { background: #fff6dd; }
+.keys .set { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; max-width: 13rem; }
+.keys button.bind { min-width: 2rem; padding: .12rem .5rem .18rem; font-size: 1rem; background: #fff6dd; }
+.keys button.bind[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: #f4ecd4; }
 .columns { display: grid; grid-template-columns: 1.35fr 1fr; gap: 2.4rem; }
 @media (max-width: 60rem) { .columns { grid-template-columns: 1fr; } .goal { max-width: 14rem; } .catch { right: 1rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; } }

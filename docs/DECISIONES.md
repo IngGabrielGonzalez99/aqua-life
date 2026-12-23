@@ -73,3 +73,14 @@ Formato: decisión, motivo, consecuencia. Fecha de todas las siguientes: 2026-12
 66. **La carnada va al anzuelo, no a la mano.** Su tecla la pone o la quita sin guardar la caña.
 67. **La velocidad del tiempo pasa a la tecla T.** Los números quedaron para la barra.
 68. **Lo personal va junto en `bag`.** Pescado, cañas, carnada, barra y mochila salieron del estado general para que en cooperativo cada quien tenga lo suyo. Guardado versión 7; las versiones 1 a 6 se abren.
+
+## Fase 7: pulido
+
+69. **El acabado viaja en el alfa del color de vértice.** Madera, metal, piedra, hoja y pintura comparten un solo material y una textura de ruido de 256 × 256. No hay más llamadas de dibujo ni mapas que descargar. `finish.ts` lo decide por el color y `surface.ts` lo dibuja.
+70. **Un solo camino de imagen.** Todas las calidades dibujan en alta gama de luz y pasan por el mismo revelado, para que la escena no cambie de color al bajar la calidad. La ligera solo pierde el resplandor y parte del suavizado.
+71. **Zonas grandes para árboles (58 m) y pasto (26 m).** Con zonas pequeñas había menos triángulos pero más de 200 llamadas; este tamaño cumple los dos límites.
+72. **Calidad automática de fábrica.** Primero baja la resolución y, si no alcanza, el nivel. Recuerda el resultado. Quien elige un nivel a mano lo conserva.
+73. **Música compuesta en el momento.** Cada pieza define acordes, compás y ritmos; la melodía sale de una frase que se repite para que se recuerde. Entre piezas hay silencio a propósito.
+74. **El respaldo va cuatro minutos atrás.** Si se renovara en cada guardado, un daño llegaría a los dos. Sin espacio, el respaldo se sacrifica antes que la partida.
+75. **Al cambiar una tecla ocupada, las dos acciones se intercambian.** Así ninguna se queda sin tecla. Esc, Espacio, números y flechas son fijos.
+76. **Asfixia aparte del estrés.** Por debajo del mínimo de la especie muere hasta 90 % del lote al día, según lo que falte. Entre el mínimo y lo cómodo todo sigue igual.

@@ -4,6 +4,8 @@ import type { SaveFile } from "@aqua/sim";
 import { DEFAULTS, parseSettings } from "../src/app/settings.ts";
 import { BrowserStorage } from "../src/app/storage.ts";
 import { motif, note, songFor, SONGS } from "../src/audio/music.ts";
+import { nearest, stick } from "../src/player/gamepad.ts";
+import { assignable, DEFAULT_KEYS, device, KEY_NAMES, keyShown, rebind, withKeys } from "../src/player/keys.ts";
 import { finishOf } from "../src/render/finish.ts";
 import { PAL } from "../src/render/palette.ts";
 import { currentGoal } from "../src/ui/goals.ts";
@@ -94,6 +96,39 @@ describe("música", () => {
       }
       expect(Math.max(...song.picking, ...song.bass)).toBeLessThan(song.steps);
     }
+  });
+});
+
+describe("controles", () => {
+  it("al cambiar una tecla ocupada se intercambian, y ninguna acción se queda sin tecla", () => {
+    const keys = rebind(DEFAULT_KEYS, "feed", "KeyE");
+    expect([keys.feed, keys.interact]).toEqual(["KeyE", "KeyF"]);
+    expect(new Set(Object.values(keys)).size).toBe(KEY_NAMES.length);
+    expect(["KeyG", "ShiftLeft", "Tab", "Escape", "Digit1", "Space", "ArrowUp", "Enter"].map(assignable)).toEqual([true, true, true, false, false, false, false, false]);
+  });
+
+  it("descarta mapas guardados con teclas repetidas, ausentes o fijas", () => {
+    const good = rebind(DEFAULT_KEYS, "horn", "KeyG");
+    expect(parseSettings(JSON.stringify({ keys: good })).keys).toEqual(good);
+    for (const bad of [{ ...good, bag: "KeyG" }, { ...good, bag: "Escape" }, { horn: "KeyG" }, 4, null]) expect(parseSettings(JSON.stringify({ keys: bad })).keys).toEqual(DEFAULT_KEYS);
+  });
+
+  it("los avisos nombran la tecla que el jugador eligió, o el botón del mando", () => {
+    device.keys = rebind(DEFAULT_KEYS, "feed", "KeyG");
+    expect([keyShown("F"), keyShown("W A S D"), withKeys("Acércate y presiona F.")]).toEqual(["G", "W A S D", "Acércate y presiona G."]);
+    device.pad = true;
+    expect([keyShown("F"), keyShown("Clic"), keyShown("E"), withKeys("presiona C para descargar")]).toEqual(["X", "RT", "A", "presiona Cruceta ↓ para descargar"]);
+    Object.assign(device, { keys: DEFAULT_KEYS, pad: false });
+  });
+
+  it("la palanca ignora su holgura y llega a fondo, y el foco va al control más cercano en esa dirección", () => {
+    expect(stick(0.1, 0.1)).toEqual({ x: 0, y: 0 });
+    expect(stick(1, 0).x).toBeCloseTo(1);
+    expect(stick(0.5, 0).x).toBeLessThan(0.5);
+    const at = (left: number, top: number): { getBoundingClientRect(): DOMRect } => ({ getBoundingClientRect: () => ({ left, top, width: 10, height: 10 }) as DOMRect }), [from, right, below, far] = [at(0, 0), at(30, 2), at(3, 30), at(60, 0)] as const;
+    expect(nearest(from.getBoundingClientRect(), [far, below, right], 1, 0)).toBe(right);
+    expect(nearest(from.getBoundingClientRect(), [far, below, right], 0, 1)).toBe(below);
+    expect(nearest(from.getBoundingClientRect(), [far, below, right], -1, 0)).toBeNull();
   });
 });
 

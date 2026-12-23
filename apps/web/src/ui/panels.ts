@@ -3,6 +3,8 @@ import type { ItemDef, RegionId } from "@aqua/content";
 import { eventOn } from "@aqua/sim";
 import type { CandidateView, CommandError, GameSnapshot, Place, SaleShares, Simulation, VehicleView } from "@aqua/sim";
 import { DEFAULTS } from "../app/settings.ts";
+import { assignable, keyLabel, keyShown, rebind } from "../player/keys.ts";
+import type { KeyName } from "../player/keys.ts";
 import type { Settings } from "../app/settings.ts";
 import { h, money, weight } from "./dom.ts";
 import { BagPanel, freshnessWord } from "./bag-panel.ts";
@@ -19,6 +21,18 @@ const WATERS = [["valley", "Lago del valle"], ["highlands", "Laguna de la sierra
 const SEASONS = { spring: "Primavera", summer: "Verano", autumn: "Otoño", winter: "Invierno" } as const;
 const hourRange = ([a, b]: readonly [number, number]): string => `de ${a}:00 a ${b}:00`;
 const ERRORS: Readonly<Partial<Record<CommandError, string>>> = { closed: "A esta hora está cerrado.", not_enough_money: "Todavía no te alcanza.", already_owned: "Ya tienes una igual o mejor.", not_enough_space: "No hay espacio para tanto.", hands_full: "Tienes las manos ocupadas.", too_soon: "Hay que esperar un poco más.", no_vehicle: "Pesa demasiado para llevarlo a pie: acerca un vehículo.", vehicle_out: "Lo trae tu chofer: espera a que vuelva.", no_fuel: "No tiene combustible.", nothing_to_do: "No hay nada que hacer ahí.", too_little: "No alcanza para lo que pide.", too_many: "Ya llegaste al límite de tu nivel de empresa.", sick: "No acepta pescado enfermo.", not_fresh: "Lo quiere más fresco.", too_small: "Lo quiere más grande.", wrong_form: "No compra esa presentación.", no_papers: "Primero hay que subir de nivel la empresa.", not_available_here: "Aquí no se puede.", no_credit: "La cooperativa ya no te fía hasta la próxima cosecha." };
+
+/** Cada renglón: acciones que se pueden cambiar, o teclas fijas, y lo que hacen. */
+const CONTROLS: readonly (readonly [readonly string[], string])[] = [
+  [["forward", "left", "back", "right"], "Caminar. Al manejar: acelerar, girar, frenar y dar reversa"], [["run"], "Correr"], [["Ratón", "Flechas"], "Mirar"], [["Rueda"], "Acercar o alejar la cámara"],
+  [["Clic", "Espacio"], "Mantén para apuntar y suelta para lanzar. Al picar, clava y recoge. Al manejar, freno de mano"], [["interact"], "Hablar, entrar, revisar un estanque, guardar el pez, subir o bajar de un vehículo"],
+  [["feed"], "Dar de comer, tomar el autobús al segundo destino, cargar gasolina o salir a la capital"], [["cancel"], "Recoger la línea, o dejar lo que cargas"], [["release"], "Soltar el pez"], [["1 a 5"], "Barra rápida: sacar la caña u otra cosa. La misma tecla la guarda"],
+  [["bag"], "Mochila"], [["notebook"], "Libreta"], [["cargo"], "Ver y mover la carga del vehículo"], [["horn"], "Claxon o timbre"], [["speed"], "Velocidad del tiempo: normal, ×3 y ×6"], [["Esc"], "Menú"],
+];
+const PAD_CONTROLS = [
+  ["Palanca izquierda", "Caminar. Al manejar, girar. Púlsala para correr"], ["Palanca derecha", "Mirar"], ["RT", "Lanzar, clavar y recoger. Al manejar, acelerar"], ["LT", "Al manejar, frenar y dar reversa"], ["A", "Hablar, entrar, guardar el pez, elegir"], ["B", "Recoger la línea, soltar el pez, cerrar. Al manejar, freno de mano"],
+  ["X", "Dar de comer y segundo destino"], ["Y", "Mochila"], ["LB y RB", "Barra rápida. En un panel, cambiar de pestaña"], ["Cruceta", "Arriba, velocidad del tiempo. Abajo, carga. Izquierda, claxon"], ["Vista y Menú", "Libreta y pausa"],
+] as const;
 
 export interface PanelHost {
   readonly sim: () => Simulation;
@@ -112,7 +126,10 @@ export class Panels {
   /** Tecla de la barra con la mochila abierta. */
   slotKey(slot: number): void { if (this.open === "notebook" && this.#bookTab === "pack") this.#bag.assign(this.#host.sim().snapshot(), slot); }
 
-  hide(): void { this.open = null; this.root.replaceChildren(); }
+  hide(): void { this.#stopListening(); this.open = null; this.root.replaceChildren(); }
+
+  #listening: KeyName | null = null;
+  #stopListening: () => void = () => undefined;
 
   #draw(first = false): void {
     if (this.open === null) return;
@@ -226,7 +243,11 @@ export class Panels {
       h("span", {}, "Calidad gráfica"), h("div", { class: "choice" }, ...([["auto", "Automática"], ["low", "Ligera"], ["medium", "Media"], ["high", "Alta"]] as const).map(([id, label]) => h("button", { "aria-pressed": String(settings.quality === id), "data-focus": `q-${id}`, onclick: () => { this.#host.sound("tap"); this.#host.changeSettings(id === "auto" ? { quality: id, autoQuality: "high" } : { quality: id }); this.#draw(); } }, label))),
       h("span", {}, "Cuadros por segundo"), h("div", { class: "choice" }, ...([[false, "Ocultar"], [true, "Mostrar"]] as const).map(([on, label]) => h("button", { "aria-pressed": String(settings.showFps === on), "data-focus": `fps-${String(on)}`, onclick: () => { this.#host.sound("tap"); this.#host.changeSettings({ showFps: on }); this.#draw(); } }, label)))),
       h("p", { style: "margin-top:1rem" }, h("button", { class: "plain", onclick: () => { this.#host.changeSettings(DEFAULTS); this.#draw(); } }, "Restablecer opciones"))];
-    const controls = (): HTMLElement[] => [h("div", { class: "keys" }, ...([["W A S D", "Caminar"], ["Mayús", "Correr"], ["Ratón", "Mirar. También con las flechas"], ["Rueda", "Acercar o alejar la cámara"], ["Clic o espacio", "Mantén para apuntar y suelta para lanzar. Al picar, clava y recoge"], ["Q", "Recoger la línea, o dejar lo que cargas"], ["E", "Hablar, entrar, revisar un estanque, guardar el pez"], ["F", "Dar la ración recomendada junto a un estanque, o tomar el autobús al segundo destino"], ["F al manejar", "Cargar gasolina, o salir a la capital desde el letrero"], ["E en un vehículo", "Subir o bajar"], ["W A S D al manejar", "Acelerar, girar, frenar y dar reversa"], ["Espacio al manejar", "Freno de mano"], ["C", "Ver y mover la carga del vehículo"], ["H", "Claxon o timbre"], ["1 a 5", "Barra rápida: sacar la caña u otra cosa. La misma tecla la guarda"], ["I", "Mochila"], ["Tab", "Libreta"], ["T", "Velocidad del tiempo: normal, ×3 y ×6"], ["Esc", "Menú"]] as const).flatMap(([k, text]) => [h("span", {}, h("kbd", {}, k)), h("span", {}, text)]))];
+    const { keys } = settings, set = (name: KeyName): HTMLElement => h("button", { class: "bind", "data-focus": `key-${name}`, "aria-pressed": String(this.#listening === name), onclick: () => { this.#listen(name); } }, this.#listening === name ? "Presiona una tecla" : keyLabel(keys[name]));
+    const controls = (): HTMLElement[] => [h("p", { class: "soft" }, "Haz clic en una tecla para cambiarla."),
+      h("div", { class: "keys" }, ...CONTROLS.flatMap(([names, text]) => [h("span", { class: "set" }, ...names.map((k) => (k in keys ? set(k as KeyName) : h("kbd", {}, k)))), h("span", {}, text)])),
+      h("h3", { class: "section" }, "Con mando"), h("p", { class: "soft" }, "Conéctalo y aprieta cualquier botón: el juego lo reconoce solo."),
+      h("div", { class: "keys" }, ...PAD_CONTROLS.flatMap(([k, text]) => [h("span", {}, h("kbd", {}, k)), h("span", {}, text)]))];
     return h("section", { class: "panel paper", "aria-label": "Menú" },
       h("header", {}, h("h2", {}, "En pausa"), this.#tabs([["options", "Opciones"], ["controls", "Controles"]], this.#menuTab, (tab) => { this.#menuTab = tab; })),
       h("div", { class: "body" }, ...(this.#menuTab === "options" ? options() : controls())),
@@ -236,12 +257,30 @@ export class Panels {
         h("button", { class: "main", "data-focus": "close", onclick: () => { this.#host.close(); } }, "Seguir jugando"))));
   }
 
+  /** Espera la siguiente tecla y la asigna. Escucha antes que nadie para que no abra ni cierre nada. */
+  #listen(name: KeyName): void {
+    this.#stopListening();
+    this.#host.sound("tap");
+    const hear = (e: KeyboardEvent): void => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.#stopListening();
+      if (assignable(e.code)) { this.#message = ""; this.#host.changeSettings({ keys: rebind(this.#host.settings().keys, name, e.code) }); }
+      else this.#message = e.code === "Escape" ? "" : "Esa tecla ya tiene un uso fijo. Prueba con una letra.";
+      this.#draw();
+    };
+    window.addEventListener("keydown", hear, { capture: true });
+    this.#listening = name;
+    this.#stopListening = () => { window.removeEventListener("keydown", hear, { capture: true }); this.#listening = null; this.#stopListening = () => undefined; };
+    this.#draw();
+  }
+
   /** Tarjeta del pez recién sacado. */
   static catchCard(host: PanelHost, fish: { speciesId: string; weightKg: number; fits: boolean; isNew: boolean; isRecord: boolean }): HTMLElement {
     return h("section", { class: "catch paper", "aria-label": "Captura" },
       fish.isNew ? h("div", { class: "stamp" }, "Especie nueva") : fish.isRecord ? h("div", { class: "stamp" }, "Tu récord") : null,
       h("h2", {}, NAMES.get(fish.speciesId) ?? fish.speciesId), h("p", { class: "big num" }, weight(fish.weightKg)),
       h("p", {}, fish.fits ? "Llévalo al puesto mientras esté fresco, o devuélvelo al agua." : "No cabe en la mochila. Vende algo antes de llenarla."),
-      h("div", { class: "choices" }, h("button", { class: "main", disabled: !fish.fits, onclick: () => { host.resolveCatch(true); } }, "Guardar", h("kbd", {}, "E")), h("button", { onclick: () => { host.resolveCatch(false); } }, "Soltar", h("kbd", {}, "R"))));
+      h("div", { class: "choices" }, h("button", { class: "main", disabled: !fish.fits, onclick: () => { host.resolveCatch(true); } }, "Guardar", h("kbd", {}, keyShown("E"))), h("button", { onclick: () => { host.resolveCatch(false); } }, "Soltar", h("kbd", {}, keyShown("R")))));
   }
 }
