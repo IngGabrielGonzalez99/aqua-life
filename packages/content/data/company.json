@@ -1,0 +1,10 @@
+{
+  "levels": [
+    { "id": "grower", "name": "Productor", "text": "Vendes por tu cuenta, sin papeles.", "price": 0, "needs": {}, "staff": 6, "contracts": 4, "loan": 0, "tax": 0 },
+    { "id": "registered", "name": "Granja registrada", "text": "Con registro la caja popular te presta y puedes construir en el llano.", "price": 1800, "needs": { "soldKg": 400 }, "staff": 7, "contracts": 5, "loan": 15000, "tax": 0 },
+    { "id": "company", "name": "Empresa acuícola", "text": "Facturas: te compran en la capital y puedes pedir la concesión de agua en la sierra.", "price": 4500, "needs": { "soldKg": 2000, "delivered": 6, "staff": 2 }, "staff": 10, "contracts": 6, "loan": 40000, "tax": 0.12 },
+    { "id": "group", "name": "Grupo Aqua Life", "text": "Dos regiones y nombre propio. Los hoteles de la capital ya te llaman a ti.", "price": 18000, "needs": { "soldKg": 8000, "delivered": 18, "highlandPonds": 2 }, "staff": 14, "contracts": 8, "loan": 90000, "tax": 0.16 }
+  ],
+  "loan": { "amounts": [5000, 15000, 40000, 90000], "interest": 0.09, "days": 24, "lateFee": 0.02, "badAfter": 5 },
+  "seal": { "price": 4500, "minLevel": 2, "bonus": 0.08, "auditEvery": [9, 14], "maxPollution": 0.42, "maxCrowding": 1.12, "strikes": 2, "buyers": ["ciudad", "central", "portal", "capital"] }
+}

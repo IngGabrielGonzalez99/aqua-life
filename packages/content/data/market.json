@@ -1,10 +1,17 @@
 {
   "buyers": [
-    { "id": "granja", "name": "Don Chuy", "channel": "wholesale", "factor": 0.88, "depth": 0.8, "hours": [8, 18], "minKg": 0, "minFresh": 0, "minSize": 0, "takesSick": true },
-    { "id": "ciudad", "name": "Pescadería La Perla", "channel": "wholesale", "factor": 1, "depth": 1, "hours": [8, 19], "minKg": 0, "minFresh": 0, "minSize": 0, "takesSick": true },
-    { "id": "central", "name": "Central de Abastos", "channel": "wholesale", "factor": 0.96, "depth": 4, "hours": [6, 14], "minKg": 80, "minFresh": 0.3, "minSize": 0, "takesSick": false },
-    { "id": "portal", "name": "Restaurante El Portal", "channel": "wholesale", "factor": 1.32, "depth": 0.22, "hours": [11, 21], "minKg": 0, "minFresh": 0.7, "minSize": 0.95, "takesSick": false }
+    { "id": "granja", "name": "Don Chuy", "channel": "wholesale", "factor": 0.88, "depth": 0.8, "hours": [8, 18], "minKg": 0, "minFresh": 0, "minSize": 0, "takesSick": true, "accepts": ["whole"] },
+    { "id": "ciudad", "name": "Pescadería La Perla", "channel": "wholesale", "factor": 1, "depth": 1, "hours": [8, 19], "minKg": 0, "minFresh": 0, "minSize": 0, "takesSick": true, "accepts": ["whole", "fillet", "smoked"] },
+    { "id": "central", "name": "Central de Abastos", "channel": "wholesale", "factor": 0.96, "depth": 4, "hours": [6, 14], "minKg": 80, "minFresh": 0.3, "minSize": 0, "takesSick": false, "accepts": ["whole"] },
+    { "id": "portal", "name": "Restaurante El Portal", "channel": "wholesale", "factor": 1.32, "depth": 0.22, "hours": [11, 21], "minKg": 0, "minFresh": 0.7, "minSize": 0.95, "takesSick": false, "accepts": ["whole", "fillet", "smoked", "live"] },
+    { "id": "fonda", "name": "Fonda El Encinal", "channel": "wholesale", "factor": 1.12, "depth": 0.3, "hours": [9, 19], "minKg": 0, "minFresh": 0.6, "minSize": 0.8, "takesSick": false, "accepts": ["whole", "smoked"] },
+    { "id": "capital", "name": "Mercado de la capital", "channel": "wholesale", "factor": 1.3, "depth": 8, "hours": [0, 24], "minKg": 60, "minFresh": 0.5, "minSize": 0.9, "takesSick": false, "accepts": ["whole", "fillet", "smoked", "live"] }
   ],
+  "forms": {
+    "fillet": { "name": "filete", "yield": 0.45, "value": 2.85, "demand": 0.6, "keep": 2.5 },
+    "smoked": { "name": "ahumado", "yield": 0.62, "value": 2.35, "demand": 0.45, "keep": 9 },
+    "live": { "name": "vivo", "yield": 1, "value": 1.32, "demand": 0.7, "keep": 1 }
+  },
   "trend": { "pull": 0.2, "noise": 0.12, "historyDays": 14 },
   "stall": {
     "rentPerDay": 45, "commission": 0.12, "hours": [7, 15], "capacityKg": 150, "demandShare": 0.5, "iceFactor": 1.6,
@@ -14,11 +21,15 @@
   "clients": [
     { "id": "portal", "name": "Restaurante El Portal", "at": "portal", "species": ["tilapia", "catfish", "carp"], "kg": [12, 24], "every": [3, 4], "deliveries": [3, 4], "factor": [1.26, 1.4], "minFresh": 0.7, "minSize": 1, "afterDeliveries": 0 },
     { "id": "perla", "name": "Pescadería La Perla", "at": "ciudad", "species": ["tilapia", "catfish", "carp"], "kg": [30, 65], "every": [5, 6], "deliveries": [3, 4], "factor": [1.12, 1.2], "minFresh": 0.5, "minSize": 0.9, "afterDeliveries": 0 },
-    { "id": "super", "name": "Súper del Valle", "at": "central", "species": ["tilapia", "catfish", "carp"], "kg": [130, 230], "every": [7, 9], "deliveries": [3, 3], "factor": [1.08, 1.16], "minFresh": 0.5, "minSize": 0.9, "afterDeliveries": 4 }
+    { "id": "super", "name": "Súper del Valle", "at": "central", "species": ["tilapia", "catfish", "carp"], "kg": [130, 230], "every": [7, 9], "deliveries": [3, 3], "factor": [1.08, 1.16], "minFresh": 0.5, "minSize": 0.9, "afterDeliveries": 4 },
+    { "id": "encinal", "name": "Fonda El Encinal", "at": "fonda", "species": ["trout", "trout:smoked"], "kg": [14, 26], "every": [4, 5], "deliveries": [3, 4], "factor": [1.18, 1.3], "minFresh": 0.6, "minSize": 0.9, "afterDeliveries": 0, "minLevel": 2, "region": "highlands" },
+    { "id": "comedores", "name": "Comedores del Centro", "at": "capital", "species": ["tilapia:fillet", "catfish:fillet", "tilapia"], "kg": [110, 200], "every": [8, 10], "deliveries": [3, 4], "factor": [1.3, 1.42], "minFresh": 0.5, "minSize": 0.9, "afterDeliveries": 6, "minLevel": 2 },
+    { "id": "hotel", "name": "Hotel Real", "at": "capital", "species": ["trout:live", "trout:smoked", "trout"], "kg": [60, 120], "every": [8, 10], "deliveries": [3, 4], "factor": [1.36, 1.5], "minFresh": 0.6, "minSize": 0.95, "afterDeliveries": 10, "minLevel": 3, "region": "highlands", "seal": true }
   ],
   "rivals": [
     { "id": "sauces", "name": "Granja Los Sauces", "species": ["tilapia", "catfish"], "every": [10, 15], "kg": [170, 320] },
-    { "id": "esperanza", "name": "Cooperativa La Esperanza", "species": ["carp", "tilapia"], "every": [11, 16], "kg": [150, 280] }
+    { "id": "esperanza", "name": "Cooperativa La Esperanza", "species": ["carp", "tilapia"], "every": [11, 16], "kg": [150, 280] },
+    { "id": "cumbre", "name": "Truchas La Cumbre", "species": ["trout"], "every": [9, 13], "kg": [90, 170], "minLevel": 2 }
   ],
   "rivalry": { "noticeDays": 3, "cityShare": 0.65, "stallDemand": 0.65, "stallDays": 3 },
   "events": [
@@ -37,6 +48,9 @@
   },
   "upgrades": [
     { "id": "silo", "name": "Silo de alimento", "description": "Guarda 900 kg más de alimento, seco y sin ratones.", "price": 1900, "buildHours": 8, "feedKg": 900, "crateKg": 0, "keep": 1, "powerPerDay": 0 },
-    { "id": "coldroom", "name": "Cuarto frío", "description": "Conserva 400 kg de cosecha doce veces más tiempo que el hielo. Con él eliges el día de vender.", "price": 5200, "buildHours": 12, "feedKg": 0, "crateKg": 400, "keep": 12, "powerPerDay": 22 }
+    { "id": "coldroom", "name": "Cuarto frío", "description": "Conserva 400 kg de cosecha doce veces más tiempo que el hielo. Con él eliges el día de vender.", "price": 5200, "buildHours": 12, "feedKg": 0, "crateKg": 400, "keep": 12, "powerPerDay": 22 },
+    { "id": "plant", "name": "Sala de fileteado", "description": "Convierte la cosecha en filete, que se paga mejor y se vende aparte.", "price": 11000, "buildHours": 30, "feedKg": 0, "crateKg": 0, "keep": 1, "powerPerDay": 38, "minLevel": 1, "process": { "form": "fillet", "species": ["tilapia", "catfish", "carp"], "maxKg": 180, "hours": 3, "hoursPerKg": 0.035, "costPerKg": 4 } },
+    { "id": "smokehouse", "name": "Ahumadero", "description": "Trucha ahumada con leña de encino. Dura semanas y se paga como ninguna.", "price": 9000, "buildHours": 24, "feedKg": 0, "crateKg": 0, "keep": 1, "powerPerDay": 12, "minLevel": 2, "region": "highlands", "process": { "form": "smoked", "species": ["trout"], "maxKg": 70, "hours": 9, "hoursPerKg": 0.06, "costPerKg": 7 } },
+    { "id": "sierra_cold", "name": "Cuarto frío de la sierra", "description": "Guarda 300 kg de trucha en frío hasta juntar un viaje.", "price": 4800, "buildHours": 14, "feedKg": 0, "crateKg": 300, "keep": 12, "powerPerDay": 20, "minLevel": 2, "region": "highlands" }
   ]
 }

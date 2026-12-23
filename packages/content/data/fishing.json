@@ -5,7 +5,10 @@
     "carp": { "weight": 13, "depthM": [1.0, 2.8], "hours": [5, 21], "rain": 1.3, "strength": 0.68, "windowSeconds": 1.1 },
     "catfish": { "weight": 12, "depthM": [1.3, 3.0], "hours": [18, 7], "rain": 1.8, "strength": 0.72, "windowSeconds": 1.0 },
     "bass": { "weight": 7, "depthM": [0.6, 2.6], "hours": [5, 10], "rain": 1.2, "strength": 0.8, "windowSeconds": 0.8 },
-    "gar": { "weight": 1.4, "depthM": [1.7, 3.0], "hours": [17, 23], "rain": 1.6, "strength": 0.92, "windowSeconds": 0.65, "offHours": 0.02 }
+    "gar": { "weight": 1.4, "depthM": [1.7, 3.0], "hours": [17, 23], "rain": 1.6, "strength": 0.92, "windowSeconds": 0.65, "offHours": 0.02 },
+    "trout": { "weight": 24, "depthM": [0.5, 2.6], "hours": [5, 11], "rain": 1.4, "strength": 0.62, "windowSeconds": 0.85, "offHours": 0.4 },
+    "sucker": { "weight": 34, "depthM": [0.6, 2.8], "hours": [6, 19], "rain": 1.0, "strength": 0.42, "windowSeconds": 1.2 },
+    "golden": { "weight": 2.2, "depthM": [1.2, 2.8], "hours": [16, 20], "rain": 1.5, "strength": 0.86, "windowSeconds": 0.7, "offHours": 0.05 }
   },
   "wait": { "minSeconds": 5, "maxSeconds": 16 },
   "freshnessHours": 36,

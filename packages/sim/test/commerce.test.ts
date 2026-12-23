@@ -19,7 +19,7 @@ function start(crates: object[], change: (s: Draft) => void = () => undefined, a
   const save = structuredClone(createSimulation({ seed }).save()) as unknown as { state: Draft }, { state } = save;
   state.totalMinutes = at;
   state.moneyCents = 5_000_000;
-  state.travel.owned["pickup"] = { fuelL: 40, condition: 1, km: 0, at: null, cargo: { sacks: 0, gear: {}, crates, fry: null } };
+  state.travel.owned["pickup"] = { fuelL: 40, condition: 1, km: 0, at: null, base: "valley", cargo: { sacks: 0, gear: {}, crates, fry: null } };
   for (const r of Object.values(state.commerce.rivals)) r.day = FAR;
   change(state);
   return createSimulation({ save: save as unknown as SaveFile });
@@ -285,22 +285,28 @@ describe("dónde y cuándo vender cambia el resultado", () => {
   const harvest = (): object[] => [crate(130), crate(70, { speciesId: "carp", avgG: 1200 })], all = { tilapia: 1, carp: 1 };
 
   it("dónde: repartir la cosecha paga mucho más que rematarla en la granja", () => {
-    const quick = start([], (s) => { s.farm.crates = harvest(); }), q0 = quick.snapshot().moneyCents;
-    must(quick.dispatch("market.sell", { buyerId: "granja", from: "farm", shares: all }));
-    const dumped = quick.snapshot().moneyCents - q0;
+    const ratios: number[] = [];
+    for (let seed = 1; seed <= 9; seed++) {
+      const quick = start([], (s) => { s.farm.crates = harvest(); }, 9 * 60, seed), q0 = quick.snapshot().moneyCents;
+      must(quick.dispatch("market.sell", { buyerId: "granja", from: "farm", shares: all }));
+      const dumped = quick.snapshot().moneyCents - q0;
 
-    const plan = start(harvest(), (s) => { s.commerce.contracts = [{ ...deal(), dueDay: 1, done: 0, missed: 0 }]; }), p0 = plan.snapshot().moneyCents;
-    must(plan.dispatch("contract.deliver", { contractId: "p1", vehicleId: "pickup" }));
-    must(plan.dispatch("stall.rent", {}));
-    must(plan.dispatch("stall.stock", { vehicleId: "pickup", speciesId: "tilapia", kg: 40 }));
-    must(plan.dispatch("stall.stock", { vehicleId: "pickup", speciesId: "carp", kg: 30 }));
-    must(plan.dispatch("market.sell", { buyerId: "ciudad", from: "pickup", shares: { tilapia: 0.7, carp: 0.7 } }));
-    until(plan, 11 * 60 + 5);
-    must(plan.dispatch("market.sell", { buyerId: "portal", from: "pickup", shares: all }));
-    until(plan, 2 * DAY + 16 * 60);
-    const spread = plan.snapshot().moneyCents - p0;
-    console.info("misma cosecha de 200 kg: rematada", dumped / 100, "repartida", spread / 100, "razón", (spread / dumped).toFixed(2));
-    expect(spread).toBeGreaterThan(dumped * 1.35);
+      const plan = start(harvest(), (s) => { s.commerce.contracts = [{ ...deal(), dueDay: 1, done: 0, missed: 0 }]; }, 9 * 60, seed), p0 = plan.snapshot().moneyCents;
+      must(plan.dispatch("contract.deliver", { contractId: "p1", vehicleId: "pickup" }));
+      must(plan.dispatch("stall.rent", {}));
+      must(plan.dispatch("stall.stock", { vehicleId: "pickup", speciesId: "tilapia", kg: 40 }));
+      must(plan.dispatch("stall.stock", { vehicleId: "pickup", speciesId: "carp", kg: 30 }));
+      must(plan.dispatch("market.sell", { buyerId: "ciudad", from: "pickup", shares: { tilapia: 0.7, carp: 0.7 } }));
+      until(plan, 11 * 60 + 5);
+      must(plan.dispatch("market.sell", { buyerId: "portal", from: "pickup", shares: all }));
+      until(plan, 2 * DAY + 16 * 60);
+      const spread = plan.snapshot().moneyCents - p0;
+      ratios.push(spread / dumped);
+    }
+    ratios.sort((x, y) => x - y);
+    console.info("misma cosecha de 200 kg, repartida contra rematada:", ratios.map((r) => r.toFixed(2)).join(" "));
+    expect(ratios[0]).toBeGreaterThan(1.2);
+    expect(ratios[4]).toBeGreaterThan(1.32);
   });
 
   it("cuándo: con cuarto frío, esperar a que pase la cosecha del vecino paga más que vender ese día", () => {

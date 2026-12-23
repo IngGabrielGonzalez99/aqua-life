@@ -1,8 +1,8 @@
 import { economy, farm as farmDef, ponds, species } from "@aqua/content";
-import type { FarmProfile, PondDef, SiteDef, SpeciesDef } from "@aqua/content";
+import type { FarmProfile, PondDef, ProductForm, RegionId, SiteDef, SpeciesDef } from "@aqua/content";
 import type { CrateView, FarmView, HandsView, PondView } from "../contracts/simulation.ts";
 import type { Rng } from "../core/rng.ts";
-import { MINUTES_PER_DAY } from "../core/clock.ts";
+import { MINUTES_PER_DAY, toCalendar } from "../core/clock.ts";
 import { daysToHarvest, dissolvedOxygen, idealRationKg, MARKET_SHARE, stageOf, stepCohort, stepPollution, temperatureFactor } from "./growth.ts";
 import type { Cohort, WaterState } from "./growth.ts";
 
@@ -47,12 +47,18 @@ export interface PondState {
   exchangedAt: number;
   /** Lo gastado en este lote, para saber si dejó ganancia. */
   costCents: number;
+  /** Compuerta del canal, de 0 a 1. */
+  gate?: number;
 }
 
 export type Hands = { kind: "feed"; kg: number } | { kind: "fry"; speciesId: string; count: number; packed: number; ageHours: number };
-export interface Crate { id: string; speciesId: string; kg: number; avgG: number; freshness: number; sick: boolean; /** Clasificada y con hielo nuevo por el personal. */ packed?: boolean }
+export interface Crate { id: string; speciesId: string; kg: number; avgG: number; freshness: number; sick: boolean; /** Clasificada y con hielo nuevo por el personal. */ packed?: boolean; /** Presentación. Sin ella es pescado entero. */ form?: ProductForm }
+/** Tanda en la sala de proceso. */
+export interface Batch { speciesId: string; form: ProductForm; inKg: number; outKg: number; avgG: number; startedAt: number; doneAt: number }
 
+/** Una granja por región. Lo que se lleva en las manos y el crédito de la cooperativa viven siempre en la del valle. */
 export interface FarmState {
+  region: RegionId;
   hands: Hands | null;
   storeKg: number;
   creditCents: number;
@@ -60,12 +66,25 @@ export interface FarmState {
   ponds: Record<string, PondState>;
   crates: Crate[];
   nextCrateId: number;
+  batch: Batch | null;
+  /** Minuto en que el arroyo se recupera de la sequía. */
+  dryUntil: number;
 }
 
-export const newFarm = (): FarmState => ({ hands: null, storeKg: 0, creditCents: 0, equipment: {}, ponds: {}, crates: [], nextCrateId: 1 });
+export const newFarm = (region: RegionId = "valley"): FarmState => ({ region, batch: null, dryUntil: 0, hands: null, storeKg: 0, creditCents: 0, equipment: {}, ponds: {}, crates: [], nextCrateId: 1 });
+
+/** Las cajas de la sierra llevan otra letra: pueden viajar juntas en el mismo camión. */
+export const crateId = (state: FarmState): string => `${state.region === "valley" ? "h" : "s"}${state.nextCrateId++}`;
 
 export type FarmableSpecies = SpeciesDef & { readonly farm: FarmProfile };
-export const farmableSpecies: readonly FarmableSpecies[] = species.filter((s): s is FarmableSpecies => s.farm !== undefined && s.region === "valley");
+export const farmableSpecies: readonly FarmableSpecies[] = species.filter((s): s is FarmableSpecies => s.farm !== undefined);
+/** Lo que se cría en una región: la trucha no aguanta el valle ni la tilapia el agua fría. */
+export const speciesIn = (region: RegionId): readonly FarmableSpecies[] => farmableSpecies.filter((s) => s.region === region);
+export const regionOf = (site: SiteDef): RegionId => site.region ?? "valley";
+export const sitesIn = (region: RegionId): readonly SiteDef[] => farmDef.sites.filter((s) => regionOf(s) === region);
+/** Mercancía distinta para el mercado: la misma especie en filete no compite con la entera. */
+export const goodsKey = (c: { readonly speciesId: string; readonly form?: ProductForm }): string => (c.form ? `${c.speciesId}:${c.form}` : c.speciesId);
+export function parseGoods(key: string): { speciesId: string; form?: ProductForm } { const [speciesId = "", form] = key.split(":"); return form === undefined ? { speciesId } : { speciesId, form: form as ProductForm }; }
 
 export const getSite = (id: string): SiteDef | undefined => farmDef.sites.find((s) => s.id === id);
 export function pondOf(site: SiteDef): PondDef {
@@ -90,8 +109,38 @@ export function newPond(now: number, buildHours: number, tempC: number): PondSta
 
 const cohortOf = (p: PondState): Cohort => ({ count: p.count, avgG: p.avgG, stress: p.stress });
 
+// ---------- El arroyo de la sierra ----------
+
+/** Litros por segundo que trae hoy el arroyo. */
+export function streamLps(state: FarmState, now: number): number {
+  const { flowLps, dry } = farmDef.stream;
+  return flowLps[toCalendar(now, economy.calendar).season] * (now < state.dryUntil ? dry.factor : 1);
+}
+/** El agua se reparte según el tamaño y la compuerta de cada canal, sin pasar de lo que admite. */
+export function flowsOf(state: FarmState, now: number): Readonly<Record<string, number>> {
+  if (state.region !== "highlands") return {};
+  const open = sitesIn(state.region).flatMap((site) => { const p = state.ponds[site.id], def = pondOf(site); return p && p.readyAt <= now ? [{ id: site.id, want: def.areaM2 * (p.gate ?? 1), most: (def.maxLps ?? 0) * (p.gate ?? 1) }] : []; });
+  const flows: Record<string, number> = {};
+  let left = streamLps(state, now), rest = open;
+  // Lo que un canal lleno ya no admite pasa a los demás
+  for (let round = 0; round < open.length && rest.length > 0; round++) {
+    const total = rest.reduce((sum, o) => sum + o.want, 0), full = rest.filter((o) => total > 0 && (left * o.want) / total >= o.most);
+    if (full.length === 0) { for (const o of rest) flows[o.id] = total > 0 ? (left * o.want) / total : 0; break; }
+    for (const o of full) { flows[o.id] = o.most; left -= o.most; }
+    rest = rest.filter((o) => !full.includes(o));
+  }
+  return flows;
+}
+/** Vueltas completas de agua por hora. */
+const turnsPerHour = (lps: number, def: PondDef): number => (lps * 3.6) / volumeOf(def);
+
 /** De día las algas producen oxígeno y de noche lo gastan: el peor momento es antes del amanecer. */
-export function waterOf(p: PondState, def: PondDef, hour: number): WaterState {
+export function waterOf(p: PondState, def: PondDef, hour: number, lps = 0): WaterState {
+  if (def.maxLps !== undefined) {
+    // El agua entra casi saturada; los peces gastan el oxígeno según cuánta pasa
+    const fresh = (0.96 * 468) / (31.6 + p.tempC), used = (farmDef.stream.o2PerKg * p.count * p.avgG) / 1000 / Math.max(0.4, lps);
+    return { tempC: p.tempC, pollution: p.pollution, o2: Math.min(fresh, Math.max(0, fresh - used - 1.2 * p.pollution + (p.aerator ? farmDef.aeratorO2 : 0))) };
+  }
   const swing = (0.5 + 0.9 * p.pollution) * Math.cos(((hour - 16) / 24) * 2 * Math.PI);
   const mean = dissolvedOxygen(p.tempC, (p.count * p.avgG) / 1000, volumeOf(def), p.pollution, p.aerator ? farmDef.aeratorO2 : 0);
   return { tempC: p.tempC, pollution: p.pollution, o2: Math.max(0, mean + swing) };
@@ -126,22 +175,25 @@ export function ageBag(bag: Extract<Hands, { kind: "fry" }>, hours: number): boo
 }
 
 /** Avanza media hora toda la granja. `now` es el minuto en que termina el paso. */
-export function stepFarm(state: FarmState, now: number, airTempC: number, rng: Rng, events: FarmStepEvents): void {
+export function stepFarm(state: FarmState, now: number, airTempC: number, seasonTempC: number, rng: Rng, events: FarmStepEvents): void {
   const hour = (now % MINUTES_PER_DAY) / 60, hours = FARM_STEP_MINUTES / 60;
   if (state.hands?.kind === "fry" && !ageBag(state.hands, hours)) { events.fryLost(state.hands.packed); state.hands = null; }
 
-  for (const site of farmDef.sites) {
+  const flows = flowsOf(state, now), { airShare } = farmDef.stream;
+  for (const site of sitesIn(state.region)) {
     const p = state.ponds[site.id];
     if (p === undefined) continue;
+    const lps = flows[site.id] ?? 0, stream = seasonTempC + (airTempC - seasonTempC) * airShare;
     p.tempC += (airTempC - p.tempC) * HEAT_PER_HOUR * hours;
+    if (lps > 0) p.tempC += (stream - p.tempC) * Math.min(1, turnsPerHour(lps, pondOf(site)) * hours);
     if (p.readyAt > now) continue;
     if (p.readyAt > now - FARM_STEP_MINUTES) events.built(site.id);
-    stepPond(p, site, now, hour, rng, events);
+    stepPond(p, site, now, hour, lps, rng, events);
   }
 }
 
-function stepPond(p: PondState, site: SiteDef, now: number, hour: number, rng: Rng, events: FarmStepEvents): void {
-  const def = pondOf(site), volume = volumeOf(def), water = waterOf(p, def, hour);
+function stepPond(p: PondState, site: SiteDef, now: number, hour: number, lps: number, rng: Rng, events: FarmStepEvents): void {
+  const def = pondOf(site), volume = volumeOf(def), water = waterOf(p, def, hour, lps);
   let digestedKg = 0;
   if (p.speciesId !== null && p.count > 0) {
     const profile = speciesOf(p.speciesId).farm, before = cohortOf(p), dailyKg = idealRationKg(before, water, profile), needKg = idealRationKg(before, water, profile, STEP_DAYS);
@@ -170,7 +222,7 @@ function stepPond(p: PondState, site: SiteDef, now: number, hour: number, rng: R
   }
   const rottenKg = p.feedKg * (1 - 0.5 ** (STEP_DAYS / FEED_HALF_LIFE_DAYS));
   p.feedKg = p.feedKg < 0.001 ? 0 : p.feedKg - rottenKg;
-  p.pollution = stepPollution(p.pollution, digestedKg, rottenKg + 0.35 * p.deadKg * STEP_DAYS, volume, 1 - (1 - NATURAL_RENEWAL) ** STEP_DAYS);
+  p.pollution = stepPollution(p.pollution, digestedKg, rottenKg + 0.35 * p.deadKg * STEP_DAYS, volume, def.maxLps === undefined ? 1 - (1 - NATURAL_RENEWAL) ** STEP_DAYS : 1 - Math.exp(-turnsPerHour(lps, def) * farmDef.stream.renewal * (FARM_STEP_MINUTES / 60)));
 }
 
 function stepDisease(p: PondState, siteId: string, profile: FarmProfile, now: number, rng: Rng, events: FarmStepEvents): void {
@@ -200,11 +252,11 @@ export function stock(p: PondState, bag: Extract<Hands, { kind: "fry" }>, now: n
 export interface Harvest { readonly count: number; readonly kg: number; readonly fry: number; readonly speciesId: string; readonly costCents: number }
 
 /** Saca una parte del lote. Al vaciarlo salen también las crías nacidas en el estanque. */
-export function harvest(state: FarmState, p: PondState, share: number): Harvest | null {
+export function harvest(state: FarmState, p: PondState, share: number, form?: ProductForm): Harvest | null {
   if (p.speciesId === null || p.count === 0) return null;
   const { speciesId, avgG } = p, profile = speciesOf(speciesId).farm, count = share >= 1 ? p.count : Math.max(1, Math.round(p.count * share)), kg = (count * avgG) / 1000;
   const part = count / p.count, costCents = Math.round(p.costCents * part);
-  state.crates.push({ id: `h${state.nextCrateId++}`, speciesId, kg, avgG, freshness: 1, sick: p.sick > 0 });
+  state.crates.push({ id: crateId(state), speciesId, kg, avgG, freshness: 1, sick: p.sick > 0, ...(form ? { form } : {}) });
   const mature = Math.min(1, Math.max(0, avgG / profile.harvestG - 0.6) / 0.4), fry = part >= 1 && state.hands === null ? Math.floor(count * 0.3 * profile.reproduction * mature) : 0;
   p.count -= count;
   p.costCents -= costCents;
@@ -214,11 +266,11 @@ export function harvest(state: FarmState, p: PondState, share: number): Harvest 
   return { count, kg, fry, speciesId, costCents };
 }
 
-export function pondView(site: SiteDef, p: PondState | undefined, now: number): PondView {
-  const def = pondOf(site), base = { siteId: site.id, name: site.name, pondId: def.id, areaM2: def.areaM2, volumeM3: volumeOf(def) };
-  if (p === undefined) return { ...base, name: site.land, phase: "wild", price: def.price, buildHours: site.buildHours };
+export function pondView(site: SiteDef, p: PondState | undefined, now: number, lps = 0): PondView {
+  const def = pondOf(site), base = { region: regionOf(site), siteId: site.id, name: site.name, pondId: def.id, areaM2: def.areaM2, volumeM3: volumeOf(def) };
+  if (p === undefined) return { ...base, name: site.land, phase: "wild", price: def.price, buildHours: site.buildHours, minLevel: site.minLevel ?? 0 };
   if (p.readyAt > now) return { ...base, phase: "building", progress: Math.min(1, Math.max(0, (now - p.startedAt) / (p.readyAt - p.startedAt))), hoursLeft: (p.readyAt - now) / 60 };
-  const water = waterOf(p, def, (now % MINUTES_PER_DAY) / 60);
+  const water = waterOf(p, def, (now % MINUTES_PER_DAY) / 60, lps);
   const lot = p.speciesId === null ? null : (() => {
     const s = speciesOf(p.speciesId), cohort = cohortOf(p), dailyKg = idealRationKg(cohort, water, s.farm);
     return {
@@ -228,17 +280,19 @@ export function pondView(site: SiteDef, p: PondState | undefined, now: number): 
     };
   })();
   return {
-    ...base, phase: "ready", water, lot, feedKg: p.feedKg, dead: p.deadCount, aerator: p.aerator, feeder: p.feeder,
+    ...base, phase: "ready", flow: def.maxLps === undefined ? null : { lps, maxLps: def.maxLps, gate: p.gate ?? 1 }, water, lot, feedKg: p.feedKg, dead: p.deadCount, aerator: p.aerator, feeder: p.feeder,
     exchangeInHours: Math.max(0, farmDef.exchange.cooldownHours - (now - p.exchangedAt) / 60), exchangeCents: Math.round(volumeOf(def) * farmDef.exchange.pricePerM3 * 100),
     treatmentCents: Math.round(volumeOf(def) * farmDef.treatment.pricePerM3 * 100),
   };
 }
 
-export function farmView(state: FarmState, now: number, storeCapacityKg: number): FarmView {
+export function farmView(state: FarmState, now: number, storeCapacityKg: number, liveTank: boolean): FarmView {
   const hands: HandsView | null = state.hands?.kind === "fry" ? { kind: "fry", speciesId: state.hands.speciesId, count: state.hands.count, hoursLeft: Math.max(0, farmDef.fryBag.safeHours - state.hands.ageHours) } : state.hands;
-  const crates: readonly CrateView[] = state.crates;
-  return { hands, storeKg: state.storeKg, storeCapacityKg, creditCents: state.creditCents, equipment: state.equipment, ponds: farmDef.sites.map((site) => pondView(site, state.ponds[site.id], now)), crates };
+  const crates: readonly CrateView[] = state.crates, flows = flowsOf(state, now), { batch } = state;
+  return { region: state.region, liveTank, streamLps: state.region === "highlands" ? streamLps(state, now) : 0, dry: now < state.dryUntil,
+    batch: batch && { speciesId: batch.speciesId, form: batch.form, inKg: batch.inKg, outKg: batch.outKg, progress: Math.min(1, Math.max(0, (now - batch.startedAt) / (batch.doneAt - batch.startedAt))), hoursLeft: Math.max(0, (batch.doneAt - now) / 60) },
+    hands, storeKg: state.storeKg, storeCapacityKg, creditCents: state.creditCents, equipment: state.equipment, ponds: sitesIn(state.region).map((site) => pondView(site, state.ponds[site.id], now, flows[site.id])), crates };
 }
 
-export const upkeepCents = (state: FarmState): number => farmDef.sites.reduce((sum, site) => sum + (state.ponds[site.id] ? pondOf(site).upkeepPerDay * 100 : 0), 0);
+export const upkeepCents = (state: FarmState): number => sitesIn(state.region).reduce((sum, site) => sum + (state.ponds[site.id] ? pondOf(site).upkeepPerDay * 100 : 0), 0);
 export const sackKg = economy.feed.sackKg;

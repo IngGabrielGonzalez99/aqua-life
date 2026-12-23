@@ -22,7 +22,7 @@ function runCrew({ ponds, team, vehicle, skill }: Case, seed: number): CrewRun {
     state.farm.ponds[id] = { startedAt: 0, readyAt: 0, tempC: 26, pollution: 0.05, speciesId: "tilapia", count, avgG: 60 + 110 * i, stress: 0.05, stocked: count, stockedAt: 0, gutKg: 0, feedKg: 0, sick: 0, treatedUntil: 0, deadCount: 0, deadKg: 0, aerator: false, feeder: null, exchangedAt: -DAY, costCents: 0 };
     state.crew.orders.restock[id] = PLANS[i] ?? "same";
   });
-  if (vehicle) state.travel.owned[vehicle] = { fuelL: 6, condition: 1, km: 0, at: null, cargo: { sacks: 0, gear: {}, crates: [], fry: null } };
+  if (vehicle) state.travel.owned[vehicle] = { fuelL: 6, condition: 1, km: 0, at: null, base: "valley", cargo: { sacks: 0, gear: {}, crates: [], fry: null } };
   state.crew.workers = team.map((role, i) => ({
     id: `p${i}`, name: `Persona ${i}`, bun: false, look: i, role, trait: "steady", skills: { field: skill, water: skill, packing: skill, driving: skill, command: skill }, pace: 1, care: 0.6,
     wage: Math.round((economy.workerDailyWage[role] * (rules.wage.base + rules.wage.perSkill * skill)) / 5) * 5, shift: "morning", resting: false, tasks: rules.roles.find((r) => r.id === role)?.tasks ?? [],

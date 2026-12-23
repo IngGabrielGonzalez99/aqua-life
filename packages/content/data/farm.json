@@ -3,9 +3,20 @@
     { "id": "site_old", "name": "Estanque viejo", "land": "Estanque viejo", "pondId": "pond_inherited", "buildHours": 4 },
     { "id": "site_north", "name": "Estanque de atrás", "land": "Terreno de atrás", "pondId": "pond_small", "buildHours": 10 },
     { "id": "site_east", "name": "Estanque del lindero", "land": "Terreno del lindero", "pondId": "pond_small", "buildHours": 10 },
-    { "id": "site_south", "name": "Estanque del potrero", "land": "Potrero bajo", "pondId": "pond_medium", "buildHours": 24 }
+    { "id": "site_south", "name": "Estanque del potrero", "land": "Potrero bajo", "pondId": "pond_medium", "buildHours": 24 },
+    { "id": "site_plain", "name": "Estanque grande del llano", "land": "El llano", "pondId": "pond_large", "buildHours": 48, "minLevel": 1 },
+    { "id": "race_a", "name": "Canal de arriba", "land": "Terraza de arriba", "pondId": "raceway_small", "buildHours": 16, "region": "highlands" },
+    { "id": "race_b", "name": "Canal del aile", "land": "Terraza del aile", "pondId": "raceway_small", "buildHours": 16, "region": "highlands" },
+    { "id": "race_c", "name": "Canal de en medio", "land": "Terraza de en medio", "pondId": "raceway_large", "buildHours": 26, "region": "highlands" },
+    { "id": "race_d", "name": "Canal de abajo", "land": "Terraza de abajo", "pondId": "raceway_large", "buildHours": 26, "region": "highlands" }
   ],
   "feed": { "villageSackPrice": 200, "deliveryFee": 20, "storeKg": 300, "creditSacks": 3 },
+  "regions": {
+    "valley": { "name": "El Valle", "x": 0, "z": 0, "reachM": 90, "storeKg": 300, "deliveryFee": 20, "kmToCity": 9 },
+    "highlands": { "name": "La Sierra", "x": 330, "z": 322, "reachM": 80, "storeKg": 500, "deliveryFee": 60, "kmToCity": 9 }
+  },
+  "stream": { "flowLps": { "spring": 21, "summer": 9.5, "autumn": 14, "winter": 12 }, "o2PerKg": 0.11, "renewal": 0.036, "airShare": 0.35, "dry": { "chance": 0.16, "factor": 0.6, "days": [3, 4] } },
+  "liveTankHours": 30,
   "fryBag": { "safeHours": 6, "lastHours": 18 },
   "exchange": { "share": 0.35, "pricePerM3": 0.5, "cooldownHours": 12 },
   "treatment": { "pricePerM3": 1.8, "hours": 48 },

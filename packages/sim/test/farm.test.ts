@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { items, species } from "@aqua/content";
-import { createSimulation, farmableSpecies } from "@aqua/sim";
+import { createSimulation, speciesIn } from "@aqua/sim";
 import type { GameEvents, PondView, SaveFile, Simulation } from "@aqua/sim";
 
 type Ready = Extract<PondView, { phase: "ready" }>;
@@ -49,7 +49,7 @@ function farmDay(sim: Simulation, care: { ration: number; clean?: boolean; excha
 }
 
 describe("granja", () => {
-  it.each(farmableSpecies.map((s) => [s.id, s] as const))("un lote cuidado de %s llega a talla, se vende y deja ganancia", (id, s) => {
+  it.each(speciesIn("valley").map((s) => [s.id, s] as const))("un lote cuidado de %s llega a talla, se vende y deja ganancia", (id, s) => {
     const sim = rich(11);
     const count = Math.floor(40 * s.farm.maxPerM2 * 0.85);
     build(sim, id, count);

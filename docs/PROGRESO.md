@@ -1,6 +1,6 @@
 # Progreso
 
-## Fase 5: personal y automatización (en validación)
+## Fase 5: personal y automatización (validada por Gabriel el 2026-12-22)
 
 1. **Desarrollado:** cuatro puestos (ayudante, técnico, chofer y encargado) y nueve tareas; candidatos con habilidades, ritmo, responsabilidad y manera de ser; tablón de avisos junto al puesto; tres turnos; salario, ánimo, aumentos y renuncias; errores que se notan en los peces, el agua y el dinero; orientación en persona o por el encargado; instrucciones para vender, surtir, cosechar y resembrar; bitácora. Todos se ven: llegan a pie, caminan a cada estanque y usan cubeta, red, sonda, tablilla o bolsa de alevines. El chofer maneja tu vehículo hasta San Jacinto y regresa.
 2. **Operativo:** contratar, orientar, cambiar turno, orden de tareas y salario, dar descanso, despedir, dar instrucciones y dejar que el negocio siga solo mientras pescas, viajas o duermes. Las partidas de las Fases 1 a 4 se abren.

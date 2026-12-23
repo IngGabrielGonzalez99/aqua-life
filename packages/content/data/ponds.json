@@ -2,5 +2,7 @@
   { "id": "pond_inherited", "name": "Estanque heredado (restaurar)", "areaM2": 40, "depthM": 1.1, "price": 600, "upkeepPerDay": 3 },
   { "id": "pond_small", "name": "Estanque de tierra chico", "areaM2": 60, "depthM": 1.2, "price": 1500, "upkeepPerDay": 4 },
   { "id": "pond_medium", "name": "Estanque de tierra mediano", "areaM2": 200, "depthM": 1.4, "price": 6500, "upkeepPerDay": 14 },
-  { "id": "pond_large", "name": "Estanque revestido grande", "areaM2": 500, "depthM": 1.6, "price": 22000, "upkeepPerDay": 38 }
+  { "id": "pond_large", "name": "Estanque revestido grande", "areaM2": 380, "depthM": 1.6, "price": 17000, "upkeepPerDay": 34 },
+  { "id": "raceway_small", "name": "Canal corto de concreto", "areaM2": 36, "depthM": 0.9, "price": 3600, "upkeepPerDay": 9, "maxLps": 9 },
+  { "id": "raceway_large", "name": "Canal largo de concreto", "areaM2": 60, "depthM": 1, "price": 6000, "upkeepPerDay": 14, "maxLps": 14 }
 ]

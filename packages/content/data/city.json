@@ -1,6 +1,6 @@
 {
   "name": "San Jacinto",
-  "forSale": ["motorcycle", "pickup"],
+  "forSale": ["motorcycle", "pickup", "truck", "reefer", "livehaul"],
   "hours": [8, 19],
   "fuelHours": [6, 22],
   "feed": { "bulkSacks": 8, "bulkPrice": 150 },
@@ -11,5 +11,6 @@
   "fryBagKg": 8,
   "handCarryKg": 5,
   "wear": { "offroad": 2.2, "loaded": 0.6, "weakBelow": 0.35, "stallPerKm": 0.6 },
-  "fuelLoaded": 0.5
+  "fuelLoaded": 0.5,
+  "capital": { "name": "la capital", "km": 135, "outMinutes": 150, "backMinutes": 150, "toll": 320, "hours": [5, 15] }
 }

@@ -23,7 +23,7 @@ describe("vehículos", () => {
   it("se empieza con la bicicleta y los demás se compran en la ciudad, en horario", () => {
     const sim = start();
     expect(sim.snapshot().travel.vehicles.map((v) => v.id)).toEqual(["bicycle"]);
-    expect(sim.dispatch("vehicle.buy", { vehicleId: "truck", at: HERE })).toEqual({ ok: false, error: "unknown_id" });
+    expect(sim.dispatch("vehicle.buy", { vehicleId: "tractor", at: HERE })).toEqual({ ok: false, error: "unknown_id" });
     const before = sim.snapshot().moneyCents;
     expect(sim.dispatch("vehicle.buy", { vehicleId: "motorcycle", at: HERE }).ok).toBe(true);
     expect(before - sim.snapshot().moneyCents).toBe((vehicles.find((v) => v.id === "motorcycle")?.price ?? 0) * 100);

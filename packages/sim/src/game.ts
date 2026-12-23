@@ -1,6 +1,6 @@
-import { city, crew as crewDef, economy, farm as farmDef, fishing as fishingDef, items, market as marketDef, species } from "@aqua/content";
-import type { BackpackDef, BaitDef, RodDef, SpeciesDef } from "@aqua/content";
-import { farmableSpecies, FARM_STEP_MINUTES, farmView, getSite, harvest, maxCount, newFarm, newPond, pondOf, sackKg, stepFarm, stock, upkeepCents, volumeOf } from "./aquaculture/farm.ts";
+import { city, company as companyDef, crew as crewDef, economy, farm as farmDef, fishing as fishingDef, items, market as marketDef, species } from "@aqua/content";
+import type { BackpackDef, BaitDef, RegionId, RodDef, SpeciesDef } from "@aqua/content";
+import { crateId, farmableSpecies, FARM_STEP_MINUTES, farmView, getSite, goodsKey, harvest, maxCount, newFarm, newPond, pondOf, regionOf, sackKg, sitesIn, speciesIn, stepFarm, stock, upkeepCents, volumeOf } from "./aquaculture/farm.ts";
 import type { Crate, FarmState, PondState } from "./aquaculture/farm.ts";
 import { MINUTES_PER_DAY, toCalendar } from "./core/clock.ts";
 import { createEventBus } from "./core/events.ts";
@@ -8,24 +8,26 @@ import { fail, ok } from "./core/result.ts";
 import type { Result } from "./core/result.ts";
 import { createRng } from "./core/rng.ts";
 import { createTradeHost } from "./crew/host.ts";
-import { crewView, fairWage, hire, newCrew, refreshBoard, roleOf, stepCrew, stepCrewDay } from "./crew/crew.ts";
+import { crewView, fairWage, hire, newCrew, payrollCents, refreshBoard, roleOf, stepCrew, stepCrewDay } from "./crew/crew.ts";
 import type { CrewHost, CrewState, Worker } from "./crew/crew.ts";
-import { ageStore, buyerOf, clientOf, closeStallDay, coldCapacityKg, feedCapacityKg, newCommerce, newsOf, newStall, pickForContract, powerCents, priceCrates, recordDelivery, refusal, rivalSpecies, signOffer, stallDemand, stallKg, stallPrice, stepCommerceDay, stepStall, upgradeOf, wholesaleToday } from "./economy/commerce.ts";
+import { ageStore, buyerOf, clientOf, closeStallDay, coldCapacityKg, feedCapacityKg, newCommerce, newsOf, newStall, pickForContract, plantIn, powerCents, priceCrates, recordDelivery, refusal, rivalSpecies, signOffer, stallDemand, stallKg, stallPrice, stepCommerceDay, stepStall, upgradeOf, wholesaleToday } from "./economy/commerce.ts";
 import type { CommerceState, Deal } from "./economy/commerce.ts";
+import { audit, companyView, levelOf, missing, newCompany, newLoan, nextAudit, seasonProfit } from "./economy/company.ts";
+import type { Milestones } from "./economy/company.ts";
 import { quoteSale, stepMarket } from "./economy/market.ts";
 import type { MarketSlot } from "./economy/market.ts";
 import { rollFish } from "./fishing/bite.ts";
 import type { HookedFish } from "./fishing/bite.ts";
 import { startFight, stepFight } from "./fishing/fight.ts";
 import type { FightState } from "./fishing/fight.ts";
-import { ageCargo, cargoKg, driveKm, gearKg, getVehicle, moveCrates, newTravel, newVehicle, serviceCents, travelView } from "./vehicles/vehicles.ts";
+import { ageCargo, canCarry, cargoKg, driveKm, gearKg, getVehicle, isAt, moveCrates, newTravel, newVehicle, serviceCents, travelView } from "./vehicles/vehicles.ts";
 import type { TravelState, VehicleState } from "./vehicles/vehicles.ts";
 import { airTemperature, rollWeather, WEATHER_BLOCK_HOURS } from "./world/weather.ts";
 import type {
-  CatchRecord, CatchStack, CommandError, Commands, CommerceView, DayAccount, DealView, FishingState, GameEvents, LostReason, MarketView, MoneyReason, SaleQuote, SaleShares, SaveFile, Simulation, TimeSpeed, Weather,
+  CapitalQuote, CatchRecord, CatchStack, CommandError, Commands, CommerceView, DayAccount, DealView, FishingState, GameEvents, LostReason, MarketView, MoneyReason, SaleQuote, SaleShares, SaveFile, Simulation, TimeSpeed, Weather,
 } from "./contracts/simulation.ts";
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 const STEP_SECONDS = 1 / 30;
 /** Tope por llamada: si la pestaña estuvo dormida, el juego se pausa en vez de saltar horas. */
 const MAX_ADVANCE_SECONDS = 0.5;
@@ -37,7 +39,7 @@ const ACCOUNT_DAYS = 48;
 
 type ActiveFishing =
   | { phase: "idle" }
-  | { phase: "waiting"; distanceM: number; depthM: number; secondsLeft: number; nibbles: number[] }
+  | { phase: "waiting"; region: RegionId; distanceM: number; depthM: number; secondsLeft: number; nibbles: number[] }
   | { phase: "bite"; distanceM: number; secondsLeft: number; fish: HookedFish }
   | { phase: "reeling"; castM: number; fight: FightState; pulling: boolean; fish: HookedFish }
   | { phase: "landed"; fish: HookedFish };
@@ -58,6 +60,9 @@ interface GameState {
   log: Record<string, CatchRecord>;
   markets: Record<string, MarketSlot>;
   farm: FarmState;
+  /** La granja de la sierra y su equipo. */
+  sierra: FarmState;
+  sierraCrew: CrewState;
   travel: TravelState;
   commerce: CommerceState;
   crew: CrewState;
@@ -70,7 +75,7 @@ interface GameState {
 function newState(seed: number): GameState {
   return {
     rng: seed, totalMinutes: START_MINUTE, speed: 1, weather: "clear", moneyCents: economy.startingMoney * 100,
-    catch: [], nextStackId: 1, rodId: "rod_basic", backpackId: null, baits: {}, activeBait: null, log: {}, markets: {}, farm: newFarm(), travel: newTravel(), commerce: newCommerce(0), crew: newCrew(), rivalSales: [], accounts: [],
+    catch: [], nextStackId: 1, rodId: "rod_basic", backpackId: null, baits: {}, activeBait: null, log: {}, markets: {}, farm: newFarm(), sierra: newFarm("highlands"), sierraCrew: newCrew(), travel: newTravel(), commerce: newCommerce(0), crew: newCrew(), rivalSales: [], accounts: [],
     ledger: { earnedCents: 0, spentCents: 0, soldKg: 0, today: { day: 0, earnedCents: 0, spentCents: 0 } },
   };
 }
@@ -82,11 +87,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Rechaza un guardado dañado antes de que contamine la partida. */
 function parseSave(save: SaveFile): GameState {
   const fresh = newState(0);
-  // La versión 1 es anterior a la granja, la 2 a los vehículos, la 3 al comercio y la 4 al personal: se añade lo que falta
+  // La versión 1 es anterior a la granja, la 2 a los vehículos, la 3 al comercio, la 4 al personal y la 5 a la sierra: se añade lo que falta
   const old = isRecord(save.state) ? { ...(save.version < 2 ? { farm: newFarm() } : {}), ...(save.version < 3 ? { travel: newTravel() } : {}),
-    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}), ...(save.version < 5 ? { crew: newCrew() } : {}) } : {};
+    ...(save.version < 4 ? { commerce: newCommerce(Math.floor(Number(save.state.totalMinutes) / MINUTES_PER_DAY) || 0), rivalSales: [], accounts: [] } : {}), ...(save.version < 5 ? { crew: newCrew() } : {}), ...(save.version < 6 ? { sierra: newFarm("highlands"), sierraCrew: newCrew() } : {}) } : {};
   const state = isRecord(save.state) ? { ...save.state, ...old } : save.state;
-  if (![1, 2, 3, 4, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
+  if (![1, 2, 3, 4, 5, SAVE_VERSION].includes(save.version) || !isRecord(state)) throw new Error(`Guardado no compatible (versión ${String(save.version)})`);
   for (const key of Object.keys(fresh) as (keyof GameState)[]) {
     const expected = fresh[key];
     const actual = state[key];
@@ -95,7 +100,15 @@ function parseSave(save: SaveFile): GameState {
       : typeof actual === typeof expected && Array.isArray(actual) === Array.isArray(expected) && actual !== null;
     if (!valid || (typeof actual === "number" && !Number.isFinite(actual))) throw new Error(`Guardado dañado: ${key}`);
   }
-  return structuredCloneJson(state as unknown as GameState);
+  const clean = structuredCloneJson(state as unknown as GameState);
+  if (save.version < 6) {
+    // Campos que nacen con la segunda granja
+    Object.assign(clean.farm, { region: "valley", batch: null, dryUntil: 0 });
+    Object.assign(clean.commerce, { company: newCompany(), reputation: { ...newCommerce(0).reputation, ...clean.commerce.reputation }, rivals: { ...newCommerce(Math.floor(clean.totalMinutes / MINUTES_PER_DAY)).rivals, ...clean.commerce.rivals } });
+    clean.crew.orders.process = true;
+    for (const v of Object.values(clean.travel.owned)) v.base = "valley";
+  }
+  return clean;
 }
 
 const structuredCloneJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -173,7 +186,13 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     return { cents, markets };
   }
 
-  const seasonTemp = (): number => economy.climateC.valley[date().season];
+  const seasonTemp = (region: RegionId = "valley"): number => economy.climateC[region][date().season];
+  const farms = [state.farm, state.sierra] as const;
+  const farmIn = (region: RegionId): FarmState => (region === "valley" ? state.farm : state.sierra);
+  const feedRoomIn = (farm: FarmState): number => feedCapacityKg(state.commerce, state.totalMinutes, farm.region) - farm.storeKg;
+  const newCrateId = (): string => crateId(state.farm);
+  const company = (): CommerceState["company"] => state.commerce.company;
+  const milestones = (): Milestones => ({ soldKg: state.ledger.soldKg, delivered: state.commerce.delivered, staff: state.crew.workers.length + state.sierraCrew.workers.length, highlandPonds: sitesIn("highlands").filter((s) => state.sierra.ponds[s.id] !== undefined).length });
   const farmEvents = {
     deaths: (siteId: string, count: number, cause: GameEvents["farm.deaths"]["cause"]): void => bus.emit("farm.deaths", { siteId, count, cause }),
     sick: (siteId: string): void => bus.emit("farm.sick", { siteId }), cured: (siteId: string): void => bus.emit("farm.cured", { siteId }),
@@ -187,11 +206,12 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     const after = date();
     for (let step = Math.floor(startedAt / FARM_STEP_MINUTES) + 1; step * FARM_STEP_MINUTES <= state.totalMinutes; step++) {
       const at = step * FARM_STEP_MINUTES;
-      stepFarm(state.farm, at, airTemperature(seasonTemp(), (at % MINUTES_PER_DAY) / 60, state.weather), rng, farmEvents);
+      for (const farm of farms) stepFarm(farm, at, airTemperature(seasonTemp(farm.region), (at % MINUTES_PER_DAY) / 60, state.weather), seasonTemp(farm.region), rng, farmEvents);
       for (const count of ageCargo(state.travel, FARM_STEP_MINUTES / 60)) farmEvents.fryLost(count);
       stepCommerce(at, FARM_STEP_MINUTES / 60);
       crewNow = at;
       stepCrew(state.crew, crewHost, at, rng);
+      if (state.sierraCrew.workers.length > 0) stepCrew(state.sierraCrew, sierraHost, at, rng);
     }
     const life = fishingDef.freshnessHours * 60 * (backpack()?.freshnessFactor ?? 1);
     if (state.catch.length > 0) state.catch = state.catch.map((c) => ({ ...c, freshness: Math.max(0, c.freshness - minutes / life) }));
@@ -203,8 +223,10 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       for (const [id, slot] of Object.entries(state.markets)) state.markets[id] = stepMarket(slot, economy.market, rng.next());
       stepCommerceDay(state.commerce, state.markets, day, rng, commerceEvents);
       crewNow = day * MINUTES_PER_DAY;
-      stepCrewDay(state.crew, crewHost, day, crewNow, rng);
-      const upkeep = Math.min(state.moneyCents, upkeepCents(state.farm) + powerCents(state.commerce, day * MINUTES_PER_DAY));
+      stepCrewDay(state.crew, crewHost, day, crewNow, rng, state.sierraCrew.workers);
+      stepCrewDay(state.sierraCrew, sierraHost, day, crewNow, rng);
+      stepCompanyDay(day);
+      const upkeep = Math.min(state.moneyCents, upkeepCents(state.farm) + upkeepCents(state.sierra) + powerCents(state.commerce, day * MINUTES_PER_DAY));
       if (upkeep > 0) changeMoney(-upkeep, "upkeep");
       bus.emit("time.dayStarted", { day, season: toCalendar(day * MINUTES_PER_DAY, economy.calendar).season });
     }
@@ -213,27 +235,33 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   // El primer tablón usa su propio azar para no alterar la secuencia de las partidas ya empezadas
   if (state.crew.boardDay < 0) refreshBoard(state.crew, Math.floor(state.totalMinutes / MINUTES_PER_DAY), createRng(state.rng ^ 0x5eed));
   let crewNow = state.totalMinutes;
-  const crewHost: CrewHost = {
-    farm: state.farm,
+  const hostFor = (farm: FarmState, crew: CrewState): CrewHost => ({
+    farm,
     ...createTradeHost({
-      world: state, now: () => crewNow, changeMoney, settleSale, feedCapacityKg: () => feedCapacityKg(state.commerce, crewNow),
+      world: state, farm, crew, other: () => {
+        const other = farm === state.farm ? state.sierra : state.farm, crew = farm === state.farm ? state.sierraCrew : state.crew;
+        return !company().highlands || Object.keys(other.ponds).length === 0 || crew.workers.some((w) => !w.resting && w.tasks.includes("haul")) ? null : { farm: other, crew, roomKg: feedCapacityKg(state.commerce, crewNow, other.region) - other.storeKg };
+      },
+      busy: (id) => vehiclesOut()[id] !== undefined, payroll: () => payrollCents(state.crew) + payrollCents(state.sierraCrew), startPlant: (speciesId, kg) => handlers["plant.start"]({ region: farm.region, speciesId, kg }).ok,
+      now: () => crewNow, changeMoney, settleSale, feedCapacityKg: () => feedCapacityKg(state.commerce, crewNow, farm.region),
       delivered: (clientId, cents, finished) => bus.emit("contract.delivered", { clientId, cents, finished }),
     }),
     money: () => state.moneyCents,
     pay: (cents, reason) => changeMoney(-cents, reason),
-    feedPond: useFeed,
+    feedPond: (pond, kg) => useFeed(farm, pond, kg),
     exchangeWater: (siteId) => handlers["farm.exchangeWater"]({ siteId }).ok,
     treat: (siteId) => handlers["farm.treat"]({ siteId }).ok,
     standOpen: () => { const [open, close] = fishingDef.standHours, hour = (crewNow % MINUTES_PER_DAY) / 60; return hour >= open && hour < close; },
     report: (entry) => bus.emit("crew.report", entry),
     quit: ({ id, name }) => bus.emit("crew.quit", { workerId: id, name }),
-  };
+  });
+  const crewHost = hostFor(state.farm, state.crew), sierraHost = hostFor(state.sierra, state.sierraCrew);
   function withWorker(id: string, action: (w: Worker) => Result<void, CommandError>): Result<void, CommandError> {
-    const w = state.crew.workers.find((o) => o.id === id);
+    const w = [...state.crew.workers, ...state.sierraCrew.workers].find((o) => o.id === id);
     return w === undefined ? fail("unknown_id") : action(w);
   }
   /** Qué vehículos andan con alguien del personal. */
-  const vehiclesOut = (): Record<string, string> => Object.fromEntries(state.crew.workers.flatMap((w) => (w.job?.vehicleId ? [[w.job.vehicleId, w.name]] : [])));
+  const vehiclesOut = (): Record<string, string> => Object.fromEntries([...state.crew.workers, ...state.sierraCrew.workers].flatMap((w) => (w.job?.vehicleId ? [[w.job.vehicleId, w.name]] : [])));
 
   const commerceEvents = {
     rivalSold: (rivalId: string, speciesId: string, kg: number): void => {
@@ -253,7 +281,14 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   /** Media hora de almacén y de puesto. `at` es el minuto en que termina. */
   function stepCommerce(at: number, hours: number): void {
     const { commerce } = state, start = at - hours * 60, day = Math.floor(start / MINUTES_PER_DAY), hour = (start % MINUTES_PER_DAY) / 60;
-    ageStore(state.farm.crates, commerce, at, hours);
+    for (const farm of farms) {
+      ageStore(farm.crates, commerce, at, hours, farm.region);
+      const { batch } = farm;
+      if (batch === null || batch.doneAt > at) continue;
+      farm.batch = null;
+      farm.crates.push({ id: newCrateId(), speciesId: batch.speciesId, form: batch.form, kg: batch.outKg, avgG: batch.avgG, freshness: 1, sick: false });
+      bus.emit("plant.done", { region: farm.region, speciesId: batch.speciesId, form: batch.form, kg: batch.outKg });
+    }
     for (const [upgradeId, readyAt] of Object.entries(commerce.upgrades)) if (readyAt > start && readyAt <= at) bus.emit("upgrade.ready", { upgradeId });
     const { stall } = commerce;
     if (stall === null) return;
@@ -264,6 +299,33 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     if (salesCents > 0) settleSale(salesCents, kg, "puesto");
     if (fees > 0) changeMoney(-Math.min(fees, state.moneyCents), "stall");
     bus.emit("stall.closed", { kg, netCents: salesCents - feesCents });
+  }
+
+  /** Amanece en la oficina: préstamo, impuestos, inspección y arroyo. */
+  function stepCompanyDay(day: number): void {
+    const { commerce, sierra } = state, { company } = commerce, now = day * MINUTES_PER_DAY, { dry } = farmDef.stream, { season } = toCalendar(now, economy.calendar);
+    if (company.loan) {
+      const { loan } = company, due = Math.min(loan.owedCents, loan.perDayCents);
+      if (state.moneyCents >= due) { changeMoney(-due, "loan"); loan.owedCents -= due; }
+      else { const feeCents = Math.round(loan.principalCents * companyDef.loan.lateFee); loan.owedCents += feeCents; loan.late++; company.lateEver++; bus.emit("company.loanLate", { feeCents }); }
+      if (loan.owedCents <= 0) { company.loan = null; bus.emit("company.loanPaid", {}); }
+    }
+    const { tax } = levelOf(company.level);
+    if (tax > 0 && day % economy.calendar.daysPerSeason === 0) {
+      const cents = Math.min(state.moneyCents, Math.max(0, Math.round(seasonProfit(state.accounts, day) * tax)));
+      company.lastTax = { day, cents };
+      if (cents > 0) { changeMoney(-cents, "tax"); bus.emit("company.tax", { cents }); }
+    }
+    if (company.seal && day >= company.seal.nextAudit) {
+      const { fault, siteId } = audit(farms, now), { seal } = company, strikes = fault ? seal.strikes + 1 : Math.max(0, seal.strikes - 1), lost = strikes >= companyDef.seal.strikes;
+      company.seal = lost ? null : { nextAudit: nextAudit(day, rng), strikes, last: { day, passed: fault === null, fault, siteId } };
+      bus.emit("company.audit", { passed: fault === null, fault, siteId, lost });
+    }
+    if (company.highlands && season === "summer" && now >= sierra.dryUntil && rng.chance(dry.chance)) {
+      const days = Math.round(rng.range(...dry.days));
+      sierra.dryUntil = now + days * MINUTES_PER_DAY;
+      bus.emit("farm.stream", { dry: true, days });
+    } else if (sierra.dryUntil > 0 && now >= sierra.dryUntil) { sierra.dryUntil = 0; bus.emit("farm.stream", { dry: false, days: 0 }); }
   }
 
   function lose(reason: LostReason): void {
@@ -277,7 +339,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const next = fishing.nibbles[0];
       if (next !== undefined && fishing.secondsLeft <= next) { fishing.nibbles.shift(); bus.emit("fishing.nibble", {}); }
       if (fishing.secondsLeft > 0) return;
-      const fish = rollFish(catchable, { depthM: fishing.depthM, hour: date().hour, weather: state.weather, bait: bait() }, fishingDef, rng);
+      const { region } = fishing, fish = rollFish(catchable.filter((s) => s.region === region), { depthM: fishing.depthM, hour: date().hour, weather: state.weather, bait: bait() }, fishingDef, rng);
       if (fish === null) { fishing.secondsLeft = fishingDef.wait.maxSeconds; return; }
       spendBait();
       fishing = { phase: "bite", distanceM: fishing.distanceM, secondsLeft: fish.windowSeconds + HOOK_GRACE_SECONDS, fish };
@@ -336,6 +398,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   /** Lo pescado en el lago se cotiza como cajas de una pieza y de buena talla. */
   function goodsAt(from: string): readonly Crate[] {
     if (from === "farm") return state.farm.crates;
+    if (from === "sierra") return state.sierra.crates;
     if (from !== "pack") return state.travel.owned[from]?.cargo.crates ?? [];
     return state.catch.map((c) => ({ id: c.stackId, speciesId: c.speciesId, kg: c.weightKg, avgG: getSpecies(c.speciesId).farm?.harvestG ?? c.weightKg * 1000, freshness: c.freshness, sick: false }));
   }
@@ -343,7 +406,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   function splitGoods(from: string, shares: SaleShares): { sold: Crate[]; left: Crate[] } {
     const sold: Crate[] = [], left: Crate[] = [];
     for (const crate of goodsAt(from)) {
-      const share = Math.min(1, Math.max(0, shares[crate.speciesId] ?? 0)), kg = crate.kg * (from === "pack" ? Math.floor(share) : share);
+      const share = Math.min(1, Math.max(0, shares[goodsKey(crate)] ?? 0)), kg = crate.kg * (from === "pack" ? Math.floor(share) : share);
       if (kg > 0.001) sold.push({ ...crate, kg });
       if (crate.kg - kg > 0.001) left.push({ ...crate, kg: crate.kg - kg });
     }
@@ -352,7 +415,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   /** Cotiza sin tocar nada; `market.sell` aplica el mismo resultado. */
   function offerFor(buyerId: string, from: string, shares: SaleShares) {
     const buyer = buyerOf(buyerId), { sold, left } = splitGoods(from, shares), kg = sold.reduce((sum, c) => sum + c.kg, 0), none = { cents: 0, kg, left, markets: state.markets };
-    if (buyer === undefined || (buyerId === "granja") !== (from === "farm")) return { ...none, refused: "unknown_id" as const };
+    if (buyer === undefined || buyerId === "capital" || (from === "farm" ? buyerId !== "granja" : from === "sierra" ? buyerId !== "fonda" : buyerId === "granja")) return { ...none, refused: "unknown_id" as const };
     if (!buyerOpen(buyerId)) return { ...none, refused: "closed" as const };
     if (sold.length === 0) return { ...none, refused: "nothing_to_do" as const };
     for (const crate of sold) { const why = refusal(buyer, crate); if (why) return { ...none, refused: why }; }
@@ -369,15 +432,42 @@ export function createSimulation(options: { readonly seed: number } | { readonly
   const isPlace = (at: { x: number; z: number; yaw: number }): boolean => [at.x, at.z, at.yaw].every(Number.isFinite);
 
   /** Descuenta alimento de la bodega y lo carga al costo del lote. */
-  function useFeed(pond: PondState, kg: number): void {
-    state.farm.storeKg = Math.max(0, state.farm.storeKg - kg);
+  function useFeed(farm: FarmState, pond: PondState, kg: number): void {
+    farm.storeKg = Math.max(0, farm.storeKg - kg);
     pond.costCents += Math.round((kg / sackKg) * farmDef.feed.villageSackPrice * 100);
   }
 
-  function withPond(siteId: string, action: (pond: PondState, volumeM3: number) => Result<void, CommandError>): Result<void, CommandError> {
-    const site = getSite(siteId), pond = state.farm.ponds[siteId];
-    if (site === undefined || pond === undefined) return fail("unknown_id");
-    return pond.readyAt > state.totalMinutes ? fail("wrong_state") : action(pond, volumeOf(pondOf(site)));
+  function withPond(siteId: string, action: (pond: PondState, volumeM3: number, farm: FarmState) => Result<void, CommandError>): Result<void, CommandError> {
+    const site = getSite(siteId), farm = site && farmIn(regionOf(site)), pond = farm?.ponds[siteId];
+    if (site === undefined || farm === undefined || pond === undefined) return fail("unknown_id");
+    return pond.readyAt > state.totalMinutes ? fail("wrong_state") : action(pond, volumeOf(pondOf(site)), farm);
+  }
+  const hasLiveTank = (region: RegionId): boolean => Object.entries(state.travel.owned).some(([id, v]) => getVehicle(id)?.liveWell && state.travel.driving !== id && vehiclesOut()[id] === undefined && isAt(v, region));
+
+  /** Viaje a la capital sobre una copia: qué se vende, qué pedidos se entregan y cuánto cuesta. */
+  function planCapital(vehicleId: string, shares: SaleShares) {
+    const v = state.travel.owned[vehicleId], def = getVehicle(vehicleId), buyer = buyerOf("capital"), { capital } = city, km = 2 * capital.km;
+    if (v === undefined || def?.kmPerLiter == null || buyer === undefined) return null;
+    const load = Math.min(1, cargoKg(v.cargo) / def.cargoKg), fuelL = (km / 2 / def.kmPerLiter) * (2 + city.fuelLoaded * load), hours = capital.outMinutes / 60;
+    const [there] = [structuredCloneJson({ owned: { [vehicleId]: v }, driving: null, place: null, visitedCity: true } satisfies TravelState)];
+    ageCargo(there, hours);
+    let crates: Crate[] = there.owned[vehicleId]?.cargo.crates ?? [];
+    const arrival = crates.reduce((sum, c) => sum + c.freshness * c.kg, 0) / Math.max(0.01, crates.reduce((sum, c) => sum + c.kg, 0)), deals: { contract: CommerceState["contracts"][number]; cents: number }[] = [];
+    for (const contract of state.commerce.contracts) {
+      if (clientOf(contract.clientId)?.at !== "capital" || contract.dueDay - date().day > marketDef.contracts.earlyDays) continue;
+      const picked = pickForContract(contract, crates);
+      if (picked) { crates = picked.left; deals.push({ contract, cents: Math.round(contract.kg * contract.centsPerKg) }); }
+    }
+    const sold: Crate[] = [], left: Crate[] = [];
+    let refused: CommandError | null = null;
+    for (const c of crates) {
+      const share = Math.min(1, Math.max(0, shares[goodsKey(c)] ?? 0));
+      if (share > 0.001) { refused ??= refusal(buyer, c); sold.push({ ...c, kg: c.kg * share }); }
+      if (share < 0.999) left.push({ ...c, kg: c.kg * (1 - share) });
+    }
+    const kg = sold.reduce((sum, c) => sum + c.kg, 0), priced = priceCrates(state.commerce, buyer, sold, state.markets, date().day);
+    refused ??= !during(capital.hours) ? "closed" : v.fuelL < fuelL ? "no_fuel" : kg === 0 && deals.length === 0 ? "nothing_to_do" : kg > 0 && kg < buyer.minKg ? "too_little" : null;
+    return { v, def, km, fuelL, left, kg, cents: priced.cents, markets: priced.markets, deals, arrival, refused, tollCents: capital.toll * 100 };
   }
 
   /** Compra de un artículo. El equipo pesado de estanque va a donde diga `store`; lo demás se lleva puesto. */
@@ -408,7 +498,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     const { commerce, totalMinutes } = state, { day } = date(), { stall } = commerce;
     return {
       contracts: commerce.contracts.map((c) => ({ ...dealView(c), dueInDays: c.dueDay - day, done: c.done, missed: c.missed, open: c.dueDay - day <= marketDef.contracts.earlyDays })),
-      offers: commerce.offers.length, coldKg: coldCapacityKg(commerce, totalMinutes),
+      offers: commerce.offers.length, coldKg: coldCapacityKg(commerce, totalMinutes, "valley"), company: companyView(commerce.company, milestones(), day, state.accounts),
       stall: stall && { ...stall, kg: stallKg(stall), capacityKg: marketDef.stall.capacityKg },
       upgrades: marketDef.upgrades.flatMap((u) => { const at = commerce.upgrades[u.id]; return at === undefined ? [] : [{ id: u.id, ready: at <= totalMinutes, progress: Math.min(1, 1 - (at - totalMinutes) / (u.buildHours * 60)), hoursLeft: Math.max(0, (at - totalMinutes) / 60) }]; }),
     };
@@ -444,7 +534,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       for (; left > 0; left -= 60) passMinutes(Math.min(60, left));
       return ok(undefined);
     },
-    "fishing.cast": ({ distanceM, depthM }) => {
+    "fishing.cast": ({ distanceM, depthM, region = "valley" }) => {
       if (fishing.phase !== "idle") return fail("wrong_state");
       if (state.travel.driving !== null) return fail("wrong_state");
       if (state.farm.hands !== null) return fail("hands_full");
@@ -453,7 +543,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const { minSeconds, maxSeconds } = fishingDef.wait;
       const secondsLeft = rng.range(minSeconds, maxSeconds) * (bait() === null ? 1 : 0.7);
       const nibbles = Array.from({ length: Math.floor(rng.range(0, 3)) }, () => rng.range(1.2, secondsLeft - 1)).sort((a, b) => b - a);
-      fishing = { phase: "waiting", distanceM, depthM, secondsLeft, nibbles };
+      fishing = { phase: "waiting", region, distanceM, depthM, secondsLeft, nibbles };
       return ok(undefined);
     },
     "fishing.hook": () => {
@@ -515,7 +605,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     "shop.buyFeed": ({ deliver, credit }) => {
       const { farm } = state, { feed } = farmDef, cost = (feed.villageSackPrice + (deliver ? feed.deliveryFee : 0)) * 100;
       if (!standOpen()) return fail("closed");
-      if (deliver ? farm.storeKg + sackKg > feed.storeKg : farm.hands !== null) return fail(deliver ? "not_enough_space" : "hands_full");
+      if (deliver ? sackKg > feedRoomIn(farm) : farm.hands !== null) return fail(deliver ? "not_enough_space" : "hands_full");
       if (credit) {
         if (farm.creditCents + cost > feed.creditSacks * (feed.villageSackPrice + feed.deliveryFee) * 100) return fail("no_credit");
         farm.creditCents += cost;
@@ -528,7 +618,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       return ok(undefined);
     },
     "shop.buyFry": ({ speciesId, count }) => {
-      const s = farmableSpecies.find((f) => f.id === speciesId);
+      const s = speciesIn("valley").find((f) => f.id === speciesId);
       if (!standOpen()) return fail("closed");
       if (s === undefined || !Number.isInteger(count) || count < 1) return fail("unknown_id");
       if (state.farm.hands !== null) return fail("hands_full");
@@ -541,19 +631,21 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     "farm.build": ({ siteId }) => {
       const site = getSite(siteId);
       if (site === undefined) return fail("unknown_id");
-      if (state.farm.ponds[siteId]) return fail("already_owned");
+      const region = regionOf(site), farm = farmIn(region);
+      if (farm.ponds[siteId]) return fail("already_owned");
+      if ((region === "highlands" && !company().highlands) || company().level < (site.minLevel ?? 0)) return fail("no_papers");
       const cost = pondOf(site).price * 100;
       if (state.moneyCents < cost) return fail("not_enough_money");
       changeMoney(-cost, "farm");
-      state.farm.ponds[siteId] = newPond(state.totalMinutes, site.buildHours, seasonTemp());
+      farm.ponds[siteId] = newPond(state.totalMinutes, site.buildHours, seasonTemp(region));
       return ok(undefined);
     },
-    "farm.deposit": () => {
-      const { farm } = state;
-      if (farm.hands?.kind !== "feed") return fail("hands_empty");
-      if (farm.storeKg + farm.hands.kg > feedCapacityKg(state.commerce, state.totalMinutes)) return fail("not_enough_space");
-      farm.storeKg += farm.hands.kg;
-      farm.hands = null;
+    "farm.deposit": ({ region = "valley" }) => {
+      const farm = farmIn(region), { hands } = state.farm;
+      if (hands?.kind !== "feed") return fail("hands_empty");
+      if (hands.kg > feedRoomIn(farm)) return fail("not_enough_space");
+      farm.storeKg += hands.kg;
+      state.farm.hands = null;
       return ok(undefined);
     },
     "farm.dropHands": () => {
@@ -565,19 +657,22 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const { hands } = state.farm, site = getSite(siteId), s = farmableSpecies.find((f) => hands?.kind === "fry" && f.id === hands.speciesId);
       if (hands?.kind !== "fry" || site === undefined || s === undefined) return fail("hands_empty");
       if (pond.speciesId !== null) return fail("wrong_state");
+      if (s.region !== regionOf(site)) return fail("not_available_here");
       if (hands.count > maxCount(pondOf(site), s)) return fail("not_enough_space");
       stock(pond, hands, state.totalMinutes);
       state.farm.hands = null;
       return ok(undefined);
     }),
-    "farm.feed": ({ siteId, kg }) => withPond(siteId, (pond) => {
+    "farm.feed": ({ siteId, kg }) => withPond(siteId, (pond, _volume, farm) => {
       if (pond.speciesId === null || !(kg > 0)) return fail("nothing_to_do");
-      if (kg > state.farm.storeKg + 1e-6) return fail("not_enough_space");
-      useFeed(pond, kg);
+      if (kg > farm.storeKg + 1e-6) return fail("not_enough_space");
+      useFeed(farm, pond, kg);
       pond.feedKg += kg;
       return ok(undefined);
     }),
-    "farm.exchangeWater": ({ siteId }) => withPond(siteId, (pond, volume) => {
+    "farm.exchangeWater": ({ siteId }) => withPond(siteId, (pond, volume, farm) => {
+      // Al canal le entra agua nueva todo el tiempo: ahí se mueve la compuerta
+      if (farm.region === "highlands") return fail("not_available_here");
       const { share, pricePerM3, cooldownHours } = farmDef.exchange, cost = Math.round(volume * pricePerM3 * 100);
       if (state.totalMinutes - pond.exchangedAt < cooldownHours * 60) return fail("too_soon");
       if (state.moneyCents < cost) return fail("not_enough_money");
@@ -603,8 +698,8 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       pond.deadCount = pond.deadKg = 0;
       return ok(undefined);
     }),
-    "farm.install": ({ siteId, itemId }) => withPond(siteId, (pond) => {
-      const item = itemById.get(itemId), { equipment } = state.farm;
+    "farm.install": ({ siteId, itemId }) => withPond(siteId, (pond, _volume, { equipment }) => {
+      const item = itemById.get(itemId);
       if (item?.kind !== "equipment" || item.role === "kit" || !equipment[itemId]) return fail("unknown_id");
       if (item.role === "aerator" ? pond.aerator : pond.feeder !== null) return fail("already_owned");
       if (item.role === "aerator") pond.aerator = true;
@@ -612,11 +707,11 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       equipment[itemId] = (equipment[itemId] ?? 1) - 1;
       return ok(undefined);
     }),
-    "farm.fillFeeder": ({ siteId }) => withPond(siteId, (pond) => {
+    "farm.fillFeeder": ({ siteId }) => withPond(siteId, (pond, _volume, farm) => {
       if (pond.feeder === null) return fail("unknown_id");
-      const kg = Math.min(farmDef.feederKg - pond.feeder.kg, state.farm.storeKg);
+      const kg = Math.min(farmDef.feederKg - pond.feeder.kg, farm.storeKg);
       if (kg <= 0.01) return fail("nothing_to_do");
-      useFeed(pond, kg);
+      useFeed(farm, pond, kg);
       pond.feeder.kg += kg;
       return ok(undefined);
     }),
@@ -627,9 +722,30 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       pond.feeder.ration = ration;
       return ok(undefined);
     }),
-    "farm.harvest": ({ siteId, share }) => withPond(siteId, (pond) => {
+    "farm.setGate": ({ siteId, gate }) => withPond(siteId, (pond, _volume, farm) => {
+      if (farm.region !== "highlands" || !(gate >= 0 && gate <= 1)) return fail("unknown_id");
+      pond.gate = gate;
+      return ok(undefined);
+    }),
+    "plant.start": ({ region, speciesId, kg }) => {
+      const farm = farmIn(region), process = plantIn(state.commerce, state.totalMinutes, region)?.process;
+      if (process === undefined || !process.species.includes(speciesId)) return fail("unknown_id");
+      if (farm.batch !== null) return fail("wrong_state");
+      const fit = farm.crates.filter((c) => c.speciesId === speciesId && !c.form && !c.sick && c.freshness > 0.5), have = fit.reduce((sum, c) => sum + c.kg, 0), inKg = Math.min(kg, process.maxKg, have);
+      if (!(inKg >= 1)) return fail("nothing_to_do");
+      const cost = Math.round(inKg * process.costPerKg * 100);
+      if (state.moneyCents < cost) return fail("not_enough_money");
+      changeMoney(-cost, "farm");
+      const used: Crate[] = [], { left } = moveCrates(fit, used, inKg, newCrateId);
+      farm.crates = [...farm.crates.filter((c) => !fit.includes(c)), ...left];
+      farm.batch = { speciesId, form: process.form, inKg, outKg: inKg * marketDef.forms[process.form].yield, avgG: used.reduce((sum, c) => sum + c.avgG * c.kg, 0) / inKg, startedAt: state.totalMinutes, doneAt: state.totalMinutes + (process.hours + inKg * process.hoursPerKg) * 60 };
+      return ok(undefined);
+    },
+    "farm.harvest": ({ siteId, share, live }) => withPond(siteId, (pond, _volume, farm) => {
       if (!(share > 0)) return fail("nothing_to_do");
-      const result = harvest(state.farm, pond, share);
+      if (live && !hasLiveTank(farm.region)) return fail("no_vehicle");
+      if (live && pond.sick > 0) return fail("sick");
+      const result = harvest(farm, pond, share, live ? "live" : undefined);
       if (result === null) return fail("nothing_to_do");
       bus.emit("farm.harvested", { siteId, ...result });
       return ok(undefined);
@@ -698,13 +814,15 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       v.condition = 1;
       return ok(undefined);
     }),
-    "vehicle.tow": ({ vehicleId }) => withVehicle(vehicleId, (v, def) => {
+    "vehicle.tow": ({ vehicleId, to = "valley" }) => withVehicle(vehicleId, (v, def) => {
       if (state.travel.driving !== null && state.travel.driving !== vehicleId) return fail("wrong_state");
       if (fishing.phase !== "idle") return fail("wrong_state");
+      if (to === "highlands" && !company().highlands) return fail("no_papers");
       const cost = Math.min(state.moneyCents, def.towPrice * 100);
       if (cost > 0) changeMoney(-cost, "vehicle");
       state.travel.driving = null;
       v.at = null;
+      v.base = to;
       if (def.kmPerLiter !== null) v.fuelL = Math.max(v.fuelL, city.tow.reserveL * (28 / def.kmPerLiter));
       passMinutes(city.tow.minutes);
       return ok(undefined);
@@ -712,6 +830,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     "cargo.stow": ({ vehicleId }) => withVehicle(vehicleId, (v, def) => {
       const { hands } = state.farm;
       if (hands === null) return fail("hands_empty");
+      if (def.liveWell) return fail("not_available_here");
       if ((hands.kind === "feed" ? hands.kg : city.fryBagKg) > roomKg(v, def.cargoKg) || (hands.kind === "fry" && v.cargo.fry !== null)) return fail("not_enough_space");
       if (hands.kind === "feed") v.cargo.sacks++;
       else v.cargo.fry = hands;
@@ -731,9 +850,10 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       }
       return ok(undefined);
     }),
-    "cargo.load": ({ vehicleId, what, amount }) => withVehicle(vehicleId, (v, def) => {
-      const { farm } = state, room = roomKg(v, def.cargoKg);
+    "cargo.load": ({ vehicleId, what, amount, region = "valley" }) => withVehicle(vehicleId, (v, def) => {
+      const farm = farmIn(region), room = roomKg(v, def.cargoKg);
       if (!(amount > 0)) return fail("nothing_to_do");
+      if (def.liveWell && !what.startsWith("crates")) return fail("not_available_here");
       if (what === "feed") {
         const sacks = Math.min(Math.floor(amount), Math.floor(farm.storeKg / sackKg + 1e-6));
         if (sacks < 1) return fail("nothing_to_do");
@@ -741,9 +861,9 @@ export function createSimulation(options: { readonly seed: number } | { readonly
         farm.storeKg = Math.max(0, farm.storeKg - sacks * sackKg);
         v.cargo.sacks += sacks;
       } else if (what.startsWith("crates")) {
-        const wanted = farm.crates.filter((c) => what === "crates" || what === `crates:${c.speciesId}`), others = farm.crates.filter((c) => !wanted.includes(c));
+        const wanted = farm.crates.filter((c) => (what === "crates" || what === `crates:${goodsKey(c)}`) && canCarry(def, c)), others = farm.crates.filter((c) => !wanted.includes(c));
         if (wanted.length === 0) return fail("nothing_to_do");
-        const { left, movedKg } = moveCrates(wanted, v.cargo.crates, Math.min(amount, room), () => `h${farm.nextCrateId++}`);
+        const { left, movedKg } = moveCrates(wanted, v.cargo.crates, Math.min(amount, room), newCrateId);
         if (movedKg < 0.05) return fail("not_enough_space");
         farm.crates = [...others, ...left];
       } else {
@@ -755,19 +875,19 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       }
       return ok(undefined);
     }),
-    "cargo.unload": ({ vehicleId, what, amount }) => withVehicle(vehicleId, ({ cargo }) => {
-      const { farm } = state;
+    "cargo.unload": ({ vehicleId, what, amount, region = "valley" }) => withVehicle(vehicleId, ({ cargo }) => {
+      const farm = farmIn(region);
       if (!(amount > 0)) return fail("nothing_to_do");
       if (what === "feed") {
-        const fits = Math.floor((feedCapacityKg(state.commerce, state.totalMinutes) - farm.storeKg) / sackKg + 1e-6), sacks = Math.min(Math.floor(amount), cargo.sacks);
+        const fits = Math.floor(feedRoomIn(farm) / sackKg + 1e-6), sacks = Math.min(Math.floor(amount), cargo.sacks);
         if (sacks < 1) return fail("nothing_to_do");
         if (fits < 1) return fail("not_enough_space");
         farm.storeKg += Math.min(sacks, fits) * sackKg;
         cargo.sacks -= Math.min(sacks, fits);
       } else if (what.startsWith("crates")) {
-        const wanted = cargo.crates.filter((c) => what === "crates" || what === `crates:${c.speciesId}`), others = cargo.crates.filter((c) => !wanted.includes(c));
+        const wanted = cargo.crates.filter((c) => what === "crates" || what === `crates:${goodsKey(c)}`), others = cargo.crates.filter((c) => !wanted.includes(c));
         if (wanted.length === 0) return fail("nothing_to_do");
-        cargo.crates = [...others, ...moveCrates(wanted, farm.crates, amount, () => `h${farm.nextCrateId++}`).left];
+        cargo.crates = [...others, ...moveCrates(wanted, farm.crates, amount, newCrateId).left];
       } else {
         const have = cargo.gear[what] ?? 0;
         if (have < amount || !Number.isInteger(amount)) return fail("nothing_to_do");
@@ -782,6 +902,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const cost = sacks * (sacks >= city.feed.bulkSacks ? city.feed.bulkPrice : economy.feed.sackPrice) * 100, v = vehicleId === null ? null : state.travel.owned[vehicleId], def = vehicleId === null ? undefined : getVehicle(vehicleId);
       if (v === undefined) return fail("unknown_id");
       if (vehicleId !== null && vehiclesOut()[vehicleId] !== undefined) return fail("vehicle_out");
+      if (def?.liveWell) return fail("not_available_here");
       if (v === null && sacks > 1) return fail("no_vehicle");
       if (v === null && state.farm.hands !== null) return fail("hands_full");
       if (v !== null && sacks * sackKg > roomKg(v, def?.cargoKg ?? 0)) return fail("not_enough_space");
@@ -811,13 +932,14 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       const kg = gearKg(itemId);
       if (kg <= city.handCarryKg) return buyItem(itemId, city.gearFactor, () => undefined);
       if (vehicleId === null) return fail("no_vehicle");
-      return withVehicle(vehicleId, (v, def) => (kg > roomKg(v, def.cargoKg) ? fail("not_enough_space") : buyItem(itemId, city.gearFactor, () => { v.cargo.gear[itemId] = (v.cargo.gear[itemId] ?? 0) + 1; })));
+      return withVehicle(vehicleId, (v, def) => (def.liveWell ? fail("not_available_here") : kg > roomKg(v, def.cargoKg) ? fail("not_enough_space") : buyItem(itemId, city.gearFactor, () => { v.cargo.gear[itemId] = (v.cargo.gear[itemId] ?? 0) + 1; })));
     },
     "city.order": ({ upgradeId }) => {
       const def = upgradeOf(upgradeId);
       if (def === undefined) return fail("unknown_id");
       if (!cityOpen()) return fail("closed");
       if (state.commerce.upgrades[upgradeId] !== undefined) return fail("already_owned");
+      if (company().level < (def.minLevel ?? 0) || (def.region === "highlands" && !company().highlands)) return fail("no_papers");
       if (state.moneyCents < def.price * 100) return fail("not_enough_money");
       changeMoney(-def.price * 100, "farm");
       state.commerce.upgrades[upgradeId] = state.totalMinutes + def.buildHours * 60;
@@ -830,6 +952,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (offer.refused !== null) return fail(offer.refused);
       state.markets = offer.markets;
       if (from === "farm") state.farm.crates = offer.left;
+      else if (from === "sierra") state.sierra.crates = offer.left;
       else if (from === "pack") { const kept = new Set(offer.left.map((c) => c.id)); state.catch = state.catch.filter((c) => kept.has(c.stackId)); inventoryChanged(); }
       else { const v = state.travel.owned[from]; if (v) v.cargo.crates = offer.left; }
       settleSale(offer.cents, offer.kg, buyerId);
@@ -838,13 +961,14 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     "contract.sign": ({ offerId }) => {
       const { commerce } = state, offer = commerce.offers.find((o) => o.id === offerId);
       if (offer === undefined) return fail("unknown_id");
-      if (commerce.contracts.length >= marketDef.contracts.maxActive) return fail("too_many");
+      if (commerce.contracts.length >= levelOf(company().level).contracts) return fail("too_many");
       signOffer(commerce, offer, date().day);
       return ok(undefined);
     },
     "contract.deliver": ({ contractId, vehicleId }) => withVehicle(vehicleId, (v) => {
       const { commerce } = state, contract = commerce.contracts.find((c) => c.id === contractId), client = contract && clientOf(contract.clientId);
       if (contract === undefined || client === undefined) return fail("unknown_id");
+      if (client.at === "capital") return fail("not_available_here");
       if (!buyerOpen(client.at)) return fail("closed");
       if (contract.dueDay - date().day > marketDef.contracts.earlyDays) return fail("too_soon");
       const picked = pickForContract(contract, v.cargo.crates);
@@ -870,18 +994,18 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       return ok(undefined);
     },
     "stall.stock": ({ vehicleId, speciesId, kg }) => withVehicle(vehicleId, (v) => {
-      const { stall } = state.commerce, mine = v.cargo.crates.filter((c) => c.speciesId === speciesId && !c.sick), room = marketDef.stall.capacityKg - (stall ? stallKg(stall) : 0);
+      const { stall } = state.commerce, mine = v.cargo.crates.filter((c) => c.speciesId === speciesId && !c.sick && !c.form), room = marketDef.stall.capacityKg - (stall ? stallKg(stall) : 0);
       if (stall === null) return fail("unknown_id");
       if (mine.length === 0 || !(kg > 0)) return fail(v.cargo.crates.some((c) => c.speciesId === speciesId) ? "sick" : "nothing_to_do");
       if (room < 0.05) return fail("not_enough_space");
-      const { left } = moveCrates(mine, stall.crates, Math.min(kg, room), () => `h${state.farm.nextCrateId++}`);
+      const { left } = moveCrates(mine, stall.crates, Math.min(kg, room), newCrateId);
       v.cargo.crates = [...v.cargo.crates.filter((c) => !mine.includes(c)), ...left];
       return ok(undefined);
     }),
     "stall.takeBack": ({ vehicleId }) => withVehicle(vehicleId, (v, def) => {
       const { stall } = state.commerce;
       if (stall === null || stall.crates.length === 0) return fail("nothing_to_do");
-      const { left, movedKg } = moveCrates(stall.crates, v.cargo.crates, roomKg(v, def.cargoKg), () => `h${state.farm.nextCrateId++}`);
+      const { left, movedKg } = moveCrates(stall.crates, v.cargo.crates, roomKg(v, def.cargoKg), newCrateId);
       if (movedKg < 0.05) return fail("not_enough_space");
       stall.crates = left;
       return ok(undefined);
@@ -895,7 +1019,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     "crew.hire": ({ candidateId }) => {
       const { crew } = state, candidate = crew.board.find((c) => c.id === candidateId);
       if (candidate === undefined) return fail("unknown_id");
-      if (crew.workers.length >= crewDef.maxStaff) return fail("too_many");
+      if (milestones().staff >= levelOf(company().level).staff) return fail("too_many");
       if (state.moneyCents < candidate.wage * 100) return fail("not_enough_money");
       hire(crew, candidate, date().day);
       return ok(undefined);
@@ -912,7 +1036,17 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (w.job?.task === "haul") return fail("wrong_state");
       const due = w.workedToday ? Math.min(state.moneyCents, Math.round(w.wage * crewDef.shifts[w.shift].pay) * 100) : 0;
       if (due > 0) changeMoney(-due, "wages");
-      state.crew.workers = state.crew.workers.filter((o) => o !== w);
+      for (const crew of [state.crew, state.sierraCrew]) crew.workers = crew.workers.filter((o) => o !== w);
+      return ok(undefined);
+    }),
+    "crew.assign": ({ workerId, region }) => withWorker(workerId, (w) => {
+      const from = state.crew.workers.includes(w) ? state.crew : state.sierraCrew, to = region === "valley" ? state.crew : state.sierraCrew;
+      if (region === "highlands" && !company().highlands) return fail("no_papers");
+      if (from === to) return fail("nothing_to_do");
+      if (w.job?.task === "haul") return fail("wrong_state");
+      w.job = null;
+      from.workers = from.workers.filter((o) => o !== w);
+      to.workers.push(w);
       return ok(undefined);
     }),
     "crew.setShift": ({ workerId, shift }) => withWorker(workerId, (w) => {
@@ -948,13 +1082,84 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       w.guidedUntil = until;
       return ok(undefined);
     }),
-    "crew.setOrders": (change) => {
-      const next = { ...state.crew.orders, ...change };
-      if (!["best", "granja", "hold"].includes(next.sellTo) || !Number.isInteger(next.feedSacks) || next.feedSacks < 0 || next.feedSacks > 60 || !Number.isInteger(next.reserveCents) || next.reserveCents < 0) return fail("unknown_id");
-      if (Object.entries(next.restock).some(([siteId, plan]) => getSite(siteId) === undefined || (plan !== "same" && plan !== "none" && !farmableSpecies.some((s) => s.id === plan)))) return fail("unknown_id");
-      state.crew.orders = { ...next, restock: { ...next.restock } };
+    "crew.setOrders": ({ region = "valley", ...change }) => {
+      const crew = region === "valley" ? state.crew : state.sierraCrew, next = { ...crew.orders, ...change };
+      if (!["best", "granja", "hold"].includes(next.sellTo) || !Number.isInteger(next.feedSacks) || next.feedSacks < 0 || next.feedSacks > 60 || !Number.isInteger(next.reserveCents) || next.reserveCents < 0 || typeof next.process !== "boolean") return fail("unknown_id");
+      if (Object.entries(next.restock).some(([siteId, plan]) => getSite(siteId) === undefined || (plan !== "same" && plan !== "none" && !speciesIn(region).some((s) => s.id === plan)))) return fail("unknown_id");
+      crew.orders = { ...next, restock: { ...next.restock } };
       return ok(undefined);
     },
+    "company.upgrade": () => {
+      const next = companyDef.levels[company().level + 1];
+      if (next === undefined) return fail("already_owned");
+      if (!cityOpen()) return fail("closed");
+      if (missing(next, milestones())) return fail("no_papers");
+      if (state.moneyCents < next.price * 100) return fail("not_enough_money");
+      changeMoney(-next.price * 100, "company");
+      company().level++;
+      bus.emit("company.level", { level: company().level });
+      return ok(undefined);
+    },
+    "company.borrow": ({ amount }) => {
+      if (!cityOpen()) return fail("closed");
+      if (company().loan !== null) return fail("already_owned");
+      if (!companyDef.loan.amounts.includes(amount) || amount > levelOf(company().level).loan) return fail("no_papers");
+      if (company().lateEver >= companyDef.loan.badAfter) return fail("no_credit");
+      company().loan = newLoan(amount * 100);
+      // No es una venta: entra al dinero sin contar como ingreso
+      state.moneyCents += amount * 100;
+      bus.emit("money.changed", { deltaCents: amount * 100, balanceCents: state.moneyCents, reason: "loan" });
+      return ok(undefined);
+    },
+    "company.repay": ({ amountCents }) => {
+      const { loan } = company(), cents = Math.min(amountCents, loan?.owedCents ?? 0);
+      if (!cityOpen()) return fail("closed");
+      if (loan === null || !(cents > 0)) return fail("nothing_to_do");
+      if (state.moneyCents < cents) return fail("not_enough_money");
+      changeMoney(-Math.round(cents), "loan");
+      loan.owedCents -= Math.round(cents);
+      if (loan.owedCents <= 0) { company().loan = null; bus.emit("company.loanPaid", {}); }
+      return ok(undefined);
+    },
+    "company.seal": () => {
+      const { seal } = companyDef;
+      if (!cityOpen()) return fail("closed");
+      if (company().level < seal.minLevel) return fail("no_papers");
+      if (company().seal !== null) return fail("already_owned");
+      if (state.moneyCents < seal.price * 100) return fail("not_enough_money");
+      changeMoney(-seal.price * 100, "company");
+      company().seal = { nextAudit: nextAudit(date().day, rng), strikes: 0, last: null };
+      return ok(undefined);
+    },
+    "company.openHighlands": () => {
+      if (company().highlands) return fail("already_owned");
+      if (company().level < 2) return fail("no_papers");
+      if (state.moneyCents < economy.regionLicense * 100) return fail("not_enough_money");
+      changeMoney(-economy.regionLicense * 100, "company");
+      company().highlands = true;
+      return ok(undefined);
+    },
+    "travel.capital": ({ vehicleId, shares }) => withVehicle(vehicleId, (v, def) => {
+      if (!def.longHaul) return fail("no_vehicle");
+      if (fishing.phase !== "idle") return fail("wrong_state");
+      const plan = planCapital(vehicleId, shares);
+      if (plan === null) return fail("unknown_id");
+      if (plan.refused !== null) return fail(plan.refused);
+      if (state.moneyCents < plan.tollCents) return fail("not_enough_money");
+      changeMoney(-plan.tollCents, "vehicle");
+      driveKm(def, v, city.capital.km, false);
+      state.markets = plan.markets;
+      v.cargo.crates = plan.left;
+      if (plan.kg > 0) settleSale(plan.cents, plan.kg, "capital");
+      for (const { contract, cents } of plan.deals) {
+        const finished = recordDelivery(state.commerce, contract);
+        settleSale(cents, contract.kg, "pedidos");
+        bus.emit("contract.delivered", { clientId: contract.clientId, cents, finished });
+      }
+      driveKm(def, v, city.capital.km, false);
+      passMinutes(city.capital.outMinutes + city.capital.backMinutes + 30);
+      return ok(undefined);
+    }),
     "travel.bus": ({ to }) => {
       if (state.travel.driving !== null || fishing.phase !== "idle") return fail("wrong_state");
       if (!during(city.bus.hours)) return fail("closed");
@@ -994,6 +1199,12 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       return priceCatch(state.catch.filter((c) => wanted.has(c.stackId))).cents;
     },
     quoteSale(buyerId, from, shares): SaleQuote { const { cents, kg, refused } = offerFor(buyerId, from, shares); return { cents, kg, refused }; },
+    quoteCapital(vehicleId, shares): CapitalQuote {
+      const plan = planCapital(vehicleId, shares);
+      if (plan === null) return { cents: 0, kg: 0, costCents: 0, fuelL: 0, dealsCents: 0, refused: "unknown_id", arrival: 0 };
+      const { cents, kg, fuelL, refused, arrival, tollCents, deals } = plan;
+      return { cents, kg, fuelL, refused, arrival, costCents: tollCents + Math.round(fuelL * economy.fuelPricePerLiter * 100), dealsCents: deals.reduce((sum, d) => sum + d.cents, 0) };
+    },
     market: marketView,
     snapshot() {
       const now = date();
@@ -1003,7 +1214,9 @@ export function createSimulation(options: { readonly seed: number } | { readonly
         moneyCents: state.moneyCents, standOpen: standOpen(),
         inventory: { usedKg: usedKg(), capacityKg: capacityKg(), catch: state.catch },
         gear: { rodId: state.rodId, backpackId: state.backpackId, baits: state.baits, activeBait: state.activeBait },
-        fishing: fishingView(), farm: farmView(state.farm, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes)), crew: crewView(state.crew, now.day, state.totalMinutes), travel: travelView(state.travel, vehiclesOut(), cityOpen(), during(city.fuelHours)), buyerHere: buyerHere(), commerce: commerceView(), log: state.log,
+        fishing: fishingView(), farm: farmView(state.farm, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes, "valley"), hasLiveTank("valley")), crew: crewView(state.crew, "valley", now.day, state.totalMinutes),
+        sierra: { farm: farmView(state.sierra, state.totalMinutes, feedCapacityKg(state.commerce, state.totalMinutes, "highlands"), hasLiveTank("highlands")), crew: crewView(state.sierraCrew, "highlands", now.day, state.totalMinutes), coldKg: coldCapacityKg(state.commerce, state.totalMinutes, "highlands"), airTempC: airTemperature(economy.climateC.highlands[now.season], now.hour + now.minute / 60, state.weather) },
+        travel: travelView(state.travel, vehiclesOut(), cityOpen(), during(city.fuelHours)), buyerHere: buyerHere(), commerce: commerceView(), log: state.log,
         ledger: { ...state.ledger, days: state.accounts, today: state.ledger.today.day === now.day ? state.ledger.today : { day: now.day, earnedCents: 0, spentCents: 0 } },
       };
     },

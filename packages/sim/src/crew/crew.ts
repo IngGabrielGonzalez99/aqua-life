@@ -1,6 +1,6 @@
-import { crew as rules, economy, farm as farmDef } from "@aqua/content";
-import type { RoleDef, RoleId, ShiftId, SkillId, TaskDef, TaskId, TraitDef } from "@aqua/content";
-import { comfortableCount, FARM_STEP_MINUTES, farmableSpecies, getSite, harvest, pondOf, pondView, stock } from "../aquaculture/farm.ts";
+import { city, crew as rules, economy, farm as farmDef } from "@aqua/content";
+import type { ProcessDef, RegionId, RoleDef, RoleId, ShiftId, SkillId, TaskDef, TaskId, TraitDef } from "@aqua/content";
+import { comfortableCount, crateId, FARM_STEP_MINUTES, farmableSpecies, flowsOf, getSite, harvest, pondOf, pondView, sitesIn, speciesIn, stock } from "../aquaculture/farm.ts";
 import type { FarmState, PondState } from "../aquaculture/farm.ts";
 import { MARKET_SHARE } from "../aquaculture/growth.ts";
 import type { CandidateView, CrewLogEntry, CrewLogKind, CrewView, JobView, PondView, SellPlan, WorkerView } from "../contracts/simulation.ts";
@@ -23,7 +23,7 @@ export interface Candidate {
   care: number;
   wage: number;
 }
-export interface Job { task: TaskId; siteId: string | null; startedAt: number; until: number; vehicleId: string | null; /** A quién orienta el encargado. */ withId: string | null }
+export interface Job { task: TaskId; siteId: string | null; startedAt: number; until: number; vehicleId: string | null; /** A quién orienta el encargado. */ withId: string | null; /** El viaje sigue hasta la capital. */ capital?: boolean; /** Pasa por la otra granja, que no tiene quien maneje. */ detour?: boolean }
 export interface Worker extends Candidate {
   shift: ShiftId;
   /** Descansa sin goce de sueldo hasta que se le llame. */
@@ -42,7 +42,7 @@ export interface Worker extends Candidate {
   done: number;
   mistakes: number;
 }
-export interface Orders { sellTo: SellPlan; feedSacks: number; harvest: boolean; /** Qué sembrar en cada estanque: una especie, "same" o "none". */ restock: Record<string, string>; reserveCents: number }
+export interface Orders { sellTo: SellPlan; feedSacks: number; harvest: boolean; /** Qué sembrar en cada estanque: una especie, "same" o "none". */ restock: Record<string, string>; reserveCents: number; process: boolean }
 export interface CrewState {
   workers: Worker[];
   board: Candidate[];
@@ -63,12 +63,14 @@ export interface CrewState {
   warned: Record<string, number>;
 }
 
-export interface Errand { readonly kind: "delivered" | "city_sale" | "bought_feed" | "serviced"; readonly kg: number; readonly cents: number }
+export interface Errand { readonly kind: "delivered" | "city_sale" | "capital_sale" | "bought_feed" | "serviced"; readonly kg: number; readonly cents: number }
 
 /** Lo que el personal necesita del resto del juego. Las reglas del dinero y del mercado viven afuera. */
 export interface CrewHost {
   readonly farm: FarmState;
   money(): number;
+  /** Lo que el personal puede gastar: respeta el fondo que pidió el dueño y, como mínimo, la raya de hoy de los dos equipos. */
+  spare(): number;
   pay(cents: number, reason: "wages" | "purchase"): void;
   feedPond(pond: PondState, kg: number): void;
   exchangeWater(siteId: string): boolean;
@@ -84,10 +86,18 @@ export interface CrewHost {
   /** Vehículo libre en la granja con el que se puede ir y volver. `null` si no hay. */
   freeVehicle(): string | null;
   hasVehicle(): boolean;
-  depart(vehicleId: string, worker: Worker): void;
+  /** Carga y sale. Dice si le conviene seguir hasta la capital y si pasa por la otra granja. */
+  depart(vehicleId: string, worker: Worker): { readonly capital: boolean; readonly detour: boolean };
+  /** A la otra granja, sin chofer propio, se le acaba el alimento. */
+  otherHungry(): boolean;
   /** Lo que hizo en la ciudad: entregar, vender, cargar gasolina y comprar alimento. */
-  errands(vehicleId: string, worker: Worker, slip: boolean): readonly Errand[];
+  errands(vehicleId: string, worker: Worker, slip: boolean, capital: boolean): readonly Errand[];
   comeBack(vehicleId: string): void;
+  /** Hay camión de peces vivos en la granja: la cosecha espera viva. */
+  liveTank(): boolean;
+  /** Sala de proceso libre y los kilos que conviene meter, sin tocar lo apartado para pedidos. */
+  plantLot(): { readonly process: ProcessDef; readonly speciesId: string; readonly kg: number } | null;
+  startPlant(speciesId: string, kg: number): boolean;
   report(entry: CrewLogEntry): void;
   quit(worker: Worker): void;
 }
@@ -104,7 +114,7 @@ const pickOne = <T>(rng: Rng, list: readonly T[]): T => { const item = list[Math
 export function newCrew(): CrewState {
   return {
     workers: [], board: [], boardDay: -99, advertised: false, nextId: 1, log: [], readings: {}, checked: {}, skipped: {}, nursery: null, lastSpecies: {}, warned: {},
-    orders: { sellTo: "best", feedSacks: rules.orders.feedSacks, harvest: true, restock: {}, reserveCents: rules.orders.reserve * 100 },
+    orders: { sellTo: "best", feedSacks: rules.orders.feedSacks, harvest: true, restock: {}, reserveCents: rules.orders.reserve * 100, process: true },
   };
 }
 
@@ -114,8 +124,8 @@ export function fairWage(w: Pick<Candidate, "role" | "skills">): number {
   return Math.round((economy.workerDailyWage[w.role] * (rules.wage.base + rules.wage.perSkill * skill)) / 5) * 5;
 }
 
-function makeCandidate(state: CrewState, role: RoleDef, rng: Rng): Candidate {
-  const taken = new Set([...state.workers, ...state.board].map((p) => p.name)), free = rules.names.filter((n) => !taken.has(n.name)), who = pickOne(rng, free.length > 0 ? free : rules.names), trait = pickOne(rng, rules.traits);
+function makeCandidate(state: CrewState, role: RoleDef, rng: Rng, others: readonly Worker[]): Candidate {
+  const taken = new Set([...state.workers, ...state.board, ...others].map((p) => p.name)), free = rules.names.filter((n) => !taken.has(n.name)), who = pickOne(rng, free.length > 0 ? free : rules.names), trait = pickOne(rng, rules.traits);
   const main = taskOf(role.tasks[0] ?? "feed").skill;
   const skills = Object.fromEntries(skillsFor(role).map((s) => [s, clamp(rng.range(...rules.skill) * (s === main ? 1 : 0.75) + (trait.skill ?? 0), 0.08, 0.95)]));
   const base = { id: `w${state.nextId++}`, name: who.name, bun: who.bun, look: Math.floor(rng.next() * 1000), role: role.id, trait: trait.id, skills, pace: rng.range(...rules.pace) * trait.pace, care: clamp(rng.range(...rules.care) + trait.care, 0.1, 0.97) };
@@ -123,7 +133,7 @@ function makeCandidate(state: CrewState, role: RoleDef, rng: Rng): Candidate {
 }
 
 /** Papelitos nuevos en el tablón. Siempre hay al menos un ayudante. */
-export function refreshBoard(state: CrewState, day: number, rng: Rng): void {
+export function refreshBoard(state: CrewState, day: number, rng: Rng, away: readonly Worker[] = []): void {
   state.board = [];
   state.boardDay = day;
   state.advertised = false;
@@ -131,7 +141,7 @@ export function refreshBoard(state: CrewState, day: number, rng: Rng): void {
     let roll = rng.next() * rules.roles.reduce((sum, r) => sum + r.odds, 0);
     const others = rules.roles.filter((r) => !state.board.some((c) => c.role === r.id && r.id !== "helper"));
     const role = i === 0 ? roleOf("helper") : (others.find((r) => (roll -= r.odds) <= 0) ?? others[0] ?? roleOf("helper"));
-    state.board.push(makeCandidate(state, role, rng));
+    state.board.push(makeCandidate(state, role, rng, away));
   }
 }
 
@@ -149,17 +159,23 @@ export function inShift(shift: ShiftId, hour: number): boolean {
   return from < to ? hour >= from && hour < to : hour >= from || hour < to;
 }
 
+/** Lo que cuesta un día de todo el equipo, en centavos. */
+export const payrollCents = (state: CrewState): number => state.workers.reduce((sum, w) => sum + (w.resting ? 0 : Math.round(w.wage * rules.shifts[w.shift].pay) * 100), 0);
+
 // ---------- Qué falta por hacer ----------
 
 interface Need { readonly task: TaskId; readonly siteId: string | null; readonly kg: number; readonly withId: string | null }
 
-const readyPonds = (farm: FarmState, now: number): { view: ReadyPond; pond: PondState }[] => farmDef.sites.flatMap((site) => {
-  const pond = farm.ponds[site.id], view = pondView(site, pond, now);
-  return pond && view.phase === "ready" ? [{ view, pond }] : [];
-});
-const plannedSpecies = (state: CrewState, siteId: string): string | null => {
+const readyPonds = (farm: FarmState, now: number): { view: ReadyPond; pond: PondState }[] => {
+  const flows = flowsOf(farm, now);
+  return sitesIn(farm.region).flatMap((site) => {
+    const pond = farm.ponds[site.id], view = pondView(site, pond, now, flows[site.id]);
+    return pond && view.phase === "ready" ? [{ view, pond }] : [];
+  });
+};
+const plannedSpecies = (state: CrewState, siteId: string, region: RegionId): string | null => {
   const plan = state.orders.restock[siteId] ?? "same", id = plan === "same" ? state.lastSpecies[siteId] ?? null : plan;
-  return id !== null && farmableSpecies.some((s) => s.id === id) ? id : null;
+  return id !== null && speciesIn(region).some((s) => s.id === id) ? id : null;
 };
 /** Kilos diarios que comen todos los estanques: con eso se sabe si la bodega alcanza. */
 const dailyFeedKg = (farm: FarmState, now: number): number => readyPonds(farm, now).reduce((sum, { view }) => sum + (view.lot?.dailyKg ?? 0), 0);
@@ -179,10 +195,11 @@ function pending(state: CrewState, host: CrewHost, now: number): Need[] {
       if (state.orders.harvest && lot.avgG >= MARKET_SHARE * (farmableSpecies.find((s) => s.id === lot.speciesId)?.farm.harvestG ?? Infinity)) add("harvest", siteId, (lot.count * lot.avgG) / 1000);
       if (now - (state.readings[siteId] ?? NEVER) > halfDay) add("water", siteId);
       if (now - (state.checked[siteId] ?? NEVER) > halfDay) add("health", siteId);
-    } else if (plannedSpecies(state, siteId) !== null && host.standOpen()) add("stock", siteId);
+    } else if (plannedSpecies(state, siteId, farm.region) !== null && host.standOpen()) add("stock", siteId);
     if (view.dead > 0 || pond.feedKg > Math.max(1, (lot?.dailyKg ?? 0) * 0.9)) add("clean", siteId);
   }
-  const loose = farm.crates.filter((c) => !c.packed && !c.sick).reduce((sum, c) => sum + c.kg, 0);
+  if (state.orders.process && host.plantLot() !== null) add("process", null, host.plantLot()?.kg ?? 0);
+  const loose = farm.crates.filter((c) => !c.packed && !c.sick && !c.form).reduce((sum, c) => sum + c.kg, 0);
   if (loose > 0.5) add("pack", null, Math.min(loose, rules.packing.maxKg));
   if (wantsTrip(state, host, now) && hour >= rules.haul.leaveHours[0] && hour < rules.haul.leaveHours[1] && host.freeVehicle() !== null) add("haul");
   if (wantsOrder(state, host, now)) add("manage");
@@ -193,18 +210,24 @@ function pending(state: CrewState, host: CrewHost, now: number): Need[] {
 const drives = (state: CrewState): boolean => state.workers.some((w) => !w.resting && w.tasks.includes("haul"));
 function wantsTrip(state: CrewState, host: CrewHost, now: number): boolean {
   // La cosecha recién sacada espera a que la clasifiquen, si alguien lo tiene entre lo primero de su lista
-  if (host.farm.crates.some((c) => !c.packed && !c.sick && c.freshness > 0.6) && state.workers.some((w) => w.job?.task === "pack" || (working(w, now) && w.job?.task !== "haul" && w.tasks.slice(0, 3).includes("pack")))) return false;
-  const low = host.farm.storeKg < feedTargetKg(state, host.farm, now) * 0.5 && host.feedRoomKg() >= economy.feed.sackKg * 2 && host.money() - state.orders.reserveCents > economy.feed.sackPrice * 200;
-  return low || host.dueKg() > 0 || (state.orders.sellTo !== "hold" && state.orders.sellTo !== "granja" && host.looseKg() >= rules.haul.minKg);
+  if (host.farm.crates.some((c) => !c.packed && !c.sick && !c.form && c.freshness > 0.6) && state.workers.some((w) => w.job?.task === "pack" || (working(w, now) && w.job?.task !== "haul" && w.tasks.slice(0, 3).includes("pack")))) return false;
+  // Primero se llena la sala de proceso, si hay quien la atienda; lo que no quepa sí viaja
+  if (state.orders.process && host.plantLot() !== null && state.workers.some((w) => w.tasks.includes("process") && working(w, now) && w.job?.task !== "haul")) return false;
+  const low = host.farm.storeKg < feedTargetKg(state, host.farm, now) * 0.5 && host.feedRoomKg() >= economy.feed.sackKg * 2 && host.spare() > economy.feed.sackPrice * 200;
+  return low || host.otherHungry() || host.dueKg() > 0 || (state.orders.sellTo !== "hold" && state.orders.sellTo !== "granja" && host.looseKg() >= rules.haul.minKg);
 }
+/** Un costal del pueblo puesto en la bodega, en centavos. Subirlo a la sierra cuesta más. */
+const orderPrice = (farm: FarmState): number => (farmDef.feed.villageSackPrice + farmDef.regions[farm.region].deliveryFee) * 100;
 /** El encargado pide costales al pueblo: a diario si nadie maneja, y solo de urgencia si hay chofer. */
 function wantsOrder(state: CrewState, host: CrewHost, now: number): boolean {
   if (state.workers.some((w) => w.job?.task === "haul")) return false;
   const day = dailyFeedKg(host.farm, now), least = drives(state) && host.hasVehicle() ? day * 0.5 : feedTargetKg(state, host.farm, now) * 0.5;
-  return day > 0 && state.orders.feedSacks > 0 && host.farm.storeKg < least && host.standOpen() && host.feedRoomKg() >= economy.feed.sackKg && host.money() - state.orders.reserveCents >= (farmDef.feed.villageSackPrice + farmDef.feed.deliveryFee) * 100;
+  return day > 0 && state.orders.feedSacks > 0 && host.farm.storeKg < least && host.standOpen() && host.feedRoomKg() >= economy.feed.sackKg && host.spare() >= orderPrice(host.farm);
 }
 function wantsGateSale(state: CrewState, host: CrewHost): boolean {
   const { sellTo } = state.orders;
+  // Don Chuy no sube a la sierra
+  if (host.farm.region !== "valley") return false;
   return cratesKg(host.farm) > 1 && (sellTo === "granja" || (sellTo !== "hold" && !(drives(state) && host.hasVehicle())));
 }
 
@@ -223,7 +246,7 @@ export function mistakeOdds(w: Worker, task: TaskId, now: number, waiting: numbe
 export function stepCrew(state: CrewState, host: CrewHost, now: number, rng: Rng): void {
   if (state.nursery && now > state.nursery.until) state.nursery = null;
   const say = (kind: CrewLogKind, w: Worker | null, more: Partial<CrewLogEntry> = {}): void => {
-    const entry: CrewLogEntry = { at: now, kind, workerId: w?.id ?? null, name: w?.name ?? null, siteId: null, kg: 0, cents: 0, speciesId: null, ...more };
+    const entry: CrewLogEntry = { at: now, kind, workerId: w?.id ?? null, name: w?.name ?? null, siteId: null, kg: 0, cents: 0, speciesId: null, region: host.farm.region, ...more };
     state.log = [...state.log, entry].slice(-LOG_SIZE);
     host.report(entry);
   };
@@ -247,7 +270,7 @@ export function stepCrew(state: CrewState, host: CrewHost, now: number, rng: Rng
       continue;
     }
     const def = taskOf(next.task), vehicleId = next.task === "haul" ? host.freeVehicle() : null;
-    if (next.task === "haul") { if (vehicleId === null) continue; host.depart(vehicleId, w); w.job = { task: "haul", siteId: null, startedAt: now, until: now + rules.haul.legMinutes, vehicleId, withId: null }; say("left", w); continue; }
+    if (next.task === "haul") { if (vehicleId === null) continue; const { capital, detour } = host.depart(vehicleId, w); w.job = { task: "haul", siteId: null, startedAt: now, until: now + rules.haul.legMinutes, vehicleId, withId: null, capital, detour }; say("left", w); continue; }
     w.job = { task: next.task, siteId: next.siteId, startedAt: now, until: now + Math.max(FARM_STEP_MINUTES / 2, (def.minutes + def.perKg * next.kg) / paceOf(w, next.task)), vehicleId: null, withId: next.withId };
   }
 }
@@ -261,15 +284,20 @@ function learn(w: Worker, task: TaskId, now: number, weight = 1): void {
 }
 const waitingFor = (state: CrewState, host: CrewHost, w: Worker, now: number): number => pending(state, host, now).filter((n) => w.tasks.includes(n.task)).length;
 
+const legOf = (job: Job): number => rules.haul.legMinutes + (job.detour ? rules.haul.detourMinutes : 0);
+/** Lo que tarda entre llegar a la ciudad y emprender el regreso. */
+const awayMinutes = (job: Job): number => rules.haul.cityMinutes + (job.capital ? city.capital.outMinutes + city.capital.backMinutes + 60 : 0);
+
 /** La ida, la vuelta por la ciudad y el regreso son un solo trabajo que se paga aunque termine el turno. */
 function stepTrip(state: CrewState, host: CrewHost, w: Worker, job: Job, now: number, rng: Rng, say: Say): void {
-  const { legMinutes, cityMinutes } = rules.haul, gone = now - job.startedAt, before = gone - FARM_STEP_MINUTES, passed = (minute: number): boolean => before < minute && gone >= minute;
+  const legMinutes = legOf(job), cityMinutes = awayMinutes(job), gone = now - job.startedAt, before = gone - FARM_STEP_MINUTES, passed = (minute: number): boolean => before < minute && gone >= minute;
   w.workedToday = true;
   if (job.vehicleId === null) { w.job = null; return; }
-  if (passed(legMinutes + cityMinutes)) {
+  // En la capital se vende al llegar, no al volver
+  if (passed(job.capital ? legMinutes + rules.haul.cityMinutes / 2 + city.capital.outMinutes + 30 : legMinutes + cityMinutes)) {
     const slip = rng.chance(mistakeOdds(w, "haul", now, 0));
     if (slip) { w.mistakes++; say("slip_haul", w); }
-    for (const { kind, kg, cents } of host.errands(job.vehicleId, w, slip)) say(kind, w, { kg, cents });
+    for (const { kind, kg, cents } of host.errands(job.vehicleId, w, slip, job.capital ?? false)) say(kind, w, { kg, cents });
   }
   if (!passed(2 * legMinutes + cityMinutes)) return;
   host.comeBack(job.vehicleId);
@@ -279,11 +307,17 @@ function stepTrip(state: CrewState, host: CrewHost, w: Worker, job: Job, now: nu
 }
 
 function finish(state: CrewState, host: CrewHost, w: Worker, job: Job, now: number, rng: Rng, say: Say, warn: (kind: CrewLogKind, w: Worker) => void): void {
-  const { farm } = host, { siteId } = job, site = siteId === null ? undefined : getSite(siteId), pond = siteId === null ? undefined : farm.ponds[siteId], view = site ? pondView(site, pond, now) : null;
+  const { farm } = host, { siteId } = job, site = siteId === null ? undefined : getSite(siteId), pond = siteId === null ? undefined : farm.ponds[siteId], view = site ? pondView(site, pond, now, flowsOf(farm, now)[site.id]) : null;
   const slip = rng.chance(mistakeOdds(w, job.task, now, waitingFor(state, host, w, now)));
   const oops = (kind: CrewLogKind, more: Partial<CrewLogEntry> = {}): void => { w.mistakes++; say(kind, w, { siteId, ...more }); };
   learn(w, job.task, now);
   if (job.task === "pack") return pack(farm, w, slip, oops, say);
+  if (job.task === "process") {
+    const lot = host.plantLot();
+    // Quien falla corta mal y desperdicia una parte
+    if (lot && host.startPlant(lot.speciesId, lot.kg)) { if (slip && farm.batch) { farm.batch.outKg *= 0.88; oops("slip_pack"); } say("processed", w, { kg: lot.kg, speciesId: lot.speciesId }); }
+    return;
+  }
   if (job.task === "manage") return manage(state, host, w, job, slip, now, oops, say);
   // El jugador pudo atender el estanque mientras tanto: entonces ya no hay nada que hacer
   if (siteId === null || !site || !pond || view?.phase !== "ready") return;
@@ -310,38 +344,39 @@ function finish(state: CrewState, host: CrewHost, w: Worker, job: Job, now: numb
       return;
     case "water":
       state.readings[siteId] = now;
+      if (view.flow) { if (slip) oops("slip_water"); else balanceGates(farm, now); return; }
       if (view.water.pollution <= 0.3 || view.exchangeInHours > 0) return;
       if (slip) { oops("slip_water"); return; }
-      if (host.money() - view.exchangeCents < state.orders.reserveCents) { warn("no_money", w); return; }
+      if (host.spare() < view.exchangeCents) { warn("no_money", w); return; }
       if (host.exchangeWater(siteId)) say("exchanged", w, { siteId, cents: view.exchangeCents });
       return;
     case "health":
       state.checked[siteId] = now;
       if (!lot || lot.sick === 0 || lot.treated) return;
       if (slip) { oops("slip_health"); return; }
-      if (host.money() - view.treatmentCents < state.orders.reserveCents) { warn("no_money", w); return; }
+      if (host.spare() < view.treatmentCents) { warn("no_money", w); return; }
       if (host.treat(siteId)) say("treated", w, { siteId, cents: view.treatmentCents });
       return;
     case "harvest": {
       const own = farm.hands;
       farm.hands = null;
-      const result = harvest(farm, pond, 1), born = farm.hands as FarmState["hands"];
+      const result = harvest(farm, pond, 1, state.orders.sellTo === "best" && pond.sick === 0 && host.liveTank() ? "live" : undefined), born = farm.hands as FarmState["hands"];
       farm.hands = own;
       if (!result) return;
       if (born?.kind === "fry") state.nursery = { speciesId: born.speciesId, count: born.count, until: now + farmDef.fryBag.safeHours * 60 };
       const last = farm.crates.at(-1);
-      if (last) { last.freshness = 1 - rules.craft.roughHarvest * (1 - skillOf(w, "harvest")); if (slip) last.kg *= 0.93; }
+      if (last) { last.freshness = (last.form === "live" ? 0.95 : 1) - rules.craft.roughHarvest * (1 - skillOf(w, "harvest")); if (slip) last.kg *= 0.93; }
       if (slip) { oops("slip_harvest", { kg: result.kg * 0.07 }); }
       say("harvested", w, { siteId, speciesId: result.speciesId, kg: result.kg * (slip ? 0.93 : 1) });
       return;
     }
     case "stock": {
-      const s = farmableSpecies.find((k) => k.id === plannedSpecies(state, siteId));
+      const s = farmableSpecies.find((k) => k.id === plannedSpecies(state, siteId, farm.region));
       if (lot || !s) return;
-      const want = Math.floor(comfortableCount(pondOf(site), s) * (slip ? 1.45 : 0.95)), free = state.nursery?.speciesId === s.id ? Math.min(want, state.nursery.count) : 0;
-      const left = host.money() - state.orders.reserveCents - farmDef.feed.deliveryFee * 100, bought = Math.min(want - free, Math.max(0, Math.floor(left / (s.farm.fryPrice * 100)))), count = free + bought;
+      const fee = farmDef.regions[farm.region].deliveryFee * 100, want = Math.floor(comfortableCount(pondOf(site), s) * (slip ? 1.45 : 0.95)), free = state.nursery?.speciesId === s.id ? Math.min(want, state.nursery.count) : 0;
+      const left = host.spare() - fee, bought = Math.min(want - free, Math.max(0, Math.floor(left / (s.farm.fryPrice * 100)))), count = free + bought;
       if (count < want * 0.4) { warn("no_money", w); return; }
-      const cents = bought > 0 ? Math.round(bought * s.farm.fryPrice * 100) + farmDef.feed.deliveryFee * 100 : 0;
+      const cents = bought > 0 ? Math.round(bought * s.farm.fryPrice * 100) + fee : 0;
       if (cents > 0) host.pay(cents, "purchase");
       if (state.nursery && free > 0) state.nursery = null;
       stock(pond, { kind: "fry", speciesId: s.id, count, packed: count, ageHours: 0 }, now);
@@ -353,14 +388,20 @@ function finish(state: CrewState, host: CrewHost, w: Worker, job: Job, now: numb
   }
 }
 
+/** Abre más la compuerta donde hay más kilos de pez, sin dejar ningún canal seco. */
+function balanceGates(farm: FarmState, now: number): void {
+  const ponds = sitesIn(farm.region).flatMap((site) => { const p = farm.ponds[site.id]; return p && p.readyAt <= now ? [{ p, load: (p.count * p.avgG) / 1000 / pondOf(site).areaM2 }] : []; }), most = Math.max(0.01, ...ponds.map((o) => o.load));
+  for (const { p, load } of ponds) p.gate = Math.round((0.25 + 0.75 * (load / most)) * 20) / 20;
+}
+
 /** Separa por talla, lava y pone hielo nuevo. */
 function pack(farm: FarmState, w: Worker, slip: boolean, oops: (kind: CrewLogKind, more?: Partial<CrewLogEntry>) => void, say: Say): void {
   let room = rules.packing.maxKg, done = 0;
   for (const c of [...farm.crates]) {
-    if (c.packed || c.sick || room < 0.5) continue;
+    if (c.packed || c.sick || c.form || room < 0.5) continue;
     const kg = Math.min(c.kg, room);
     room -= kg; done += kg;
-    if (kg < c.kg - 0.01) { farm.crates.push({ ...c, id: `h${farm.nextCrateId++}`, kg: c.kg - kg }); c.kg = kg; }
+    if (kg < c.kg - 0.01) { farm.crates.push({ ...c, id: crateId(farm), kg: c.kg - kg }); c.kg = kg; }
     c.packed = true;
     if (slip) c.freshness = Math.max(0, c.freshness - 0.18);
   }
@@ -373,8 +414,8 @@ function manage(state: CrewState, host: CrewHost, w: Worker, job: Job, slip: boo
   const mate = job.withId === null ? undefined : state.workers.find((o) => o.id === job.withId);
   if (mate) { mate.guidedUntil = Math.max(mate.guidedUntil, now + rules.guide.managerHours * 60); return; }
   if (wantsOrder(state, host, now)) {
-    const price = (farmDef.feed.villageSackPrice + farmDef.feed.deliveryFee) * 100, need = (drives(state) && host.hasVehicle() ? dailyFeedKg(host.farm, now) : feedTargetKg(state, host.farm, now)) - host.farm.storeKg;
-    const sacks = Math.min(Math.ceil(need / economy.feed.sackKg) + (slip ? 3 : 0), Math.floor(host.feedRoomKg() / economy.feed.sackKg), Math.floor((host.money() - state.orders.reserveCents) / price));
+    const price = orderPrice(host.farm), need = (drives(state) && host.hasVehicle() ? dailyFeedKg(host.farm, now) : feedTargetKg(state, host.farm, now)) - host.farm.storeKg;
+    const sacks = Math.min(Math.ceil(need / economy.feed.sackKg) + (slip ? 3 : 0), Math.floor(host.feedRoomKg() / economy.feed.sackKg), Math.floor((host.spare()) / price));
     if (sacks < 1) return;
     host.pay(sacks * price, "purchase");
     host.farm.storeKg += sacks * economy.feed.sackKg;
@@ -388,7 +429,7 @@ function manage(state: CrewState, host: CrewHost, w: Worker, job: Job, slip: boo
 }
 
 /** Amanece: se pagan salarios, cambia el ánimo y llegan candidatos. */
-export function stepCrewDay(state: CrewState, host: CrewHost, day: number, now: number, rng: Rng): void {
+export function stepCrewDay(state: CrewState, host: CrewHost, day: number, now: number, rng: Rng, away: readonly Worker[] = []): void {
   const { mood } = rules;
   for (const w of [...state.workers]) {
     if (!w.workedToday) continue;
@@ -398,7 +439,7 @@ export function stepCrewDay(state: CrewState, host: CrewHost, day: number, now: 
     if (paid) { host.pay(due, "wages"); w.unpaidDays = 0; } else w.unpaidDays++;
     const short = fairWage(w) > w.wage * mood.fairGap;
     w.mood = clamp(paid ? (short ? Math.max(Math.min(w.mood, w.wage < fairWage(w) * mood.insult ? 0 : mood.patience), w.mood - mood.underpaid) : Math.min(Math.max(mood.best, w.mood), w.mood + mood.rise)) : w.mood - mood.unpaid);
-    const entry = (kind: CrewLogKind): CrewLogEntry => ({ at: now, kind, workerId: w.id, name: w.name, siteId: null, kg: 0, cents: due, speciesId: null });
+    const entry = (kind: CrewLogKind): CrewLogEntry => ({ at: now, kind, workerId: w.id, name: w.name, siteId: null, kg: 0, cents: due, speciesId: null, region: host.farm.region });
     if (w.mood < mood.quitBelow && w.job?.task !== "haul") {
       state.workers = state.workers.filter((o) => o !== w);
       state.log = [...state.log, entry("quit")].slice(-LOG_SIZE);
@@ -406,23 +447,24 @@ export function stepCrewDay(state: CrewState, host: CrewHost, day: number, now: 
     } else if (!paid) { state.log = [...state.log, entry("unpaid")].slice(-LOG_SIZE); host.report(entry("unpaid")); }
     else if (short && w.daysWorked % 4 === 0) { state.log = [...state.log, entry("raise")].slice(-LOG_SIZE); host.report(entry("raise")); }
   }
-  if (state.advertised || day - state.boardDay >= rules.board.days) refreshBoard(state, day, rng);
+  if (host.farm.region === "valley" && (state.advertised || day - state.boardDay >= rules.board.days)) refreshBoard(state, day, rng, away);
 }
 
 // ---------- Lo que se ve ----------
 
 function jobView(job: Job, now: number): JobView {
-  const { legMinutes, cityMinutes } = rules.haul, gone = now - job.startedAt;
+  const legMinutes = legOf(job), cityMinutes = awayMinutes(job), gone = now - job.startedAt;
   if (job.task === "haul") {
     const leg = gone < legMinutes ? "out" : gone < legMinutes + cityMinutes ? "city" : "back";
-    return { task: "haul", siteId: null, withId: null, vehicleId: job.vehicleId, leg, progress: clamp(leg === "out" ? gone / legMinutes : leg === "city" ? (gone - legMinutes) / cityMinutes : (gone - legMinutes - cityMinutes) / legMinutes), minutesLeft: Math.max(0, 2 * legMinutes + cityMinutes - gone) };
+    return { task: "haul", siteId: null, withId: null, vehicleId: job.vehicleId, capital: job.capital ?? false, detour: job.detour ?? false, leg, progress: clamp(leg === "out" ? gone / legMinutes : leg === "city" ? (gone - legMinutes) / cityMinutes : (gone - legMinutes - cityMinutes) / legMinutes), minutesLeft: Math.max(0, 2 * legMinutes + cityMinutes - gone) };
   }
-  return { task: job.task, siteId: job.siteId, withId: job.withId, vehicleId: null, leg: null, progress: clamp(gone / Math.max(1, job.until - job.startedAt)), minutesLeft: Math.max(0, job.until - now) };
+  return { task: job.task, siteId: job.siteId, withId: job.withId, vehicleId: null, leg: null, capital: false, detour: false, progress: clamp(gone / Math.max(1, job.until - job.startedAt)), minutesLeft: Math.max(0, job.until - now) };
 }
 
 const candidateView = (c: Candidate): CandidateView => ({ id: c.id, name: c.name, bun: c.bun, look: c.look, role: c.role, trait: c.trait, skills: c.skills, pace: c.pace, care: c.care, wage: c.wage });
-export function crewView(state: CrewState, day: number, now: number): CrewView {
+export function crewView(state: CrewState, region: RegionId, day: number, now: number): CrewView {
   return {
+    region,
     workers: state.workers.map((w): WorkerView => ({
       ...candidateView(w), shift: w.shift, resting: w.resting, tasks: w.tasks, mood: w.mood, daysWorked: w.daysWorked, guided: w.guidedUntil > now, unpaidDays: w.unpaidDays, done: w.done, mistakes: w.mistakes, fairWage: fairWage(w), slipOdds: mistakeOdds(w, w.tasks[0] ?? roleOf(w.role).tasks[0] ?? "feed", now, 0),
       present: w.job?.task === "haul" || working(w, now + 1), late: !w.resting && inShift(w.shift, (now % MINUTES_PER_DAY) / 60) && now < w.lateUntil, job: w.job && jobView(w.job, now), payCents: Math.round(w.wage * rules.shifts[w.shift].pay) * 100,

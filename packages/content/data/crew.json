@@ -15,12 +15,13 @@
     { "id": "water", "name": "Vigilar el agua", "description": "Mide cada estanque y cambia el agua sucia.", "skill": "water", "minutes": 25, "perKg": 0 },
     { "id": "health", "name": "Revisar peces", "description": "Busca enfermos y los trata a tiempo.", "skill": "water", "minutes": 25, "perKg": 0 },
     { "id": "pack", "name": "Clasificar y empacar", "description": "Deja las cajas parejas y con hielo: pagan más y aguantan más.", "skill": "packing", "minutes": 25, "perKg": 0.2 },
+    { "id": "process", "name": "Procesar", "description": "Pone a trabajar la sala de fileteado o el ahumadero.", "skill": "packing", "minutes": 45, "perKg": 0.15 },
     { "id": "haul", "name": "Llevar a la ciudad", "description": "Entrega pedidos, vende la cosecha y trae alimento en tu vehículo.", "skill": "driving", "minutes": 210, "perKg": 0 },
     { "id": "manage", "name": "Administrar", "description": "Orienta al equipo, pide alimento y vende a don Chuy si nadie maneja.", "skill": "command", "minutes": 30, "perKg": 0 }
   ],
   "roles": [
-    { "id": "helper", "name": "Ayudante", "description": "Alimenta, cosecha, resiembra y limpia.", "tasks": ["feed", "harvest", "stock", "clean", "pack"], "odds": 0.45 },
-    { "id": "technician", "name": "Técnico", "description": "Cuida el agua, cura a los peces y empaca.", "tasks": ["health", "water", "pack", "feed"], "odds": 0.2 },
+    { "id": "helper", "name": "Ayudante", "description": "Alimenta, cosecha, resiembra y limpia.", "tasks": ["feed", "harvest", "stock", "clean", "pack", "process"], "odds": 0.45 },
+    { "id": "technician", "name": "Técnico", "description": "Cuida el agua, cura a los peces y empaca.", "tasks": ["health", "water", "pack", "process", "feed"], "odds": 0.2 },
     { "id": "driver", "name": "Chofer", "description": "Lleva la cosecha a San Jacinto y regresa con alimento. Necesita tu moto o tu camioneta.", "tasks": ["haul", "harvest", "clean"], "odds": 0.2 },
     { "id": "manager", "name": "Encargado", "description": "Reduce los errores de todos y surte la bodega. Conviene con tres estanques o más.", "tasks": ["manage", "water", "health"], "odds": 0.15 }
   ],
@@ -43,7 +44,7 @@
   "lateOdds": 0.06,
   "mood": { "start": 0.75, "best": 0.9, "rise": 0.05, "underpaid": 0.05, "patience": 0.35, "insult": 0.72, "unpaid": 0.35, "quitBelow": 0.15, "fairGap": 1.15 },
   "packing": { "quality": 1.12, "keep": 1.7, "maxKg": 220 },
-  "haul": { "legMinutes": 60, "cityMinutes": 90, "leaveHours": [6.5, 16], "minKg": 50, "splitSkill": 0.5, "serviceBelow": 0.45, "stallKg": 60, "reachM": 90 },
+  "haul": { "legMinutes": 60, "cityMinutes": 90, "leaveHours": [6.5, 16], "minKg": 50, "splitSkill": 0.5, "serviceBelow": 0.45, "stallKg": 60, "capitalBefore": 13, "detourMinutes": 30 },
   "orders": { "reserve": 300, "feedSacks": 8, "feedDays": 3 },
   "names": [
     { "name": "Toño Reyes", "bun": false }, { "name": "Chela Ríos", "bun": true }, { "name": "Beto Salas", "bun": false }, { "name": "Rosa Tapia", "bun": true }, { "name": "Nacho Vega", "bun": false },

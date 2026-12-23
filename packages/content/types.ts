@@ -65,6 +65,8 @@ export interface VehicleDef {
   readonly handling: HandlingDef;
   readonly refrigerated: boolean;
   readonly liveWell: boolean;
+  /** Aguanta la carretera a la capital. */
+  readonly longHaul?: boolean;
 }
 
 export interface PondDef {
@@ -74,6 +76,8 @@ export interface PondDef {
   readonly depthM: number;
   readonly price: number;
   readonly upkeepPerDay: number;
+  /** Solo los canales: litros por segundo que admite. El agua del arroyo pasa de largo y trae el oxígeno. */
+  readonly maxLps?: number;
 }
 
 export interface EconomyDef {
@@ -124,10 +128,28 @@ export interface EquipmentDef extends ItemBase { readonly kind: "equipment"; rea
 export type ItemDef = RodDef | BackpackDef | BaitDef | EquipmentDef;
 
 /** Terreno de la propiedad donde cabe un estanque. Su posición en el mundo la decide el cliente. */
-export interface SiteDef { readonly id: string; readonly name: string; /** Cómo se llama antes de excavarlo. */ readonly land: string; readonly pondId: string; readonly buildHours: number }
+export interface SiteDef { readonly id: string; readonly name: string; /** Cómo se llama antes de excavarlo. */ readonly land: string; readonly pondId: string; readonly buildHours: number; /** Sin región, está en el valle. */ readonly region?: RegionId; /** Nivel de empresa que hace falta para construir. */ readonly minLevel?: number }
+
+/** Cada región tiene su bodega, su patio y su camino. `x` y `z` son el centro de la granja en el mundo. */
+export interface RegionDef { readonly name: string; readonly x: number; readonly z: number; /** Hasta qué distancia del centro un vehículo está en la granja. */ readonly reachM: number; readonly storeKg: number; readonly deliveryFee: number; readonly kmToCity: number }
+/** El arroyo de la sierra: el caudal cambia con la estación y se reparte entre los canales abiertos. */
+export interface StreamDef {
+  readonly flowLps: Readonly<Record<Season, number>>;
+  /** Oxígeno (mg/L) que gasta cada kilo de pez con un litro por segundo. */
+  readonly o2PerKg: number;
+  /** Parte de la suciedad que se lleva cada vuelta completa de agua. */
+  readonly renewal: number;
+  /** Cuánto sigue el agua a la temperatura del aire. */
+  readonly airShare: number;
+  readonly dry: { readonly chance: number; readonly factor: number; readonly days: Range };
+}
 
 export interface FarmDef {
   readonly sites: readonly SiteDef[];
+  readonly regions: Readonly<Record<RegionId, RegionDef>>;
+  readonly stream: StreamDef;
+  /** Horas que aguanta un pez vivo en la tina de espera. */
+  readonly liveTankHours: number;
   readonly feed: { readonly villageSackPrice: number; readonly deliveryFee: number; readonly storeKg: number; readonly creditSacks: number };
   /** Los alevines viajan en bolsa con oxígeno: aguantan sin bajas `safeHours` y ninguno pasa de `lastHours`. */
   readonly fryBag: { readonly safeHours: number; readonly lastHours: number };
@@ -158,7 +180,13 @@ export interface CityDef {
   readonly wear: { readonly offroad: number; readonly loaded: number; readonly weakBelow: number; readonly stallPerKm: number };
   /** Consumo extra con la carga completa. */
   readonly fuelLoaded: number;
+  /** Viaje al mercado grande. No se maneja: el camión se va por la carretera y regresa. */
+  readonly capital: { readonly name: string; readonly km: number; readonly outMinutes: number; readonly backMinutes: number; readonly toll: number; /** Horas en que conviene salir. */ readonly hours: Range };
 }
+
+/** Cómo se vende: "whole" es entero y en hielo. */
+export type ProductForm = "fillet" | "smoked" | "live";
+export interface FormDef { readonly name: string; /** Kilos de producto por kilo de pescado. */ readonly yield: number; /** Precio por kilo respecto al entero. */ readonly value: number; /** Demanda respecto al entero. */ readonly demand: number; /** Cuántas veces más dura en hielo. */ readonly keep: number }
 
 /** Quien compra al momento. `factor` va sobre el mayoreo y `depth` dice cuánto aguanta antes de bajar el precio. */
 export interface BuyerDef {
@@ -173,6 +201,7 @@ export interface BuyerDef {
   /** Parte de la talla de cosecha. */
   readonly minSize: number;
   readonly takesSick: boolean;
+  readonly accepts: readonly ("whole" | ProductForm)[];
 }
 export type StallLevel = "low" | "fair" | "high";
 /** Quien pide entregas periódicas a precio fijo. */
@@ -181,6 +210,7 @@ export interface ClientDef {
   readonly name: string;
   /** Comprador en cuyo local se entrega. */
   readonly at: string;
+  /** Especies, o "especie:presentación". */
   readonly species: readonly string[];
   readonly kg: Range;
   readonly every: Range;
@@ -190,15 +220,23 @@ export interface ClientDef {
   readonly minSize: number;
   /** Entregas cumplidas con otros clientes antes de que se fije en ti. */
   readonly afterDeliveries: number;
+  readonly minLevel?: number;
+  /** Solo aparece cuando ya se trabaja en esa región. */
+  readonly region?: RegionId;
+  /** Exige el sello de calidad. */
+  readonly seal?: boolean;
 }
-export interface RivalDef { readonly id: string; readonly name: string; readonly species: readonly string[]; readonly every: Range; readonly kg: Range }
+export interface RivalDef { readonly id: string; readonly name: string; readonly species: readonly string[]; readonly every: Range; readonly kg: Range; readonly minLevel?: number }
 export interface MarketEventDef { readonly id: string; readonly name: string; readonly text: string; readonly season: Season; /** Días de la estación, contando desde 0. */ readonly from: number; readonly to: number; readonly wholesale: number; readonly retail: number; readonly demand: number }
 export interface ShockDef { readonly id: string; readonly name: string; readonly text: string; readonly factor: number; readonly days: Range; /** `null` = todas. */ readonly species: readonly string[] | null }
-/** Obra de almacén en la granja. */
-export interface UpgradeDef { readonly id: string; readonly name: string; readonly description: string; readonly price: number; readonly buildHours: number; readonly feedKg: number; readonly crateKg: number; /** Cuántas veces más dura la cosecha dentro. */ readonly keep: number; readonly powerPerDay: number }
+/** Transformación por tandas. */
+export interface ProcessDef { readonly form: ProductForm; readonly species: readonly string[]; readonly maxKg: number; readonly hours: number; readonly hoursPerKg: number; readonly costPerKg: number }
+/** Obra de almacén o de proceso en la granja. */
+export interface UpgradeDef { readonly id: string; readonly name: string; readonly description: string; readonly price: number; readonly buildHours: number; readonly feedKg: number; readonly crateKg: number; /** Cuántas veces más dura la cosecha dentro. */ readonly keep: number; readonly powerPerDay: number; readonly minLevel?: number; readonly region?: RegionId; readonly process?: ProcessDef }
 
 export interface MarketDef {
   readonly buyers: readonly BuyerDef[];
+  readonly forms: Readonly<Record<ProductForm, FormDef>>;
   readonly trend: { readonly pull: number; readonly noise: number; readonly historyDays: number };
   readonly stall: { /** Se paga solo los días que abre con mercancía. */ readonly rentPerDay: number; readonly commission: number; readonly hours: Range; readonly capacityKg: number; /** Parte de la demanda diaria que pasa por el puesto. */ readonly demandShare: number; readonly iceFactor: number; readonly levels: Readonly<Record<StallLevel, { readonly price: number; readonly demand: number }>> };
   readonly contracts: {
@@ -219,12 +257,26 @@ export interface MarketDef {
   readonly upgrades: readonly UpgradeDef[];
 }
 
+// ---------- Empresa ----------
+
+/** Escalón de la empresa. `needs` son metas cumplidas de verdad, no solo dinero. */
+export interface CompanyLevelDef {
+  readonly id: string; readonly name: string; readonly text: string; readonly price: number;
+  readonly needs: { readonly soldKg?: number; readonly delivered?: number; readonly staff?: number; readonly highlandPonds?: number };
+  readonly staff: number; readonly contracts: number; /** Préstamo máximo. */ readonly loan: number; /** Parte de la ganancia de la estación que se paga de impuestos. */ readonly tax: number;
+}
+export interface CompanyDef {
+  readonly levels: readonly CompanyLevelDef[];
+  readonly loan: { readonly amounts: readonly number[]; readonly interest: number; readonly days: number; readonly lateFee: number; /** Pagos fallados con los que ya no prestan. */ readonly badAfter: number };
+  readonly seal: { readonly price: number; readonly minLevel: number; readonly bonus: number; readonly auditEvery: Range; readonly maxPollution: number; readonly maxCrowding: number; readonly strikes: number; readonly buyers: readonly string[] };
+}
+
 // ---------- Personal ----------
 
 export type RoleId = "helper" | "technician" | "driver" | "manager";
 export type SkillId = "field" | "water" | "packing" | "driving" | "command";
 export type ShiftId = "morning" | "evening" | "night";
-export type TaskId = "feed" | "harvest" | "stock" | "clean" | "water" | "health" | "pack" | "haul" | "manage";
+export type TaskId = "feed" | "harvest" | "stock" | "clean" | "water" | "health" | "pack" | "process" | "haul" | "manage";
 
 export interface TaskDef { readonly id: TaskId; readonly name: string; readonly description: string; readonly skill: SkillId; /** Lo que tarda alguien de ritmo normal. */ readonly minutes: number; readonly perKg: number }
 export interface RoleDef { readonly id: RoleId; readonly name: string; readonly description: string; /** En el orden en que las hace si no se le pide otra cosa. */ readonly tasks: readonly TaskId[]; readonly odds: number }
@@ -252,7 +304,7 @@ export interface CrewDef {
   readonly lateOdds: number;
   readonly mood: { readonly start: number; readonly best: number; readonly rise: number; readonly underpaid: number; /** Ánimo mínimo al que llega quien solo espera un aumento. */ readonly patience: number; /** Por debajo de esta parte de lo justo, se termina yendo. */ readonly insult: number; readonly unpaid: number; readonly quitBelow: number; readonly fairGap: number };
   readonly packing: { readonly quality: number; readonly keep: number; readonly maxKg: number };
-  readonly haul: { readonly legMinutes: number; readonly cityMinutes: number; readonly leaveHours: Range; readonly minKg: number; /** Desde este oficio reparte la carga entre compradores. */ readonly splitSkill: number; readonly serviceBelow: number; readonly stallKg: number; /** Hasta qué distancia del centro de la granja va por el vehículo. */ readonly reachM: number };
+  readonly haul: { readonly legMinutes: number; readonly cityMinutes: number; readonly leaveHours: Range; readonly minKg: number; /** Desde este oficio reparte la carga entre compradores. */ readonly splitSkill: number; readonly serviceBelow: number; readonly stallKg: number; /** Hora límite para salir rumbo a la capital. */ readonly capitalBefore: number; /** Lo que añade a cada trayecto pasar por la otra granja. */ readonly detourMinutes: number };
   readonly orders: { readonly reserve: number; readonly feedSacks: number; /** Días de alimento que procuran tener, aunque el mínimo pedido sea menor. */ readonly feedDays: number };
   readonly names: readonly { readonly name: string; readonly bun: boolean }[];
 }

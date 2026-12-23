@@ -1,4 +1,4 @@
-import type { RoleId, Season, ShiftId, SkillId, StallLevel, TaskId } from "@aqua/content";
+import type { ProductForm, RegionId, RoleId, Season, ShiftId, SkillId, StallLevel, TaskId } from "@aqua/content";
 import type { CalendarDate } from "../core/clock.ts";
 import type { DeathCause } from "../aquaculture/farm.ts";
 import type { Stage, WaterState } from "../aquaculture/growth.ts";
@@ -17,6 +17,8 @@ export interface Simulation {
   quoteCatch(stackIds: readonly string[]): number;
   /** Lo que pagaría un comprador ahora mismo, antes de descontar el crédito, o por qué no compra. */
   quoteSale(buyerId: string, from: GoodsPlace, shares: SaleShares): SaleQuote;
+  /** Lo mismo para un viaje a la capital, contando la frescura que se pierde en el camino. */
+  quoteCapital(vehicleId: string, shares: SaleShares): CapitalQuote;
   /** Precios, noticias, pedidos y almacén. Se calcula al pedirlo: es para las pantallas, no para cada cuadro. */
   market(): MarketView;
   on<K extends keyof GameEvents>(type: K, handler: (event: GameEvents[K]) => void): () => void;
@@ -42,13 +44,17 @@ export type CommandError =
   | "not_fresh"
   | "too_small"
   | "too_little"
+  /** Ese comprador no quiere esa presentación. */
+  | "wrong_form"
+  /** Hace falta subir de nivel la empresa. */
+  | "no_papers"
   | "too_many"
   /** Un trabajador anda con ese vehículo. */
   | "vehicle_out";
 
-/** Dónde está la mercancía: "farm" (junto a la bodega), "pack" (mochila) o el identificador de un vehículo. */
+/** Dónde está la mercancía: "farm" (junto a la bodega del valle), "sierra" (junto a la de la sierra), "pack" (mochila) o el identificador de un vehículo. */
 export type GoodsPlace = string;
-/** Parte de cada especie que se vende, de 0 a 1. Lo que no aparece no se vende. */
+/** Parte de cada especie o "especie:presentación" que se vende, de 0 a 1. Lo que no aparece no se vende. */
 export type SaleShares = Readonly<Record<string, number>>;
 export interface SaleQuote { readonly cents: number; readonly kg: number; readonly refused: CommandError | null }
 
@@ -60,7 +66,7 @@ export interface Commands {
   "time.setSpeed": { readonly speed: TimeSpeed };
   "time.sleep": Record<string, never>;
   /** La profundidad la mide el cliente en su terreno; las reglas solo la usan para elegir especie. */
-  "fishing.cast": { readonly distanceM: number; readonly depthM: number };
+  "fishing.cast": { readonly distanceM: number; readonly depthM: number; /** Aguas donde cae el anzuelo. Sin decirlo, el lago del valle. */ readonly region?: RegionId };
   "fishing.hook": Record<string, never>;
   "fishing.reel": { readonly pulling: boolean };
   /** Qué hacer con el pez en la mano. */
@@ -74,7 +80,7 @@ export interface Commands {
   "shop.buyFeed": { readonly deliver: boolean; readonly credit: boolean };
   "shop.buyFry": { readonly speciesId: string; readonly count: number };
   "farm.build": { readonly siteId: string };
-  "farm.deposit": Record<string, never>;
+  "farm.deposit": { readonly region?: RegionId };
   /** Deja lo que se lleva en las manos. Se pierde. */
   "farm.dropHands": Record<string, never>;
   "farm.stock": { readonly siteId: string };
@@ -85,7 +91,12 @@ export interface Commands {
   "farm.install": { readonly siteId: string; readonly itemId: string };
   "farm.fillFeeder": { readonly siteId: string };
   "farm.setFeeder": { readonly siteId: string; readonly hours: readonly number[]; readonly ration: number };
-  "farm.harvest": { readonly siteId: string; readonly share: number };
+  /** `live` los pasa a la tina de espera: hace falta el camión de peces vivos en esa granja. */
+  "farm.harvest": { readonly siteId: string; readonly share: number; readonly live?: boolean };
+  /** Compuerta de un canal, de 0 a 1. */
+  "farm.setGate": { readonly siteId: string; readonly gate: number };
+  /** Mete una tanda a la sala de proceso de esa granja. */
+  "plant.start": { readonly region: RegionId; readonly speciesId: string; readonly kg: number };
   "vehicle.buy": { readonly vehicleId: string; /** Dónde lo entregan. */ readonly at: Place };
   "vehicle.board": { readonly vehicleId: string };
   "vehicle.leave": { readonly at: Place };
@@ -95,13 +106,13 @@ export interface Commands {
   "vehicle.refuel": { readonly vehicleId: string; readonly liters: number };
   "vehicle.service": { readonly vehicleId: string };
   /** La grúa lo deja junto a la casa con un poco de combustible. Si no alcanza el dinero, cobra lo que haya. */
-  "vehicle.tow": { readonly vehicleId: string };
+  "vehicle.tow": { readonly vehicleId: string; readonly to?: RegionId };
   /** Pasa al vehículo lo que se lleva en brazos, o al revés. */
   "cargo.stow": { readonly vehicleId: string };
   "cargo.take": { readonly vehicleId: string; readonly what: "feed" | "fry" };
   /** Entre la bodega y el vehículo. `amount` son costales, piezas de equipo o kilos de cosecha. */
-  "cargo.load": { readonly vehicleId: string; readonly what: CargoKind; readonly amount: number };
-  "cargo.unload": { readonly vehicleId: string; readonly what: CargoKind; readonly amount: number };
+  "cargo.load": { readonly vehicleId: string; readonly what: CargoKind; readonly amount: number; readonly region?: RegionId };
+  "cargo.unload": { readonly vehicleId: string; readonly what: CargoKind; readonly amount: number; readonly region?: RegionId };
   /** Sin vehículo se lleva en brazos lo que se pueda. */
   "city.buyFeed": { readonly sacks: number; readonly vehicleId: string | null };
   "city.buyFry": { readonly speciesId: string; readonly count: number; readonly vehicleId: string | null };
@@ -130,11 +141,22 @@ export interface Commands {
   "crew.setResting": { readonly workerId: string; readonly resting: boolean };
   /** El jugador orienta a alguien que está trabajando. */
   "crew.guide": { readonly workerId: string };
-  "crew.setOrders": Partial<OrdersView>;
-  "travel.bus": { readonly to: "city" | "valley" };
+  /** Lo pasa al equipo de otra granja. */
+  "crew.assign": { readonly workerId: string; readonly region: RegionId };
+  "crew.setOrders": Partial<OrdersView> & { readonly region?: RegionId };
+  /** Sube de nivel la empresa. */
+  "company.upgrade": Record<string, never>;
+  "company.borrow": { readonly amount: number };
+  "company.repay": { readonly amountCents: number };
+  "company.seal": Record<string, never>;
+  /** Concesión de agua para abrir la granja de la sierra. */
+  "company.openHighlands": Record<string, never>;
+  /** El camión va a la capital, vende lo indicado, entrega pedidos y regresa. */
+  "travel.capital": { readonly vehicleId: string; readonly shares: SaleShares };
+  "travel.bus": { readonly to: "city" | "valley" | "highlands" };
   "world.place": { readonly at: Place; readonly inCity: boolean };
 }
-/** "feed", "crates", "crates:especie" o el identificador de un equipo de estanque. */
+/** "feed", "crates", "crates:especie", "crates:especie:presentación" o el identificador de un equipo de estanque. */
 export type CargoKind = string;
 
 export type TimeSpeed = 0 | 1 | 3 | 6;
@@ -158,6 +180,13 @@ export interface GameEvents {
   "farm.feederEmpty": { readonly siteId: string };
   "farm.fryLost": { readonly count: number };
   "farm.harvested": { readonly siteId: string; readonly speciesId: string; readonly count: number; readonly kg: number; readonly fry: number; readonly costCents: number };
+  "farm.stream": { readonly dry: boolean; readonly days: number };
+  "plant.done": { readonly region: RegionId; readonly speciesId: string; readonly form: ProductForm; readonly kg: number };
+  "company.level": { readonly level: number };
+  "company.audit": { readonly passed: boolean; readonly fault: AuditFault | null; readonly siteId: string | null; readonly lost: boolean };
+  "company.tax": { readonly cents: number };
+  "company.loanPaid": Record<string, never>;
+  "company.loanLate": { readonly feeCents: number };
   "farm.creditPaid": { readonly cents: number };
   "market.shock": { readonly id: string };
   "market.rivalSold": { readonly rivalId: string; readonly speciesId: string; readonly kg: number };
@@ -175,7 +204,8 @@ export interface GameEvents {
   "inventory.changed": { readonly usedKg: number; readonly capacityKg: number };
 }
 
-export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle" | "stall" | "penalty" | "wages";
+export type MoneyReason = "sale" | "purchase" | "farm" | "upkeep" | "vehicle" | "stall" | "penalty" | "wages" | "company" | "loan" | "tax";
+export type AuditFault = "sick" | "dirty" | "crowded";
 
 export interface DealView { readonly id: string; readonly clientId: string; readonly client: string; /** Comprador en cuyo local se entrega. */ readonly at: string; readonly speciesId: string; readonly kg: number; readonly every: number; readonly deliveries: number; readonly minG: number; readonly minFresh: number; readonly centsPerKg: number }
 export interface OfferView extends DealView { readonly expiresInDays: number }
@@ -183,7 +213,19 @@ export interface ContractView extends DealView { readonly dueInDays: number; rea
 export interface StallView { readonly level: StallLevel; readonly crates: readonly CrateView[]; readonly kg: number; readonly capacityKg: number; readonly todayCents: number; readonly todayKg: number; readonly last: { readonly day: number; readonly kg: number; readonly salesCents: number; readonly feesCents: number } | null }
 export interface UpgradeView { readonly id: string; readonly ready: boolean; readonly progress: number; readonly hoursLeft: number }
 /** Lo del comercio que se ve o se avisa todo el tiempo. */
-export interface CommerceView { readonly contracts: readonly ContractView[]; readonly offers: number; readonly stall: StallView | null; readonly upgrades: readonly UpgradeView[]; readonly coldKg: number }
+export interface CommerceView { readonly contracts: readonly ContractView[]; readonly offers: number; readonly stall: StallView | null; readonly upgrades: readonly UpgradeView[]; readonly coldKg: number; readonly company: CompanyView }
+export interface CompanyView {
+  readonly level: number; readonly name: string; readonly maxStaff: number; readonly maxContracts: number;
+  /** Ya tiene la concesión de agua en la sierra. */
+  readonly highlands: boolean;
+  readonly next: { readonly name: string; readonly text: string; readonly priceCents: number; readonly needs: readonly { readonly id: "soldKg" | "delivered" | "staff" | "highlandPonds"; readonly have: number; readonly need: number }[]; readonly ready: boolean } | null;
+  readonly loan: { readonly owedCents: number; readonly perDayCents: number; readonly late: number } | null; readonly loanLimitCents: number;
+  readonly seal: { readonly auditInDays: number; readonly strikes: number; readonly last: { readonly day: number; readonly passed: boolean; readonly fault: AuditFault | null; readonly siteId: string | null } | null } | null;
+  readonly tax: { readonly share: number; readonly inDays: number; /** Con lo ganado hasta hoy en la estación. */ readonly estimateCents: number } | null;
+  readonly lastTax: { readonly day: number; readonly cents: number } | null;
+}
+/** Lo que dejaría un viaje a la capital. */
+export interface CapitalQuote { readonly cents: number; readonly kg: number; readonly costCents: number; readonly fuelL: number; /** Pedidos que se entregarían de paso. */ readonly dealsCents: number; readonly refused: CommandError | null; /** Frescura media al llegar. */ readonly arrival: number }
 export interface MarketNews { readonly kind: "event" | "shock" | "rival"; readonly title: string; readonly text: string; /** 0 = hoy. */ readonly inDays: number; readonly lastDays: number; readonly good: boolean; readonly speciesId: string | null }
 export interface PriceView {
   readonly speciesId: string;
@@ -209,18 +251,18 @@ export interface MarketView {
 export interface DayAccount { readonly day: number; readonly sales: Readonly<Record<string, number>>; readonly costs: Readonly<Partial<Record<MoneyReason, number>>>; readonly kg: number }
 
 export type HandsView = { readonly kind: "feed"; readonly kg: number } | { readonly kind: "fry"; readonly speciesId: string; readonly count: number; /** Horas que aguantan sin bajas. */ readonly hoursLeft: number };
-export interface CrateView { readonly id: string; readonly speciesId: string; readonly kg: number; readonly avgG: number; readonly freshness: number; readonly sick: boolean; /** Clasificada y con hielo nuevo. */ readonly packed?: boolean }
+export interface CrateView { readonly id: string; readonly speciesId: string; readonly kg: number; readonly avgG: number; readonly freshness: number; readonly sick: boolean; /** Clasificada y con hielo nuevo. */ readonly packed?: boolean; readonly form?: ProductForm }
 
 /** Qué se hace con la cosecha: "best" = la lleva el chofer, "granja" = se vende a don Chuy, "hold" = se guarda. */
 export type SellPlan = "best" | "granja" | "hold";
-export interface OrdersView { readonly sellTo: SellPlan; readonly feedSacks: number; readonly harvest: boolean; /** Por estanque: una especie, "same" o "none". */ readonly restock: Readonly<Record<string, string>>; readonly reserveCents: number }
+export interface OrdersView { readonly sellTo: SellPlan; readonly feedSacks: number; readonly harvest: boolean; /** Por estanque: una especie, "same" o "none". */ readonly restock: Readonly<Record<string, string>>; readonly reserveCents: number; /** Mandar a la sala de proceso lo que no va a un pedido. */ readonly process: boolean }
 export type CrewLogKind =
-  | "late" | "left" | "back" | "exchanged" | "treated" | "harvested" | "stocked" | "packed" | "ordered" | "sold" | "city_sale" | "delivered" | "bought_feed" | "serviced" | "quit" | "unpaid" | "raise" | "no_feed" | "no_money" | "no_truck"
+  | "late" | "left" | "back" | "exchanged" | "treated" | "harvested" | "stocked" | "packed" | "processed" | "capital_sale" | "ordered" | "sold" | "city_sale" | "delivered" | "bought_feed" | "serviced" | "quit" | "unpaid" | "raise" | "no_feed" | "no_money" | "no_truck"
   | "slip_forgot" | "slip_overfed" | "slip_water" | "slip_health" | "slip_harvest" | "slip_stock" | "slip_pack" | "slip_order" | "slip_haul";
 /** Una línea de la bitácora. En `stocked`, `kg` son peces. */
-export interface CrewLogEntry { readonly at: number; readonly kind: CrewLogKind; readonly workerId: string | null; readonly name: string | null; readonly siteId: string | null; readonly kg: number; readonly cents: number; readonly speciesId: string | null }
+export interface CrewLogEntry { readonly at: number; readonly kind: CrewLogKind; readonly workerId: string | null; readonly name: string | null; readonly siteId: string | null; readonly kg: number; readonly cents: number; readonly speciesId: string | null; /** En cuál granja. Si falta, el valle. */ readonly region?: RegionId }
 export interface CandidateView { readonly id: string; readonly name: string; readonly bun: boolean; readonly look: number; readonly role: RoleId; readonly trait: string; readonly skills: Readonly<Partial<Record<SkillId, number>>>; readonly pace: number; readonly care: number; readonly wage: number }
-export interface JobView { readonly task: TaskId; readonly siteId: string | null; readonly withId: string | null; readonly vehicleId: string | null; readonly leg: "out" | "city" | "back" | null; readonly progress: number; readonly minutesLeft: number }
+export interface JobView { readonly task: TaskId; readonly siteId: string | null; readonly withId: string | null; readonly vehicleId: string | null; readonly leg: "out" | "city" | "back" | null; /** Va hasta la capital. */ readonly capital: boolean; /** Pasa también por la otra granja. */ readonly detour: boolean; readonly progress: number; readonly minutesLeft: number }
 export interface WorkerView extends CandidateView {
   readonly shift: ShiftId; readonly resting: boolean; readonly tasks: readonly TaskId[]; readonly mood: number; readonly daysWorked: number; readonly guided: boolean; readonly unpaidDays: number; readonly done: number; readonly mistakes: number;
   /** Lo que ganaría en otro lado con lo que ya sabe. */
@@ -229,7 +271,7 @@ export interface WorkerView extends CandidateView {
   readonly slipOdds: number;
   readonly present: boolean; readonly late: boolean; readonly job: JobView | null; readonly payCents: number;
 }
-export interface CrewView { readonly workers: readonly WorkerView[]; readonly board: readonly CandidateView[]; readonly boardInDays: number; readonly advertised: boolean; readonly orders: OrdersView; readonly log: readonly CrewLogEntry[]; /** Minuto en que el personal midió cada estanque. */ readonly readings: Readonly<Record<string, number>> }
+export interface CrewView { readonly region: RegionId; readonly workers: readonly WorkerView[]; readonly board: readonly CandidateView[]; readonly boardInDays: number; readonly advertised: boolean; readonly orders: OrdersView; readonly log: readonly CrewLogEntry[]; /** Minuto en que el personal midió cada estanque. */ readonly readings: Readonly<Record<string, number>> }
 
 export interface LotView {
   readonly speciesId: string;
@@ -251,16 +293,23 @@ export interface LotView {
   readonly crowding: number;
   readonly costCents: number;
 }
-interface SiteView { readonly siteId: string; readonly name: string; readonly pondId: string; readonly areaM2: number; readonly volumeM3: number }
+interface SiteView { readonly region: RegionId; readonly siteId: string; readonly name: string; readonly pondId: string; readonly areaM2: number; readonly volumeM3: number }
 export type PondView = SiteView & (
-  | { readonly phase: "wild"; readonly price: number; readonly buildHours: number }
+  | { readonly phase: "wild"; readonly price: number; readonly buildHours: number; readonly minLevel: number }
   | { readonly phase: "building"; readonly progress: number; readonly hoursLeft: number }
   | {
-    readonly phase: "ready"; readonly water: WaterState; readonly lot: LotView | null; readonly feedKg: number; readonly dead: number; readonly aerator: boolean;
+    readonly phase: "ready"; /** Solo en los canales. */ readonly flow: { readonly lps: number; readonly maxLps: number; readonly gate: number } | null; readonly water: WaterState; readonly lot: LotView | null; readonly feedKg: number; readonly dead: number; readonly aerator: boolean;
     readonly feeder: { readonly kg: number; readonly hours: readonly number[]; readonly ration: number } | null;
     readonly exchangeInHours: number; readonly exchangeCents: number; readonly treatmentCents: number;
   });
 export interface FarmView {
+  readonly region: RegionId;
+  /** Hay camión de peces vivos en esta granja: se puede cosechar vivo. */
+  readonly liveTank: boolean;
+  readonly streamLps: number;
+  /** El arroyo viene bajo. */
+  readonly dry: boolean;
+  readonly batch: { readonly speciesId: string; readonly form: ProductForm; readonly inKg: number; readonly outKg: number; readonly progress: number; readonly hoursLeft: number } | null;
   readonly hands: HandsView | null;
   readonly storeKg: number;
   readonly storeCapacityKg: number;
@@ -281,6 +330,11 @@ export interface VehicleView {
   readonly km: number;
   /** `null` = en su lugar junto a la casa. */
   readonly at: Place | null;
+  /** En qué granja está su lugar. */
+  readonly base: RegionId;
+  readonly liveWell: boolean;
+  readonly refrigerated: boolean;
+  readonly longHaul: boolean;
   readonly cargo: CargoView;
   readonly cargoKg: number;
   readonly capacityKg: number;
@@ -313,6 +367,8 @@ export interface GameSnapshot {
   readonly gear: { readonly rodId: string; readonly backpackId: string | null; readonly baits: Readonly<Record<string, number>>; readonly activeBait: string | null };
   readonly fishing: FishingState;
   readonly farm: FarmView;
+  /** La granja de la sierra. Existe siempre; se puede usar con la concesión. */
+  readonly sierra: { readonly farm: FarmView; readonly crew: CrewView; readonly coldKg: number; readonly airTempC: number };
   readonly travel: TravelView;
   /** El acopiador compra en la granja en este momento. */
   readonly buyerHere: boolean;

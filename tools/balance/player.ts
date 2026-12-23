@@ -20,7 +20,7 @@ export interface PlayerProfile {
   readonly farms: boolean;
 }
 
-export type Milestone = "pond" | "harvest" | "motorcycle" | "helper" | "mediumPond" | "pickup" | "fiveponds" | "truck" | "region";
+export type Milestone = "pond" | "harvest" | "motorcycle" | "helper" | "mediumPond" | "pickup" | "fiveponds";
 
 export interface RunResult {
   readonly milestones: Partial<Record<Milestone, number>>;
@@ -49,7 +49,8 @@ const VILLAGE_PRICE = 0.65;
 const CONTRACT = { kgPerDay: 9, smallKgPerDay: 4.5, priceFactor: 1.18 };
 /** Lo vendido en el puesto lleva de media un día en hielo. */
 const STALL_FRESHNESS = 0.85;
-const MAX_PONDS = 12;
+/** Los terrenos del valle. Lo que sigue (la sierra, los camiones, la empresa) lo mide growth.ts con las reglas completas. */
+const MAX_PONDS = 5;
 const CATCH_ODDS: Readonly<Record<string, number>> = { sunfish: 40, tilapia: 28, carp: 12, catfish: 12, bass: 7, gar: 1 };
 
 const isFarmable = (s: SpeciesDef): s is SpeciesDef & { readonly farm: FarmProfile } => s.farm !== undefined && s.region === "valley";
@@ -244,14 +245,10 @@ export function play(profile: PlayerProfile, seed: number, days: number): RunRes
         if (canBuild("pond_medium")) { build("pond_medium"); reach("mediumPond"); }
       } else if (vehicle.id === "motorcycle") {
         if (canPay(find(vehicles, "pickup").price)) { buyVehicle("pickup"); reach("pickup"); }
-      } else if (vehicle.id === "pickup" && farm.length >= 8) {
-        if (canPay(find(vehicles, "truck").price)) { buyVehicle("truck"); reach("truck"); }
-      } else if (milestones.region === undefined && milestones.truck !== undefined) {
-        if (canPay(economy.regionLicense)) { cash -= economy.regionLicense; invested += economy.regionLicense; reach("region"); }
-      } else if (farm.length < MAX_PONDS && canBuild(farm.length < 5 ? "pond_medium" : "pond_large")) {
-        build(farm.length < 5 ? "pond_medium" : "pond_large");
+      } else if (farm.length < MAX_PONDS && canBuild("pond_large")) {
+        build("pond_large");
         helpers = Math.ceil(farm.length / PONDS_PER_HELPER);
-        if (farm.length >= 5) reach("fiveponds");
+        reach("fiveponds");
       }
     }
 

@@ -3,7 +3,7 @@ export * from "./core/clock.ts";
 export * from "./core/result.ts";
 export * from "./core/events.ts";
 export * from "./aquaculture/growth.ts";
-export { comfortableCount, farmableSpecies, maxCount } from "./aquaculture/farm.ts";
+export { comfortableCount, farmableSpecies, goodsKey, maxCount, parseGoods, speciesIn } from "./aquaculture/farm.ts";
 export type { DeathCause } from "./aquaculture/farm.ts";
 export { eventOn, readyKg } from "./economy/commerce.ts";
 export { fairWage, inShift, mistakeOdds } from "./crew/crew.ts";
