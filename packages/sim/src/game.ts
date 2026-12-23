@@ -509,7 +509,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
     return {
       news: newsOf(commerce, day), reputation: commerce.reputation, delivered: commerce.delivered,
       offers: commerce.offers.map((o) => ({ ...dealView(o), expiresInDays: o.expiresDay - day })),
-      prices: species.filter((s) => s.region === "valley").map((s) => {
+      prices: species.map((s) => {
         const today = wholesaleToday(commerce, s.id, day), probe = { id: "", speciesId: s.id, kg: 1, avgG: s.farm?.harvestG ?? 1000, freshness: 1, sick: false };
         return {
           speciesId: s.id, today, level: today / s.price.wholesale, history: commerce.history[s.id] ?? [],
@@ -748,7 +748,7 @@ export function createSimulation(options: { readonly seed: number } | { readonly
       if (live && pond.sick > 0) return fail("sick");
       const result = harvest(farm, pond, share, live ? "live" : undefined);
       if (result === null) return fail("nothing_to_do");
-      bus.emit("farm.harvested", { siteId, ...result });
+      bus.emit("farm.harvested", { siteId, live: live ?? false, ...result });
       return ok(undefined);
     }),
     "vehicle.buy": ({ vehicleId, at }) => {

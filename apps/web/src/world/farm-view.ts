@@ -16,6 +16,7 @@ import { CANAL_SITES, COLD_ROOM, groundHeight, nearestSite, PLANT, pondLevel, se
 import type { Site } from "./heightfield.ts";
 import { PondFish } from "./pond-fish.ts";
 import { PondWater } from "./pond-water.ts";
+import { Dust } from "../vehicles/dust.ts";
 import { SIERRA_COLD, SIERRA_SHED, SMOKEHOUSE } from "./sierra-layout.ts";
 import { smokehouseModel } from "./sierra-models.ts";
 import type { SiteScene, Spot3 } from "./site-scene.ts";
@@ -169,6 +170,9 @@ export const SIERRA_FARM: FarmPlace = {
   ],
 };
 
+/** Boca de la chimenea, en medidas del modelo. */
+const CHIMNEY = new Vector3(-0.6, 4.95, -0.5);
+
 /** Granja completa: estanques o canales, bodega con lo que hay guardado, cajas de cosecha y mejoras. */
 export class FarmScene {
   readonly place: FarmPlace;
@@ -189,6 +193,9 @@ export class FarmScene {
   /** Alimento que un trabajador ya arrojó y las reglas aún no cuentan: segundos que sigue a la vista. */
   readonly #promised = new Map<string, number>();
   readonly #dummy = new Object3D();
+  /** Humo del ahumadero mientras trabaja. */
+  readonly #smoke: Dust | null;
+  #smokeClock = 0;
   #crateHome = this.#crateRoot;
 
   constructor(scene: Root, place: FarmPlace, colliders: Colliders, drops: Droplets) {
@@ -225,6 +232,7 @@ export class FarmScene {
     this.#upgrades = place.upgrades.map((def) => ({ def, model: put(def.model(), def.at), works: put(worksModel(), def.at) }));
     this.#coldCrates.position.set(0.72, 0.19, 0.55);
     this.#upgrades.find((u) => u.def.cold)?.model.add(this.#coldCrates);
+    this.#smoke = place.upgrades.some((u) => u.id === "smokehouse") ? new Dust(scene) : null;
     this.#pelletMesh.frustumCulled = false;
     this.#pelletMesh.count = 0;
     skipReflection(this.#pelletMesh);
@@ -341,9 +349,21 @@ export class FarmScene {
     for (const [id, mesh] of this.#crates) mesh.count = counts.get(id) ?? 0;
   }
 
+  #updateSmoke(dt: number, farm: FarmState): void {
+    if (!this.#smoke) return;
+    this.#smokeClock -= dt;
+    if (farm.batch && this.#smokeClock <= 0) {
+      this.#smokeClock = 0.24;
+      const top = this.#upgrades.find((u) => u.def.id === "smokehouse")?.model.localToWorld(CHIMNEY.clone());
+      if (top) this.#smoke.puff(top, 0.42, Math.random() < 0.5 ? "#cfc8bd" : "#b8b0a5", 1.1, 3.2);
+    }
+    this.#smoke.update(dt);
+  }
+
   /** Coloca el mundo como dice la partida, sin esperar al siguiente cuadro. */
   update(dt: number, time: number, farm: FarmState, upgrades: readonly UpgradeView[], coldKg: number, sky: Sky, player: Vector3): void {
     this.#updateStore(farm, upgrades, coldKg);
+    this.#updateSmoke(dt, farm);
     const food = this.#updatePellets(dt, farm);
     for (const view of farm.ponds) {
       const pond = this.#pond(view.siteId);

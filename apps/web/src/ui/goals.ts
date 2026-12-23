@@ -34,7 +34,7 @@ function tradeGoal(s: GameSnapshot): FarmGoal | null {
     return { title: `Entrega para ${due.client}`, text: `${what}, a más tardar ${due.dueInDays <= 0 ? "hoy" : due.dueInDays === 1 ? "mañana" : "en dos días"}. ${ready >= due.kg ? `Ya los tienes: llévalos ${where}.` : `Te faltan ${Math.ceil(due.kg - ready)} kg que sirvan.`}`, urgent: ready >= due.kg || due.dueInDays <= 0, progress: Math.min(1, ready / due.kg) };
   }
   if (!s.travel.visitedCity || s.farm.ponds.every((p) => p.phase === "wild") || s.ledger.soldKg < 40) return null;
-  if (!stall && !s.ledger.days.some((d) => d.sales["puesto"])) return { title: "Vende por tu cuenta", text: "En el mercado municipal se renta el Puesto 7. Al menudeo cada kilo deja más.", urgent: false, progress: null };
+  if (!stall && s.commerce.company.level < 1 && !s.ledger.days.some((d) => d.sales["puesto"])) return { title: "Vende por tu cuenta", text: "En el mercado municipal se renta el Puesto 7. Al menudeo cada kilo deja más.", urgent: false, progress: null };
   const { loan } = s.commerce.company;
   if (loan && s.moneyCents < loan.perDayCents * 2) return { title: "Junta para el abono", text: `Cada amanecer se pagan ${money(loan.perDayCents)} del préstamo. Si no alcanza, hay recargo.`, urgent: true, progress: Math.min(1, s.moneyCents / (loan.perDayCents * 2)) };
   if (contracts.length === 0 && s.commerce.offers > 0 && s.travel.vehicles.some((v) => v.capacityKg > 30) && !s.ledger.days.some((d) => d.sales["pedidos"])) return { title: "Consigue un pedido fijo", text: "Hay propuestas en la libreta, en Pedidos. El precio queda asegurado aunque el mercado baje.", urgent: false, progress: null };
@@ -120,9 +120,10 @@ export function currentGoal(s: GameSnapshot): Goal {
   if (farm) return farm;
   if (crew) return crew;
   if (travel && !s.travel.visitedCity) return travel;
-  if (s.gear.backpackId === null) return saving("pack_large", "Consigue la mochila con hielera", "El pescado fresco vale más.");
+  if (s.gear.backpackId === null && s.ledger.soldKg < 200) return saving("pack_large", "Consigue la mochila con hielera", "El pescado fresco vale más.");
   const firm = firmGoal(s);
   // Antes de pensar en la empresa hacen falta la camioneta y el cuarto frío, o que ya no falten
+  if (firm && s.commerce.company.next?.ready && s.commerce.company.level < 2) return firm;
   if (trade) return trade;
   if (firm && (s.commerce.company.level >= 1 || !travel || s.commerce.company.next?.ready)) return firm;
   if (travel) return travel;

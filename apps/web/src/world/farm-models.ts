@@ -1,6 +1,6 @@
 import type { BufferGeometry} from "three";
 import type { ProductForm } from "@aqua/content";
-import { Color, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Shape, SphereGeometry, Vector3 } from "three";
+import { Color, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Shape, SphereGeometry, TorusGeometry, Vector3 } from "three";
 import { fishGeometry } from "../fishing/fish-model.ts";
 import { beam, box, cylinder, jitter, merge, paint, rand, solid } from "../render/geometry.ts";
 import type { Vec3 } from "../render/geometry.ts";
@@ -292,7 +292,7 @@ export function plantModel(): Mesh {
   for (let i = 0; i < 9; i++) panel([0.15, 2.05, 0.012], [1.35 + i * 0.145, 1.3, front - 0.05 - (i % 2) * 0.03], PAL.cream.clone().lerp(tile, 0.4));
   // Andén con cajas listas y manguera
   for (let i = 0; i < 4; i++) p.push(filletBox("trout").translate(-3.1 + (i % 2) * 0.05, 0.19 + i * 0.27, front + 0.6));
-  for (let i = 0; i < 3; i++) p.push(cylinder(0.2 - i * 0.015, 0.21 - i * 0.015, 0.05, 11, [3.3, 0.24 + i * 0.05, front + 0.55], PAL.red));
+  for (let i = 0; i < 3; i++) p.push(paint(new TorusGeometry(0.23 - i * 0.02, 0.028, 5, 14).rotateX(Math.PI / 2).translate(3.3, 0.22 + i * 0.05, front + 0.55), PAL.red, 0.06));
   p.push(cylinder(0.09, 0.16, 0.14, 9, [0.2, h + 0.1, front + 0.55], PAL.rockDark));
   return solid(p);
 }

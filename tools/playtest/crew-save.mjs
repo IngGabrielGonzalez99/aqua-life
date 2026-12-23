@@ -20,7 +20,7 @@ export async function openFarm(game, { ponds = 4, team = Object.keys(TASKS), edi
     state.farm.ponds[id] = { startedAt: 0, readyAt: 0, tempC: 26, pollution: 0.05, speciesId: i === 2 ? "catfish" : "tilapia", count: COUNTS[i], avgG: 90 + 110 * i, stress: 0.05, stocked: COUNTS[i], stockedAt: 0, gutKg: 0, feedKg: 0, sick: 0, treatedUntil: 0, deadCount: 0, deadKg: 0, aerator: i > 1, feeder: null, exchangedAt: -DAY, costCents: 0 };
     state.crew.orders.restock[id] = "same";
   });
-  state.travel.owned.pickup = { fuelL: 40, condition: 1, km: 0, at: null, cargo: { sacks: 0, gear: {}, crates: [], fry: null } };
+  state.travel.owned.pickup = { fuelL: 40, condition: 1, km: 0, at: null, base: "valley", cargo: { sacks: 0, gear: {}, crates: [], fry: null } };
   state.travel.visitedCity = true;
   state.crew.workers = team.map((role, i) => worker(role, i));
   edit(state);

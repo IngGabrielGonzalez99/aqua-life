@@ -91,7 +91,7 @@ function woods(root: Group, nearby: Nearby, colliders: Colliders): void {
       colliders.addCircle(x, z, 0.36 * scale, 1.8 * scale);
       trunks.push([x, z]);
     } else if (roll < 0.8 && wooded > 0.4) chunk(x, z).parts.push(put(pick(bushes), x, y - 0.05, z, rand(0.6, 1.2)));
-    else if (roll > 0.93) { const k = rand(0.3, 1.3); chunk(x, z).parts.push(put(pick(rocks), x, y - 0.12 * k, z, k)); if (k > 0.4) colliders.addCircle(x, z, k * 1.05); }
+    else if (roll > 0.93 && Math.abs(groundHeight(x + 1.2, z) - y) + Math.abs(groundHeight(x, z + 1.2) - y) < 1.1) { const k = rand(0.3, 1.3); chunk(x, z).parts.push(put(pick(rocks), x, y - 0.12 * k, z, k)); if (k > 0.4) colliders.addCircle(x, z, k * 1.05); }
   }
   // Ailes y piedras de río a lo largo del arroyo
   for (let i = 0; i < 90; i++) {

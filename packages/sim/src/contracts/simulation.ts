@@ -179,7 +179,7 @@ export interface GameEvents {
   "farm.sized": { readonly siteId: string };
   "farm.feederEmpty": { readonly siteId: string };
   "farm.fryLost": { readonly count: number };
-  "farm.harvested": { readonly siteId: string; readonly speciesId: string; readonly count: number; readonly kg: number; readonly fry: number; readonly costCents: number };
+  "farm.harvested": { readonly siteId: string; readonly live: boolean; readonly speciesId: string; readonly count: number; readonly kg: number; readonly fry: number; readonly costCents: number };
   "farm.stream": { readonly dry: boolean; readonly days: number };
   "plant.done": { readonly region: RegionId; readonly speciesId: string; readonly form: ProductForm; readonly kg: number };
   "company.level": { readonly level: number };

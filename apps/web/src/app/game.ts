@@ -346,9 +346,9 @@ export class Game {
     sim.on("farm.feederEmpty", ({ siteId }) => { this.#tell(`Se vació el comedero del ${this.#siteName(siteId).toLowerCase()}`); });
     sim.on("farm.fryLost", () => { this.#tell("Los alevines de la bolsa se quedaron sin oxígeno"); });
     sim.on("farm.creditPaid", ({ cents }) => { this.#hud.queue(`Pagaste ${money(cents)} a la cooperativa`); });
-    sim.on("farm.harvested", ({ siteId, speciesId, count, kg, fry }) => {
+    sim.on("farm.harvested", ({ siteId, speciesId, count, kg, fry, live }) => {
       audio.splash(1); audio.bag(); this.#farmOf(siteId).pour(siteId);
-      this.#hud.queue(`Cosechaste ${count} ${plural(speciesId, count)}, ${kg.toFixed(1)} kg en hielo junto a la bodega`);
+      this.#hud.queue(`Cosechaste ${count} ${plural(speciesId, count)}, ${kg < 100 ? kg.toFixed(1) : Math.round(kg)} kg ${live ? "vivos en la tina de espera" : "en hielo junto a la bodega"}`);
       if (fry > 0) this.#hud.queue(`En la red salieron ${fry} crías: puedes sembrarlas otra vez`);
       void this.#save();
     });

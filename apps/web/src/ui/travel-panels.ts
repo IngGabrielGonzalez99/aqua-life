@@ -7,7 +7,7 @@ import { CITY, ROAD, RIVER, riverX, SPUR, STREETS, zoneAt } from "../world/route
 import { CANAL_SITES, LAKE, SITES } from "../world/heightfield.ts";
 import { CABIN, FONDA, LAGOON, SIERRA_COLD, SIERRA_SHED, SIERRA_STOP, SMOKEHOUSE, STREAM } from "../world/sierra-layout.ts";
 import { regionAt } from "../world/regions.ts";
-import { h, money } from "./dom.ts";
+import { h, money, weight } from "./dom.ts";
 import type { CompanyPanels } from "./company-panels.ts";
 import type { MarketPanels } from "./market-panels.ts";
 import { plural } from "./farm-panels.ts";
@@ -149,7 +149,7 @@ export class TravelPanels {
       const live = key.endsWith(":live"), inShed = kgOf(farm.crates, key), aboard = kgOf(v.cargo.crates, key), fitsHere = live === v.liveWell, move = (what: "cargo.load" | "cargo.unload", amount: number) => (): void => { run(sim.dispatch(what, { vehicleId: id, what: `crates:${key}`, amount, region }), "bag"); };
       if (aboard <= 0 && (!shed || inShed <= 0 || !fitsHere)) continue;
       const [speciesId = "", form] = key.split(":");
-      rows.push(row(goodsPicture(speciesId, form as CrateView["form"]), form ? goodsLabel(key) : `${goodsLabel(key)} en hielo`, `${inShed.toFixed(0)} kg ${live ? "en la tina de espera" : cold}`, aboard > 0 ? `Lleva ${aboard.toFixed(1)} kg` : "No lleva", shed && aboard > 0 ? [this.#button("Bajar", `un-${key}`, move("cargo.unload", 99999))] : [],
+      rows.push(row(goodsPicture(speciesId, form as CrateView["form"]), form ? goodsLabel(key) : `${goodsLabel(key)} en hielo`, `${inShed.toFixed(0)} kg ${live ? "en la tina de espera" : cold}`, aboard > 0 ? `Lleva ${weight(aboard)}` : "No lleva", shed && aboard > 0 ? [this.#button("Bajar", `un-${key}`, move("cargo.unload", 99999))] : [],
         inShed > 0 && fitsHere ? [...(Math.min(inShed, room) > 45 ? [this.#button("20 kg", `up20-${key}`, move("cargo.load", 20))] : []), this.#button(inShed <= room ? "Subir todo" : `Subir ${Math.floor(room)} kg`, `up-${key}`, move("cargo.load", 99999), { main: true, disabled: room < 1 })] : []));
     }
     for (const item of items) {
@@ -216,7 +216,7 @@ export class TravelPanels {
     add("path", { d: line, class: "road-edge" }); add("path", { d: line, class: "road" });
     for (const c of CANAL_SITES) add("rect", { x: c.x - c.rx, y: c.z - c.rz, width: c.rx * 2, height: c.rz * 2, class: s.sierra.farm.ponds.some((p) => p.siteId === c.id && p.phase !== "wild") ? "lake" : "terrace" });
     const has = (id: string): boolean => s.commerce.upgrades.some((u) => u.id === id);
-    for (const [spot, text, shown] of [[CABIN, "Cabaña", true], [SIERRA_SHED, "Bodega", true], [FONDA, "Fonda", true], [SIERRA_STOP, "Autobús", true], [SIERRA_COLD, "Cuarto frío", has("sierra_cold")], [SMOKEHOUSE, "Ahumadero", has("smokehouse")]] as const) if (shown) { add("rect", { x: -2.6, y: -2, width: 5.2, height: 4, class: "hut", transform: `translate(${spot.x} ${spot.z}) rotate(${((-spot.yaw * 180) / Math.PI).toFixed(0)})` }); add("text", { x: spot.x, y: spot.z - 3.4, class: "minor" }, text); }
+    for (const [spot, text, shown] of [[CABIN, "Cabaña", true], [SIERRA_SHED, "Bodega", true], [FONDA, "Fonda", true], [SIERRA_STOP, "Autobús", true], [SIERRA_COLD, "Cuarto frío", has("sierra_cold")], [SMOKEHOUSE, "Ahumadero", has("smokehouse")]] as const) if (shown) { add("rect", { x: -2.6, y: -2, width: 5.2, height: 4, class: "hut", transform: `translate(${spot.x} ${spot.z}) rotate(${((-spot.yaw * 180) / Math.PI).toFixed(0)})` }); const below = spot === SMOKEHOUSE; add("text", { x: spot.x, y: spot.z + (below ? 5.6 : -3.4), class: "minor" }, text); }
     add("text", { x: LAGOON.x, y: LAGOON.z + 1.5, class: "minor" }, "Laguna"); add("text", { x: 371, y: 345, class: "minor" }, "Arroyo");
   }
 

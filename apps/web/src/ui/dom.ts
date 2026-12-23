@@ -37,5 +37,5 @@ export const ICONS = {
 
 const pesos = new Intl.NumberFormat("es-MX", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 export const money = (cents: number): string => `$${pesos.format(Math.floor(cents / 100))}`;
-export const weight = (kg: number): string => (kg < 1 ? `${Math.round(kg * 1000)} g` : `${kg.toFixed(kg < 10 ? 2 : 1)} kg`);
+export const weight = (kg: number): string => (kg < 1 ? `${Math.round(kg * 1000)} g` : `${kg < 100 ? kg.toFixed(kg < 10 ? 2 : 1) : Math.round(kg).toLocaleString("es-MX")} kg`);
 export const clock = (hour: number, minute: number): string => `${hour}:${String(minute).padStart(2, "0")}`;

@@ -4,7 +4,7 @@ import type { Object3D as Root } from "three";
 const MAX = 44;
 interface Puff { readonly at: Vector3; readonly drift: Vector3; age: number; life: number; size: number }
 
-/** Polvo de las ruedas en la tierra y humo del escape. */
+/** Polvo de las ruedas en la tierra, humo del escape y del ahumadero. */
 export class Dust {
   readonly #mesh = new InstancedMesh(new IcosahedronGeometry(1, 1), new MeshStandardMaterial({ color: "#ffffff", transparent: true, opacity: 0.32, roughness: 1, depthWrite: false }), MAX);
   readonly #puffs: Puff[] = Array.from({ length: MAX }, () => ({ at: new Vector3(), drift: new Vector3(), age: 1, life: 1, size: 0 }));
@@ -19,11 +19,11 @@ export class Dust {
     scene.add(this.#mesh);
   }
 
-  puff(at: Vector3, size: number, color: string, rise: number): void {
+  puff(at: Vector3, size: number, color: string, rise: number, lasts = 1): void {
     const i = this.#next, p = this.#puffs[i];
     this.#next = (i + 1) % MAX;
     if (!p) return;
-    p.at.copy(at); p.drift.set((Math.random() - 0.5) * 0.7, rise, (Math.random() - 0.5) * 0.7); p.age = 0; p.life = 0.8 + Math.random() * 0.6; p.size = size;
+    p.at.copy(at); p.drift.set((Math.random() - 0.5) * 0.7, rise, (Math.random() - 0.5) * 0.7); p.age = 0; p.life = (0.8 + Math.random() * 0.6) * lasts; p.size = size;
     this.#mesh.setColorAt(i, new Color(color));
     if (this.#mesh.instanceColor) this.#mesh.instanceColor.needsUpdate = true;
   }

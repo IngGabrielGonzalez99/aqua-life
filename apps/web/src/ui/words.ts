@@ -27,7 +27,7 @@ export const goodsLabel = (key: string): string => { const { speciesId, form } =
 export const goodsPicture = (speciesId: string, form?: ProductForm): string => (form ? `${speciesId}:${form}` : speciesId);
 
 /** "el estanque chico", "la terraza de abajo". */
-export const theSite = (name: string): string => `${name.startsWith("Terraza") ? "la" : "el"} ${name.toLowerCase()}`;
+export const theSite = (name: string): string => name.startsWith("El ") ? name.toLowerCase() : `${name.startsWith("Terraza") ? "la" : "el"} ${name.toLowerCase()}`;
 
 const isTruck = (id: string): boolean => vehicles.find((v) => v.id === id)?.longHaul === true;
 /** "la camioneta", "el camión refrigerado". */
